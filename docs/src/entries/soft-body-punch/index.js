@@ -11,8 +11,8 @@ import { FACE } from "./face-data.js";
 import { FEM } from "./fem-data.js";
 import { createFem } from "./fem.js";
 import { createFaceRenderer, xfEllipsoid, modelToWorld, WORLD_SCALE } from "./face-renderer.js";
-import { createWebGpuFem } from "./fem-wgpu.js?v=22";
-import { createWebGpuFaceRenderer } from "./face-renderer-wgpu.js?v=22";
+import { createWebGpuFem } from "./fem-wgpu.js?v=23";
+import { createWebGpuFaceRenderer } from "./face-renderer-wgpu.js?v=23";
 
 function b64(s) {
   const bin = atob(s);
@@ -151,7 +151,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   function mkHand(side, slot) {
     return { side, slot, s: fem.addSphere(GLOVE_R, 2), phase: "guard", t: 0, pos: [side * 0.13, 0.4, -0.1], from: [0, 0, 0], start: [0, 0, 0], dir: [0, 1, 0], type: "jab", mass: 2, speed: 6, peakF: 0, peakG: 0, contact: false, travelled: 0, reach: 0 };
   }
-  let softOn = true, xray = false, slowMode = 1; // 0 off, 1 auto, 2 always
+  let softOn = true, xray = false, slowMode = 2; // 0 off, 1 auto, 2 bullet time (default ON)
   let sliceMode = 0; // 0 off, 1 sagittal X, 2 coronal Y, 3 axial Z
   let sliceOffset = 0.004;
   let peakMode = false; // persistent peak-stress heatmap + 3D motion trails
@@ -521,16 +521,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     }
   }
 
-  function updateHandsGpu(simDt) {
+  function updateHandsGpu(simDt, realDt) {
     for (const h of hands) {
       const g = guardPos(h);
       const gg = gpuFem.gloves[h.slot];
       if (h.phase === "guard") {
         const bob = Math.sin(time * 2.2 + h.side) * 0.006;
-        for (let c = 0; c < 3; c++) h.pos[c] = lerp(h.pos[c], g[c] + (c === 2 ? bob : 0), clamp(simDt * 12, 0, 1));
+        for (let c = 0; c < 3; c++) h.pos[c] = lerp(h.pos[c], g[c] + (c === 2 ? bob : 0), clamp(realDt * 12, 0, 1));
         if (gg.active) { gg.active = false; gg.dirtyUpload = true; }
       } else if (h.phase === "windup") {
-        h.t += simDt;
+        // Keep windup responsive at real time even in Bullet Time, then drop into 0.1x on strike!
+        h.t += realDt;
         const tw = PUNCH[h.type].windup;
         const k = clamp(h.t / tw, 0, 1), e = k * k * (3 - 2 * k);
         for (let c = 0; c < 3; c++) h.pos[c] = lerp(h.from[c], h.start[c] - h.dir[c] * 0.05, e);
@@ -567,7 +568,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           if ((h.contact && (along < 0.6 || sp < 0.8)) || h.travelled > h.reach + 0.14 || h.t > 0.35) endStrike(h);
         }
       } else if (h.phase === "recover") {
-        h.t += simDt;
+        h.t += realDt;
         const k = clamp(h.t / 0.26, 0, 1), e = k * k * (3 - 2 * k);
         for (let c = 0; c < 3; c++) h.pos[c] = lerp(h.from[c], g[c], e);
         if (k >= 1) { h.phase = "guard"; last.live = false; }
@@ -602,20 +603,20 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     }
 
     if (!userInteracted) {
-      demoTimer -= real * (awake && softOn ? shownScale : 1);
+      demoTimer -= real * (slowMode === 2 ? 0.65 : (awake && softOn ? shownScale : 1));
       if (demoTimer <= 0) {
         const seq = [["hook", "hookL", 1], ["jab", "jab", 0], ["hook", "hookR", -1], ["upper", "upper", 0], ["jab", "jab", 0]];
         const [type, key, side] = seq[demoStep++ % seq.length];
         throwPunch(type, restTarget(key), side);
-        demoTimer = 2.1;
+        demoTimer = 2.4;
       }
     }
 
     // ---- WebGPU 6 mm Path -----------------------------------------------------------------
     if (useGpu && gpuFem) {
-      const want = slowMode === 2 ? 0.1 : slowMode === 1 && nearClock > 0 ? 0.22 : 1.0;
-      const simDt = Math.min(real * want, 0.02);
       const striking = hands.some((h) => h.phase === "strike");
+      const want = slowMode === 2 ? (awake || striking ? 0.10 : 1.0) : slowMode === 1 && nearClock > 0 ? 0.22 : 1.0;
+      const simDt = Math.min(real * want, 0.02);
       let near = false;
       for (const h of hands) {
         const gg = gpuFem.gloves[h.slot];
@@ -666,17 +667,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         last.brainMm = Math.max(last.brainMm, cur.brainMm);
       }
 
-      updateHandsGpu(adv > 0 ? adv : simDt);
+      updateHandsGpu(adv > 0 ? adv : simDt, real);
 
       if (ko > 0) {
-        ko -= simDt;
+        ko -= slowMode === 2 ? real * 0.55 : simDt;
         if (ko <= 0) {
           daze = 0; setLimp(false); wake();
           setBanner(lastLang === "pl" ? "BĘDZIESZ ŻYŁ!" : "YOU'LL LIVE!", "#22c55e", 1.8);
           requestHudRefresh?.();
         }
       } else {
-        daze = Math.max(0, daze - simDt * 0.035);
+        daze = Math.max(0, daze - real * 0.035);
       }
 
       shownScale = lerp(shownScale, awake && softOn ? (adv > 0 ? adv / real : want) : 1, 0.25);
@@ -697,7 +698,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     }
 
     // ---- CPU 12 mm Fallback Path ----------------------------------------------------------
-    const want = slowMode === 2 ? 0.1 : slowMode === 1 && nearClock > 0 ? 0.2 : 1;
+    const cpuStriking = hands.some((h) => h.phase === "strike");
+    const want = slowMode === 2 ? (awake || cpuStriking ? 0.10 : 1.0) : slowMode === 1 && nearClock > 0 ? 0.2 : 1;
     acc = Math.min(acc + real * want, 0.05);
     const budget = globalThis.__sbpBudgetMs || 9;
     const t0 = performance.now();
@@ -942,7 +944,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
       list.push({
         id: "slow",
-        label: (pl ? ["Slow-mo: WYŁ [V]", "Slow-mo: AUTO [V]", "Slow-mo: ZAWSZE [V]"] : ["Slow-Mo: OFF [V]", "Slow-Mo: AUTO [V]", "Slow-Mo: ALWAYS [V]"])[slowMode],
+        label: (pl ? ["Bullet Time: WYŁ [V]", "Slow-mo: AUTO [V]", "Bullet Time: WŁ [V]"] : ["Bullet Time: OFF [V]", "Slow-Mo: AUTO [V]", "Bullet Time: ON [V]"])[slowMode],
         pressed: slowMode > 0,
       });
       if (gpuAvailable) {
