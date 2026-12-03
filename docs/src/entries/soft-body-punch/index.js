@@ -1,7 +1,7 @@
 // Playable Entry #47: Soft-Body Punch — box a big man's face and watch the hit travel through him.
 // WebGPU path (auto when navigator.gpu is available): ~6 mm tetrahedral head (~31.6k nodes, ~150k live tets)
 // solved live on GPU via 8-color Vertex Block Descent (fem-wgpu.js) + zero-copy high-res rendering,
-// live Marching-Tetrahedra anatomical cross-section, peak-stress/bruising memory, 3D motion trails,
+// live Marching-Tetrahedra anatomical cross-section, peak-stress memory, 3D motion trails,
 // deformable padded gloves, and inertial sweat/saliva spray (face-renderer-wgpu.js).
 // CPU fallback (WebGL2 + fem.js, 12 mm, 20k tets): boots instantly and stays available via [E] or
 // whenever WebGPU is unavailable.
@@ -11,8 +11,8 @@ import { FACE } from "./face-data.js";
 import { FEM } from "./fem-data.js";
 import { createFem } from "./fem.js";
 import { createFaceRenderer, xfEllipsoid, modelToWorld, WORLD_SCALE } from "./face-renderer.js";
-import { createWebGpuFem } from "./fem-wgpu.js?v=23";
-import { createWebGpuFaceRenderer } from "./face-renderer-wgpu.js?v=23";
+import { createWebGpuFem } from "./fem-wgpu.js?v=24";
+import { createWebGpuFaceRenderer } from "./face-renderer-wgpu.js?v=24";
 
 function b64(s) {
   const bin = atob(s);
@@ -149,7 +149,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const R = new Float32Array(9);
   const hands = [mkHand(-1, 0), mkHand(1, 1)];
   function mkHand(side, slot) {
-    return { side, slot, s: fem.addSphere(GLOVE_R, 2), phase: "guard", t: 0, pos: [side * 0.13, 0.4, -0.1], from: [0, 0, 0], start: [0, 0, 0], dir: [0, 1, 0], type: "jab", mass: 2, speed: 6, peakF: 0, peakG: 0, contact: false, travelled: 0, reach: 0 };
+    return { side, slot, s: fem.addSphere(GLOVE_R, 2), phase: "guard", t: 0, realT: 0, contactT: 0, fastMoved: false, statsDone: false, pos: [side * 0.13, 0.4, -0.1], from: [0, 0, 0], start: [0, 0, 0], dir: [0, 1, 0], type: "jab", mass: 2, speed: 6, peakF: 0, peakG: 0, contact: false, travelled: 0, reach: 0 };
   }
   let softOn = true, xray = false, slowMode = 2; // 0 off, 1 auto, 2 bullet time (default ON)
   let sliceMode = 0; // 0 off, 1 sagittal X, 2 coronal Y, 3 axial Z
@@ -158,6 +158,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let time = 0, acc = 0, shownScale = 1, flash = 0;
   let userInteracted = false, demoTimer = 1.2, demoStep = 0;
   let punches = 0, daze = 0, ko = 0, koCount = 0, flinch = 0;
+  let queuedPunch = null;
   let awake = false, calm = 0, nearClock = 0, femMs = 1, dirty = true, frameNo = 0;
   const last = { type: "", forceKN: 0, g: 0, rot: 0, jawMm: 0, brainMm: 0, live: false };
   const cur = { jawMm: 0, brainMm: 0, rot: 0 };
@@ -301,13 +302,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     if (gpuFem) gpuFem.reset();
     setLimp(false);
     for (const h of hands) {
-      h.phase = "guard"; h.contact = false; h.s.active = false;
+      h.phase = "guard"; h.t = 0; h.realT = 0; h.contactT = 0; h.fastMoved = false; h.statsDone = false; h.contact = false; h.s.active = false;
       if (gpuFem) {
         const gg = gpuFem.gloves[h.slot];
-        gg.active = false; gg.force = 0; gg.f = [0, 0, 0]; gg.peakPen = 0; gg.dirtyUpload = true;
+        gg.active = false; gg.force = 0; gg.f = [0, 0, 0]; gg.peakPen = 0; gg.epoch++; gg.dirtyUpload = true;
       }
     }
-    punches = 0; daze = 0; ko = 0; koCount = 0; flinch = 0; shownScale = 1; acc = 0; nearClock = 0;
+    punches = 0; daze = 0; ko = 0; koCount = 0; flinch = 0; queuedPunch = null; shownScale = 1; acc = 0; nearClock = 0;
     last.type = ""; last.forceKN = 0; last.g = 0; last.rot = 0; last.jawMm = 0; last.brainMm = 0; last.live = false;
     cur.jawMm = 0; cur.brainMm = 0; cur.rot = 0;
     strain.fill(0); brainStrain.fill(0); boneLoad.fill(0);
@@ -379,12 +380,41 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const tmp = [0, 0, 0];
   const AIM = { jab: [0, 0.1, 0.0], hookL: [0.074, 0.05, -0.02], hookR: [-0.074, 0.05, -0.02], upper: [0, 0.075, -0.088] };
   function throwPunch(type, target, sideHint = 0, power = 1) {
-    if (ko > 0) return false;
+    if (ko > 0) {
+      if (ko > 1.25) return false; // brief 0.35 s KO beat; follow-up clicks wake him right back up
+      ko = 0; daze = 0; setLimp(false); wake();
+    }
     const spec = PUNCH[type];
     const c = camModel;
     let side = sideHint || (punches % 2 ? 1 : -1);
-    let h = hands[side < 0 ? 0 : 1];
-    if (h.phase !== "guard") { h = hands[side < 0 ? 1 : 0]; side = h.side; if (h.phase !== "guard") return false; }
+    const pref = hands[side < 0 ? 0 : 1];
+    const alt = hands[side < 0 ? 1 : 0];
+    let h = null;
+    if (pref.phase === "guard") h = pref;
+    else if (alt.phase === "guard") h = alt;
+    else if (pref.phase === "recover") h = pref;
+    else if (alt.phase === "recover") h = alt;
+    else {
+      // Never lock out rapid Bullet Time combos: reclaim a hand after it delivers its full impact or misses
+      const canReclaim = (x) => x.phase === "strike" && ((x.contact && x.contactT > 0.25) || (!x.contact && x.realT > 0.65));
+      const cands = [pref, alt].filter(canReclaim);
+      if (cands.length) {
+        cands.sort((a, b) => b.realT - a.realT);
+        h = cands[0];
+        finishStrikeStats(h);
+        deactivateGlove(h);
+        if (ko > 1.25) return false;
+      }
+    }
+    if (!h) return false;
+    side = h.side;
+    // Crisp 1-2 boxing rhythm: if the other hand already delivered its impact, pull it into recover
+    // so two gloves never pinch the skull simultaneously from opposite sides!
+    const other = hands[side < 0 ? 1 : 0];
+    if (other.phase === "strike" && other.contact && other.contactT > 0.22) {
+      endStrike(other);
+      if (ko > 1.25) return false;
+    }
     const g = guardPos(h);
     let start;
     if (type === "hook") start = [target[0] + c.r[0] * side * 0.30 - c.f[0] * 0.10, target[1] + c.r[1] * side * 0.30 - c.f[1] * 0.10, target[2] + c.r[2] * side * 0.30 - c.f[2] * 0.10 + 0.01];
@@ -392,12 +422,37 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     else start = g;
     const dx = target[0] - start[0], dy = target[1] - start[1], dz = target[2] - start[2];
     const l = Math.hypot(dx, dy, dz) || 1;
-    h.type = type; h.phase = "windup"; h.t = 0; h.from = h.pos.slice(); h.start = start;
+    h.type = type; h.phase = "windup"; h.t = 0; h.realT = 0; h.contactT = 0; h.fastMoved = false; h.statsDone = false;
+    h.from = h.pos.slice(); h.start = start;
     h.dir = [dx / l, dy / l, dz / l]; h.reach = l; h.mass = spec.mass; h.speed = spec.speed * power;
     h.peakF = 0; h.contact = false; h.travelled = 0; h.peakG = 0;
     punches++;
     audio?.hammerSwing?.(softOn);
     return true;
+  }
+  function requestPunch(type, target, sideHint = 0, power = 1, targetKey = null) {
+    if (throwPunch(type, target, sideHint, power)) {
+      queuedPunch = null;
+      return true;
+    }
+    // 1-slot fighting-game input buffer so rapid clicks in Bullet Time are never dropped
+    queuedPunch = {
+      type,
+      target: target ? target.slice() : null,
+      targetKey,
+      sideHint,
+      power,
+      expiresAt: time + 0.5,
+    };
+    return true;
+  }
+  function flushQueuedPunch() {
+    if (!queuedPunch) return;
+    if (time > queuedPunch.expiresAt) { queuedPunch = null; return; }
+    const t = queuedPunch.targetKey ? restTarget(queuedPunch.targetKey) : queuedPunch.target;
+    if (t && throwPunch(queuedPunch.type, t, queuedPunch.sideHint, queuedPunch.power)) {
+      queuedPunch = null;
+    }
   }
   function restTarget(key) { return headPoint(AIM[key], [0, 0, 0]); }
 
@@ -449,72 +504,89 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   // ---- Simulation -------------------------------------------------------------------------
   function onContact(h) {
     h.contact = true;
+    h.contactT = 0;
     last.type = h.type; last.forceKN = 0; last.g = 0; last.rot = 0; last.jawMm = 0; last.brainMm = 0; last.live = true;
     if (!softOn) flinch = 0.32;
     flash = 1;
     audio?.hammerImpact?.(softOn, h.type !== "jab");
   }
-  function endStrike(h) {
-    h.phase = "recover"; h.t = 0; h.from = h.pos.slice(); h.s.active = false;
+  function deactivateGlove(h) {
+    h.s.active = false;
     if (gpuFem) {
       const gg = gpuFem.gloves[h.slot];
-      gg.active = false; gg.dirtyUpload = true;
+      gg.active = false; gg.epoch++; gg.dirtyUpload = true;
     }
-    if (h.contact) {
-      last.forceKN = Math.max(last.forceKN, h.peakF / 1000);
-      if (softOn) {
-        daze = Math.min(1.2, daze + clamp((h.peakF - 900) / 11000, 0.02, 0.5) * (h.type === "jab" ? 0.7 : 1.15));
-        if (daze >= 1 && ko <= 0) {
-          ko = 1.9; koCount++; daze = 1;
-          setLimp(true); wake();
-          setBanner("KO!", "#ef4444", 1.5);
-          audio?.enemyKo?.();
-        }
+  }
+  function finishStrikeStats(h) {
+    if (!h.contact || h.statsDone) return;
+    h.statsDone = true;
+    last.forceKN = Math.max(last.forceKN, h.peakF / 1000);
+    if (softOn) {
+      daze = Math.min(1.2, daze + clamp((h.peakF - 900) / 11000, 0.02, 0.5) * (h.type === "jab" ? 0.7 : 1.15));
+      if (daze >= 1 && ko <= 0) {
+        ko = 1.6; koCount++; daze = 1;
+        setLimp(true); wake();
+        setBanner("KO!", "#ef4444", 1.35);
+        audio?.enemyKo?.();
       }
-      requestHudRefresh?.();
+    }
+    requestHudRefresh?.();
+  }
+  function endStrike(h) {
+    h.phase = "recover"; h.t = 0; h.realT = 0; h.contactT = 0; h.fastMoved = false; h.from = h.pos.slice();
+    deactivateGlove(h);
+    finishStrikeStats(h);
+  }
+
+  function stepCpuStrikes(dt) {
+    for (const h of hands) {
+      if (h.phase !== "strike") continue;
+      const s = h.s;
+      if (!softOn || !awake) for (let c = 0; c < 3; c++) s.p[c] += s.v[c] * dt;
+      for (let c = 0; c < 3; c++) h.pos[c] = s.p[c];
+      const sp = Math.hypot(s.v[0], s.v[1], s.v[2]);
+      const along = s.v[0] * h.dir[0] + s.v[1] * h.dir[1] + s.v[2] * h.dir[2];
+      h.t += dt; h.travelled += sp * dt;
+      if (softOn) {
+        if (s.force > h.peakF) h.peakF = s.force;
+        if (s.force > 60 && !h.contact) onContact(h);
+        if (h.contact) {
+          last.forceKN = Math.max(last.forceKN, h.peakF / 1000);
+          const sk = fem.bones[0];
+          const gNow = Math.hypot(sk.acc[0], sk.acc[1], sk.acc[2]) / 9.81;
+          if (gNow > h.peakG) h.peakG = gNow;
+          last.g = Math.max(last.g, h.peakG);
+        }
+      } else if (fem.sphereGap(s) < 0.002) { onContact(h); endStrike(h); continue; }
+      if ((h.contact && (along < 0.6 || sp < 0.8)) || h.travelled > h.reach + 0.14 || h.t > 0.3) endStrike(h);
     }
   }
 
-  function updateHandsCpu(dt) {
+  function updateHandsCpuReal(realDt) {
     for (const h of hands) {
       const g = guardPos(h);
       if (h.phase === "guard") {
         const bob = Math.sin(time * 2.2 + h.side) * 0.006;
-        for (let c = 0; c < 3; c++) h.pos[c] = lerp(h.pos[c], g[c] + (c === 2 ? bob : 0), clamp(dt * 12, 0, 1));
+        for (let c = 0; c < 3; c++) h.pos[c] = lerp(h.pos[c], g[c] + (c === 2 ? bob : 0), clamp(realDt * 12, 0, 1));
       } else if (h.phase === "windup") {
-        h.t += dt;
+        h.t += realDt;
         const tw = PUNCH[h.type].windup;
         const k = clamp(h.t / tw, 0, 1), e = k * k * (3 - 2 * k);
         for (let c = 0; c < 3; c++) h.pos[c] = lerp(h.from[c], h.start[c] - h.dir[c] * 0.05, e);
         if (k >= 1) {
-          h.phase = "strike"; h.t = 0; h.travelled = -0.05;
+          h.phase = "strike"; h.t = 0; h.realT = 0; h.contactT = 0; h.travelled = -0.05; h.statsDone = false;
           const s = h.s;
           s.w = 1 / h.mass; s.force = 0;
           for (let c = 0; c < 3; c++) { s.p[c] = h.pos[c]; s.v[c] = h.dir[c] * h.speed; }
           s.active = softOn;
         }
       } else if (h.phase === "strike") {
-        const s = h.s;
-        if (!softOn || !awake) for (let c = 0; c < 3; c++) s.p[c] += s.v[c] * dt;
-        for (let c = 0; c < 3; c++) h.pos[c] = s.p[c];
-        const sp = Math.hypot(s.v[0], s.v[1], s.v[2]);
-        const along = s.v[0] * h.dir[0] + s.v[1] * h.dir[1] + s.v[2] * h.dir[2];
-        h.t += dt; h.travelled += sp * dt;
-        if (softOn) {
-          if (s.force > h.peakF) h.peakF = s.force;
-          if (s.force > 60 && !h.contact) onContact(h);
-          if (h.contact) {
-            last.forceKN = Math.max(last.forceKN, h.peakF / 1000);
-            const sk = fem.bones[0];
-            const gNow = Math.hypot(sk.acc[0], sk.acc[1], sk.acc[2]) / 9.81;
-            if (gNow > h.peakG) h.peakG = gNow;
-            last.g = Math.max(last.g, h.peakG);
-          }
-        } else if (fem.sphereGap(s) < 0.002) { onContact(h); endStrike(h); continue; }
-        if ((h.contact && (along < 0.6 || sp < 0.8)) || h.travelled > h.reach + 0.14 || h.t > 0.3) endStrike(h);
+        h.realT += realDt;
+        if (h.contact) h.contactT += realDt;
+        if ((!h.contact && h.realT > 0.85) || (h.contact && h.contactT > 0.65)) endStrike(h);
       } else if (h.phase === "recover") {
-        h.t += dt;
-        const k = clamp(h.t / 0.26, 0, 1), e = k * k * (3 - 2 * k);
+        h.t += realDt;
+        const k = clamp(h.t / 0.22, 0, 1), e = k * k * (3 - 2 * k);
         for (let c = 0; c < 3; c++) h.pos[c] = lerp(h.from[c], g[c], e);
         if (k >= 1) { h.phase = "guard"; last.live = false; }
       }
@@ -528,15 +600,15 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (h.phase === "guard") {
         const bob = Math.sin(time * 2.2 + h.side) * 0.006;
         for (let c = 0; c < 3; c++) h.pos[c] = lerp(h.pos[c], g[c] + (c === 2 ? bob : 0), clamp(realDt * 12, 0, 1));
-        if (gg.active) { gg.active = false; gg.dirtyUpload = true; }
+        if (gg.active) { gg.active = false; gg.epoch++; gg.dirtyUpload = true; }
       } else if (h.phase === "windup") {
-        // Keep windup responsive at real time even in Bullet Time, then drop into 0.1x on strike!
+        // Keep windup crisp in real time even in Bullet Time, then drop into 0.1x near impact!
         h.t += realDt;
         const tw = PUNCH[h.type].windup;
         const k = clamp(h.t / tw, 0, 1), e = k * k * (3 - 2 * k);
         for (let c = 0; c < 3; c++) h.pos[c] = lerp(h.from[c], h.start[c] - h.dir[c] * 0.05, e);
         if (k >= 1) {
-          h.phase = "strike"; h.t = 0; h.travelled = -0.05;
+          h.phase = "strike"; h.t = 0; h.realT = 0; h.contactT = 0; h.travelled = -0.05; h.fastMoved = false; h.statsDone = false;
           gg.w = 1 / h.mass; gg.force = 0; gg.peakForce = 0; gg.f = [0, 0, 0]; gg.peakPen = 0;
           gg.p = h.pos.slice();
           gg.v = [h.dir[0] * h.speed, h.dir[1] * h.speed, h.dir[2] * h.speed];
@@ -544,13 +616,19 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           gg.active = softOn;
           gg.epoch++;
           gg.dirtyUpload = true;
-          if (softOn) wake();
+          if (softOn && gpuFem.sphereGapApprox(gg) < 0.095) wake();
         }
       } else if (h.phase === "strike") {
+        h.realT += realDt;
+        if (h.contact) h.contactT += realDt;
         if (!softOn) {
           for (let c = 0; c < 3; c++) { gg.p[c] += gg.v[c] * simDt; h.pos[c] = gg.p[c]; }
           h.t += simDt; h.travelled += h.speed * simDt;
           if (gpuFem.sphereGapApprox(gg) < 0.004) { onContact(h); endStrike(h); continue; }
+          if (h.travelled > h.reach + 0.14 || h.realT > 0.85) endStrike(h);
+        } else if (h.fastMoved) {
+          h.fastMoved = false;
+          if (h.travelled > h.reach + 0.14 || h.realT > 0.85) endStrike(h);
         } else {
           for (let c = 0; c < 3; c++) h.pos[c] = gg.p[c];
           const sp = Math.hypot(gg.v[0], gg.v[1], gg.v[2]);
@@ -565,11 +643,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             if (gNow > h.peakG) h.peakG = gNow;
             last.g = Math.max(last.g, h.peakG);
           }
-          if ((h.contact && (along < 0.6 || sp < 0.8)) || h.travelled > h.reach + 0.14 || h.t > 0.35) endStrike(h);
+          if ((h.contact && (along < 0.6 || sp < 0.8)) || h.travelled > h.reach + 0.14 || h.t > 0.35 || (!h.contact && h.realT > 0.85) || (h.contact && h.contactT > 0.65)) {
+            endStrike(h);
+          }
         }
       } else if (h.phase === "recover") {
         h.t += realDt;
-        const k = clamp(h.t / 0.26, 0, 1), e = k * k * (3 - 2 * k);
+        const k = clamp(h.t / 0.22, 0, 1), e = k * k * (3 - 2 * k);
         for (let c = 0; c < 3; c++) h.pos[c] = lerp(h.from[c], g[c], e);
         if (k >= 1) { h.phase = "guard"; last.live = false; }
       }
@@ -615,24 +695,58 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     // ---- WebGPU 6 mm Path -----------------------------------------------------------------
     if (useGpu && gpuFem) {
       const striking = hands.some((h) => h.phase === "strike");
-      const want = slowMode === 2 ? (awake || striking ? 0.10 : 1.0) : slowMode === 1 && nearClock > 0 ? 0.22 : 1.0;
-      const simDt = Math.min(real * want, 0.02);
       let near = false;
       for (const h of hands) {
         const gg = gpuFem.gloves[h.slot];
-        if (h.phase === "strike" && (gg.force > 1 || gpuFem.sphereGapApprox(gg) < 0.09)) near = true;
+        if (h.phase === "strike" && (gg.force > 1 || h.contact || gpuFem.sphereGapApprox(gg) < 0.095)) near = true;
       }
-      nearClock = near ? 0.025 : Math.max(0, nearClock - simDt);
+      // If both hands are mid-strike and the second approaches the face, retract the already-landed first hand cleanly
+      if (hands[0].phase === "strike" && hands[1].phase === "strike") {
+        for (let k = 0; k < 2; k++) {
+          const a = hands[k], b = hands[1 - k];
+          if (a.contact && a.contactT > 0.22 && !b.contact && gpuFem.sphereGapApprox(gpuFem.gloves[b.slot]) < 0.095) {
+            endStrike(a);
+          }
+        }
+      }
+      // Fly through empty air at 1x while head is still, then drop cleanly into 0.10x Bullet Time well outside skin!
+      if (softOn && !awake && striking) {
+        if (near) {
+          wake();
+        } else {
+          for (const h of hands) {
+            if (h.phase !== "strike") continue;
+            const gg = gpuFem.gloves[h.slot];
+            const subN = 16;
+            const subStep = real / subN;
+            for (let k = 0; k < subN; k++) {
+              for (let c = 0; c < 3; c++) gg.p[c] += gg.v[c] * subStep;
+              h.t += subStep;
+              h.travelled += h.speed * subStep;
+              if (gpuFem.sphereGapApprox(gg) < 0.095) { near = true; wake(); break; }
+              if (h.travelled > h.reach + 0.14) break;
+            }
+            for (let c = 0; c < 3; c++) h.pos[c] = gg.p[c];
+            h.fastMoved = !awake;
+            gg.epoch++;
+            gg.dirtyUpload = true;
+          }
+        }
+      }
+      const want = slowMode === 2
+        ? (awake || near || nearClock > 0 ? 0.10 : 1.0)
+        : slowMode === 1 && nearClock > 0 ? 0.22 : 1.0;
+      const simDt = Math.min(real * want, 0.02);
+      nearClock = near ? 0.03 : Math.max(0, nearClock - simDt);
 
-      const useFem = softOn && (awake || striking);
+      const useFem = softOn && awake;
       let steps = 0;
-      let subDt = nearClock > 0
+      let subDt = (nearClock > 0 || striking)
         ? (slowMode === 0 ? 0.00042 : DT_GPU_CONTACT)
         : (slowMode === 0 ? 0.00075 : DT_GPU_FREE);
       let adv = simDt;
 
       if (useFem) {
-        if (!awake) wake();
         acc = Math.min(acc + simDt, 0.025);
         const maxSteps = slowMode === 0 ? 12 : 10;
         steps = Math.min(maxSteps, Math.floor(acc / subDt));
@@ -670,15 +784,16 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       updateHandsGpu(adv > 0 ? adv : simDt, real);
 
       if (ko > 0) {
-        ko -= slowMode === 2 ? real * 0.55 : simDt;
+        ko -= real;
         if (ko <= 0) {
-          daze = 0; setLimp(false); wake();
-          setBanner(lastLang === "pl" ? "BĘDZIESZ ŻYŁ!" : "YOU'LL LIVE!", "#22c55e", 1.8);
+          ko = 0; daze = 0; setLimp(false); wake();
+          setBanner(lastLang === "pl" ? "BĘDZIESZ ŻYŁ!" : "YOU'LL LIVE!", "#22c55e", 1.6);
           requestHudRefresh?.();
         }
       } else {
         daze = Math.max(0, daze - real * 0.035);
       }
+      flushQueuedPunch();
 
       shownScale = lerp(shownScale, awake && softOn ? (adv > 0 ? adv / real : want) : 1, 0.25);
 
@@ -690,7 +805,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (softOn && awake) {
         const sk = gpuFem.bones[0];
         const omMag = Math.hypot(sk.om[0], sk.om[1], sk.om[2]);
-        const quiet = !striking && ko <= 0 && gpuFem.stats.ke < 4.0e-3 && omMag < 0.25;
+        const quiet = !hands.some((h) => h.phase === "strike") && ko <= 0 && gpuFem.stats.ke < 4.0e-3 && omMag < 0.25 && sk.angle < 0.04 && gpuFem.stats.inverted === 0;
         calm = quiet ? calm + Math.max(adv, 0.002) : 0;
         if (calm > 0.28) { awake = false; }
       }
@@ -699,7 +814,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
     // ---- CPU 12 mm Fallback Path ----------------------------------------------------------
     const cpuStriking = hands.some((h) => h.phase === "strike");
-    const want = slowMode === 2 ? (awake || cpuStriking ? 0.10 : 1.0) : slowMode === 1 && nearClock > 0 ? 0.2 : 1;
+    const want = slowMode === 2
+      ? (awake || nearClock > 0 || (cpuStriking && gloveGap() < 0.055) ? 0.10 : 1.0)
+      : slowMode === 1 && nearClock > 0 ? 0.2 : 1;
     acc = Math.min(acc + real * want, 0.05);
     const budget = globalThis.__sbpBudgetMs || 9;
     const t0 = performance.now();
@@ -726,14 +843,16 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         flinch = Math.max(0, flinch - h);
         dirty = true;
       }
-      updateHandsCpu(h);
-      if (ko > 0) {
-        ko -= h;
-        if (ko <= 0) { daze = 0; setLimp(false); wake(); setBanner(lastLang === "pl" ? "BĘDZIESZ ŻYŁ!" : "YOU'LL LIVE!", "#22c55e", 1.8); requestHudRefresh?.(); }
-      } else daze = Math.max(0, daze - h * 0.035);
+      stepCpuStrikes(h);
       acc -= h; adv += h;
       if (useFem && performance.now() - t0 > budget) { acc = 0; break; }
     }
+    updateHandsCpuReal(real);
+    if (ko > 0) {
+      ko -= real;
+      if (ko <= 0) { ko = 0; daze = 0; setLimp(false); wake(); setBanner(lastLang === "pl" ? "BĘDZIESZ ŻYŁ!" : "YOU'LL LIVE!", "#22c55e", 1.6); requestHudRefresh?.(); }
+    } else daze = Math.max(0, daze - real * 0.035);
+    flushQueuedPunch();
     if (steps) femMs = lerp(femMs, (performance.now() - t0) / steps, 0.2);
     if (adv > 0 || !awake) shownScale = lerp(shownScale, awake && softOn ? adv / real : 1, 0.25);
 
@@ -904,9 +1023,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     if (button === 2 || shiftKey) {
       const c = camModel, hc = headPoint([0, 0, 0], tmp);
       const rel = (hit.p[0] - hc[0]) * c.r[0] + (hit.p[1] - hc[1]) * c.r[1];
-      throwPunch("hook", hit.p, rel >= 0 ? 1 : -1);
-    } else if (button === 1) throwPunch("upper", hit.p);
-    else throwPunch("jab", hit.p);
+      requestPunch("hook", hit.p, rel >= 0 ? 1 : -1);
+    } else if (button === 1) requestPunch("upper", hit.p);
+    else requestPunch("jab", hit.p);
     return true;
   }
 
@@ -963,7 +1082,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         audio?.ruleSwitch?.(softOn);
         fem.reset();
         if (gpuFem) gpuFem.reset();
-        setLimp(false); ko = 0; daze = 0; flinch = 0; nearClock = 0;
+        setLimp(false); ko = 0; daze = 0; flinch = 0; nearClock = 0; queuedPunch = null;
         for (const h of hands) {
           h.s.active = softOn && h.phase === "strike";
           if (gpuFem) { gpuFem.gloves[h.slot].active = softOn && h.phase === "strike"; gpuFem.gloves[h.slot].dirtyUpload = true; }
@@ -1007,10 +1126,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       else if (code === "KeyF") this.onAction("peak");
       else if (code === "KeyE") this.onAction("engine");
       else if (code === "KeyV") this.onAction("slow");
-      else if (code === "Space" || code === "KeyJ") { userInteracted = true; throwPunch("jab", restTarget("jab")); }
-      else if (code === "KeyD" || code === "ArrowRight") { userInteracted = true; throwPunch("hook", restTarget("hookL"), 1); }
-      else if (code === "KeyA" || code === "ArrowLeft") { userInteracted = true; throwPunch("hook", restTarget("hookR"), -1); }
-      else if (code === "KeyW" || code === "ArrowUp") { userInteracted = true; throwPunch("upper", restTarget("upper")); }
+      else if (code === "Space" || code === "KeyJ") { userInteracted = true; requestPunch("jab", restTarget("jab"), 0, 1, "jab"); }
+      else if (code === "KeyD" || code === "ArrowRight") { userInteracted = true; requestPunch("hook", restTarget("hookL"), 1, 1, "hookL"); }
+      else if (code === "KeyA" || code === "ArrowLeft") { userInteracted = true; requestPunch("hook", restTarget("hookR"), -1, 1, "hookR"); }
+      else if (code === "KeyW" || code === "ArrowUp") { userInteracted = true; requestPunch("upper", restTarget("upper"), 0, 1, "upper"); }
     },
     onPointerDown({ button, shiftKey }) {
       return pointerPunch(button, shiftKey);
@@ -1032,6 +1151,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         gpuAvailable, gpuLoading, gpuError, gpuAdapterLabel,
         softOn, xray, slowMode, sliceMode, sliceOffset, peakMode,
         punches, daze, ko, koCount, last: { ...last },
+        handPhases: hands.map((h) => h.phase), queued: !!queuedPunch,
         headDeg: cur.rot, jawMm: cur.jawMm, brainMm: cur.brainMm, timeScale: shownScale,
         awake, femMs: g ? gpuSubmitMs : femMs,
         tets: g ? gpuFem.T : fem.T,

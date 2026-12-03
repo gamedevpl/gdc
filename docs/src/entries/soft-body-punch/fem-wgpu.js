@@ -281,6 +281,19 @@ fn quatToMat3(q: vec4<f32>) -> mat3x3<f32> {
   );
 }
 
+fn qMul(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
+  return vec4<f32>(
+    a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    a.w * b.y + a.y * b.w + a.z * b.x - a.x * b.z,
+    a.w * b.z + a.z * b.w + a.x * b.y - a.y * b.x,
+    a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+  );
+}
+
+fn qConj(q: vec4<f32>) -> vec4<f32> {
+  return vec4<f32>(-q.x, -q.y, -q.z, q.w);
+}
+
 fn rotateQuatBy(q: vec4<f32>, t: vec3<f32>) -> vec4<f32> {
   let dq = vec4<f32>(
     0.5 * (t.x * q.w + t.y * q.z - t.z * q.y),
@@ -1008,10 +1021,20 @@ fn main() {
       let ra = RA * qa;
       let rb = RB * qb;
       let dv = (A.c.xyz + ra) - (B.c.xyz + rb);
-      let l = max(length(dv), 1e-7);
-      let C = l - e.L;
-      if (e.mat == 9u && C > 0.0) { continue; } // teeth resist closing only
-      let n = dv / l;
+      var C = 0.0;
+      var n = vec3<f32>(0.0, 0.0, 1.0);
+      if (e.mat == 9u) {
+        // Signed unilateral tooth-occlusion plane along skull-rotated rest axis so lower jaw can NEVER trap above upper teeth!
+        let d0 = nodes[e.i].x0 - nodes[e.j].x0;
+        let l0 = max(length(d0), 1e-6);
+        n = RA * (d0 / l0);
+        C = dot(dv, n) - e.L;
+        if (C >= 0.0) { continue; }
+      } else {
+        let l = max(length(dv), 1e-7);
+        C = l - e.L;
+        n = dv / l;
+      }
       let ca = cross(ra, n);
       let ta = applyIinvRaw(bsA, RA, ca);
       let wA = wLinA + dot(ca, ta);
@@ -1036,14 +1059,42 @@ fn main() {
     B.r1 = vec4<f32>(RB[0].y, RB[1].y, RB[2].y, 0.0);
     B.r2 = vec4<f32>(RB[0].z, RB[1].z, RB[2].z, 0.0);
   }
-  // Physiological clamp on mandible relative to skull so extreme uppercuts never dislocate the jaw
+  // Gentle symmetric masticatory pull + physiological clamp on mandible relative to skull (zero net torque on neck!)
   {
     let Rsk = boneRotMat(A);
     let restRel = bsB.c0.xyz - bsA.c0.xyz;
     let targetMandC = A.c.xyz + Rsk * restRel;
     let dm = B.c.xyz - targetMandC;
-    let dmLen = length(dm);
-    if (dmLen > 0.020) { B.c = vec4<f32>(targetMandC + dm * (0.020 / dmLen), B.c.w); }
+    // Light viscous-elastic centering (returns jaw cleanly to occlusion after impact without stiffening bounce)
+    let pull = min(0.06, 2.5 * dt * max(P.limp, 0.30));
+    let wSum = wLinA + wLinB;
+    A.c = vec4<f32>(A.c.xyz + dm * (pull * (wLinA / wSum)), A.c.w);
+    B.c = vec4<f32>(B.c.xyz - dm * (pull * (wLinB / wSum)), B.c.w);
+
+    let dm2 = B.c.xyz - (A.c.xyz + Rsk * restRel);
+    let dmLen = length(dm2);
+    if (dmLen > 0.014) {
+      let excess = dm2 * (1.0 - 0.014 / dmLen);
+      A.c = vec4<f32>(A.c.xyz + excess * (wLinA / wSum), A.c.w);
+      B.c = vec4<f32>(B.c.xyz - excess * (wLinB / wSum), B.c.w);
+    }
+
+    let qRel = qMul(qConj(A.quat), B.quat);
+    let qvLen = length(qRel.xyz);
+    if (qvLen > 1e-6) {
+      let angRel = 2.0 * atan2(qvLen, abs(qRel.w));
+      let sgn = select(-1.0, 1.0, qRel.w >= 0.0);
+      let axis = (qRel.xyz / qvLen) * sgn;
+      let maxJawAng = 0.28; // ~16 deg max jaw hinge/lateral deviation
+      let nextAng = min(angRel * (1.0 - pull), maxJawAng);
+      let half = nextAng * 0.5;
+      let qClamped = vec4<f32>(axis * sin(half), cos(half));
+      B.quat = normalize(qMul(A.quat, qClamped));
+      let RB2 = quatToMat3(B.quat);
+      B.r0 = vec4<f32>(RB2[0].x, RB2[1].x, RB2[2].x, 0.0);
+      B.r1 = vec4<f32>(RB2[0].y, RB2[1].y, RB2[2].y, 0.0);
+      B.r2 = vec4<f32>(RB2[0].z, RB2[1].z, RB2[2].z, 0.0);
+    }
   }
   body.bones[0] = A;
   body.bones[1] = B;
@@ -1091,6 +1142,18 @@ fn main() {
         dq.w * quat.w - dq.x * quat.x - dq.y * quat.y - dq.z * quat.z
       );
       quat = normalize(nq);
+    }
+    // Keep cervical vertebrae within physiological range so rapid combos can never flip C1..C7
+    {
+      let qvLen = length(quat.xyz);
+      if (qvLen > 1e-6) {
+        let angC = 2.0 * atan2(qvLen, abs(quat.w));
+        if (angC > 0.85) {
+          let sgn = select(-1.0, 1.0, quat.w >= 0.0);
+          let axis = (quat.xyz / qvLen) * sgn;
+          quat = vec4<f32>(axis * sin(0.425), cos(0.425));
+        }
+      }
     }
     let R = quatToMat3(quat);
     bd.quat = quat;
