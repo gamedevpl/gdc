@@ -1792,10 +1792,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     pt.pos += pt.vel * fdt;
     pt.life = max(0.0, pt.life - fdt * 1.45);
   } else {
-    // Detach ONLY on sharp local impact snap (relative velocity vs skull + high local strain)
+    // Detach ONLY on sharp local impact snap; scale probability by fdt so 66x slow-mo emits the same crisp mist!
     let relSpeed = length(nodeVel - body.bones[0].vel.xyz);
     let r0 = hash1(pt.seed ^ u32(P.sliceFlags.z * 4096.0));
-    let trigger = relSpeed > (3.2 + r0 * 2.5) && nodeStrain > 0.28 && r0 < 0.045;
+    let spawnProb = min(0.06, fdt * 28.0);
+    let trigger = relSpeed > (3.2 + r0 * 2.5) && nodeStrain > 0.28 && r0 < spawnProb;
     if (trigger && fdt > 0.0) {
       let jitter = vec3<f32>(
         hash1(pt.seed + 17u) - 0.5,
@@ -2470,12 +2471,14 @@ export async function createWebGpuFem(device, binUrl) {
       pass.setBindGroup(0, bgGloveContact);
       pass.dispatchWorkgroups(wgN);
 
-      // 2. 8-color VBD soft-tissue solve (1 clean pass per substep -> exact rigid coupling & 60 fps!)
+      // 2. 8-color VBD soft-tissue solve (2 iters during ultra slow-mo contact -> crisp cheek compression!)
       pass.setPipeline(pVbd);
-      for (let c = 0; c < 8; c++) {
-        if (colorCounts[c] === 0) continue;
-        pass.setBindGroup(0, bgVbd[c]);
-        pass.dispatchWorkgroups(Math.ceil(colorCounts[c] / 64));
+      for (let it = 0; it < vbdIters; it++) {
+        for (let c = 0; c < 8; c++) {
+          if (colorCounts[c] === 0) continue;
+          pass.setBindGroup(0, bgVbd[c]);
+          pass.dispatchWorkgroups(Math.ceil(colorCounts[c] / 64));
+        }
       }
 
       // 3. Gather tissue impulses onto skull & mandible, solve rigid bodies + TMJ/tooth joints + C1..C7!
