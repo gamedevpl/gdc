@@ -1251,6 +1251,33 @@ export const CODEX_ENTRIES = [
       pl: "Przeciągnij LPM = Rysuj/Usuń ściany · PPM = Kamera · Shift+Klik = Meta · WASD = Chodzenie · Spacja = Auto-Solve",
     },
   },
+  {
+    id: "soft-body-punch",
+    accent: "#f97316",
+    category: "feel",
+    thumb: "thumbs/soft-body-punch.jpg",
+    module: "./entries/soft-body-punch/index.js",
+    title: {
+      en: "Soft-Body Punch",
+      pl: "Cios w miękkie ciało",
+    },
+    kicker: {
+      en: "COMBAT FEEL · PLAYABLE MINI-GAME #47",
+      pl: "FEEL WALKI · GRYWALNA MINI-GRA #47",
+    },
+    question: {
+      en: "Box a big man's face on a head that is solved, not animated: a live finite-element mesh of skin, fat, muscle, bone, jaw joint, neck and brain.",
+      pl: "Poboksuj grubemu po twarzy na głowie, która jest liczona, a nie animowana: żywa siatka elementów skończonych ze skórą, tłuszczem, mięśniami, kośćmi, stawem żuchwy, szyją i mózgiem.",
+    },
+    note: {
+      en: "Click the face to jab where you aim, right-click or Shift+click for a hook from that side, W for an uppercut. With WebGPU the head runs at 6 mm (~150,000 live tetrahedra via GPU Vertex Block Descent), falling back to a 12 mm (~19,000 tets) CPU solver elsewhere: Neo-Hookean skin, fat, muscle, brain and CSF fluid; rigid skull and jaw hanging in cartilage, muscle and tooth contact; seven neck vertebrae on discs. Nothing is keyframed — the dent, jowl wave, jaw shift, head swing, bruising and sweat spray all come out of the solver. Use [C] for a live anatomical cross-section (K/L to sweep), [F] for peak-stress & 3D motion trails, [X] for X-ray, and [T] for a rigid canned-flinch prop.",
+      pl: "Kliknij w twarz, żeby uderzyć prostym tam, gdzie celujesz, PPM lub Shift+klik to sierp z tej strony, W to podbródkowy. W przeglądarkach z WebGPU głowa działa w siatce 6 mm (~150 tys. czworościanów liczonych na żywo na GPU przez Vertex Block Descent), a bez WebGPU automatycznie przełącza się na zapasową wersję CPU 12 mm (~19 tys. czworościanów): skóra, tłuszcz, mięśnie, mózg i płyn CSF jako materiał Neo-Hooke'a, czaszka i żuchwa jako bryły sztywne na chrząstce i zgryzie, siedem kręgów szyjnych na dyskach. Nic nie jest animowane — wgniecenie, fala na policzku, ruch żuchwy, opóźnienie mózgu, siniaki i krople potu wychodzą z solvera. [C] włącza przekrój anatomiczny na żywo (K/L przesuwa płaszczyznę), [F] szczyty naprężeń i ślady 3D, [X] prześwietlenie, a [T] sztywną głowę z jedną gotową animacją.",
+    },
+    hint: {
+      en: "Click = Jab · Right / Shift+Click = Hook · A / D = Hooks · W = Uppercut · T = Soft · X = X-Ray · C = Slice (K/L) · F = Trails · E = GPU/CPU",
+      pl: "Klik = Prosty · PPM / Shift+Klik = Sierp · A / D = Sierpy · W = Podbródkowy · T = Fizyka · X = X-Ray · C = Przekrój (K/L) · F = Ślady · E = GPU/CPU",
+    },
+  },
 ];
 
 export function getEntryMeta(id) {

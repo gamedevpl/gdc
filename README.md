@@ -2,19 +2,19 @@
 
 # Game Design Codex (GDC)
 
-**46 playable 3D WebGL2 mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
+**47 playable 3D WebGL2 mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
 
 [**Play Live Codex ↗**](https://gamedevpl.github.io/gdc/) · [gamedev.pl](https://www.gamedev.pl) · [FX Lab](https://github.com/gamedevpl/fx-lab) · [YouTube](https://www.youtube.com/@gamedev_pl)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/gdc?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/gdc?style=flat-square)
-![Entries](https://img.shields.io/badge/playable%20mini--games-46-00e4ac?style=flat-square)
+![Entries](https://img.shields.io/badge/playable%20mini--games-47-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/">
-  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 46 playable 3D game mechanics in WebGL2" width="820">
+  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 47 playable 3D game mechanics in WebGL2" width="820">
 </a>
 
 *Flip any mechanic ON vs OFF while you play (`T`): feel 115 ms Coyote Time, Corner Correction, GGPO Rollback Netcode, GOAP Planning, Influence Maps, NavMesh Funnel String-Pulling, Structural Collapse, and Chunk Streaming firsthand.*
@@ -35,11 +35,11 @@ Every entry lets you disable the "invisible" game-design trick on the fly (`T`) 
 
 ---
 
-## All 46 playable entries
+## All 47 playable entries
 
 Click any card to play it in your browser — no login, no install.
 
-### Game Feel & Camera (15)
+### Game Feel & Camera (16)
 
 <table>
   <tr>
@@ -140,6 +140,14 @@ Click any card to play it in your browser — no login, no install.
       <b><a href="https://gamedevpl.github.io/gdc/coyote-time/">Coyote Time &amp; Buffering</a></b><br>
       <sub>Feel why 115 ms invisible ledges &amp; jump buffers make platforming fair.</sub><br>
       <sub><a href="./docs/src/entries/coyote-time/">Code</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/soft-body-punch/"><img src="./docs/thumbs/soft-body-punch.jpg" width="260" alt="Soft-Body Punch"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/soft-body-punch/">Soft-Body Punch</a></b><br>
+      <sub>A head solved live as a finite-element mesh: WebGPU 6 mm (150k tets) + live cross-section, with 12 mm CPU fallback.</sub><br>
+      <sub><a href="./docs/src/entries/soft-body-punch/">Code</a></sub>
     </td>
   </tr>
 </table>
@@ -380,7 +388,7 @@ Click any card to play it in your browser — no login, no install.
 | **`Space` / Left-Click** | Primary action (jump, attack, fire, nitro, paint walls, smash blocks) |
 | **`T`** | Toggle the mechanic ON vs OFF (strict vs fair, raw vs assisted) |
 | **`X`** / **`V`** | X-Ray debug overlay / instant edge-case test |
-| **`[` / `]`** | Previous / next diorama across all 46 |
+| **`[` / `]`** | Previous / next diorama across all 47 |
 | **Right-Drag / Scroll** | Orbit 3D diorama / zoom |
 | **`P`** · **`R`** · **`M`/`B`** | Pause · reset · SFX / ambient audio |
 

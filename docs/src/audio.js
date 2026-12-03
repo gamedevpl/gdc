@@ -22,6 +22,7 @@ function writePref(key, val) {
 const ENTRY_TO_PALETTE = {
   "coyote-time": "feel",
   "hitstop": "feel",
+  "soft-body-punch": "feel",
   "fake-1hp": "feel",
   "camera-deadzone": "feel",
   "bullet-magnetism": "feel",
@@ -75,6 +76,7 @@ const THEME_PRELOADS = {
   "rubber-banding": ["car_crash", "nitro_boost", "goal_win", "ui_switch_on"],
   "coyote-time": ["jump", "land", "coyote_save", "coin_pickup", "ui_blocked", "fall_void", "goal_win"],
   "hitstop": ["hammer_swing", "hammer_impact", "golem_shatter", "ui_switch_on", "ui_switch_off"],
+  "soft-body-punch": ["hammer_swing", "hammer_impact", "enemy_ko", "ui_switch_on", "ui_switch_off"],
   "fake-1hp": ["railgun_shot", "hit_enemy", "mercy_shield", "dodge_roll", "player_hurt", "ui_switch_on"],
   "camera-deadzone": ["jump", "land", "sand_dash", "coin_pickup", "goal_win", "ui_switch_on"],
   "stealth-cones": ["coin_clink", "coin_pickup", "alert_sting", "goal_win", "ui_switch_on"],
