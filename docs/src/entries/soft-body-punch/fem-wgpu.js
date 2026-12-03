@@ -24,8 +24,8 @@ const MAT_PROPS = [
   [4.0e3, 3.2e5, 1040, 2.2],     // 5 BRAIN (soft in shear, 80x stiffer in compression)
   [2.5e3, 4.5e5, 1000, 0.8],     // 6 CSF (fluid shear cushion around brain)
   [6.0e3, 4.5e5, 1010, 1.2],     // 7 EYE
-  [2.4e6, 1.4e7, 1100, 16.0],    // 8 DISC / TMJ cartilage
-  [0.0, 2.8e7, 1900, 25.0],      // 9 OCCL (compression-only bite layer)
+  [1.8e5, 1.8e6, 1100, 6.0],     // 8 DISC / TMJ cartilage (stable under 1-iter VBD + C1..C7 shape matching!)
+  [0.0, 2.5e6, 1900, 6.0],       // 9 OCCL (compression-only bite layer; rigid bite handled by solveJoints)
   [5.8e8, 1.25e9, 2100, 200.0],  // 10 TOOTH
 ];
 
@@ -288,7 +288,9 @@ fn rotateQuatBy(q: vec4<f32>, t: vec3<f32>) -> vec4<f32> {
     0.5 * (t.z * q.w + t.x * q.y - t.y * q.x),
     0.5 * (-t.x * q.x - t.y * q.y - t.z * q.z)
   );
-  return normalize(q + dq);
+  let qn = q + dq;
+  let l = length(qn);
+  return select(vec4<f32>(0.0, 0.0, 0.0, 1.0), qn / l, l > 1e-6);
 }
 
 fn boneRotMat(b: BoneDyn) -> mat3x3<f32> {
@@ -334,9 +336,7 @@ fn evalTetMats(td: TetData, P: SimParams, swell: f32) -> vec4<f32> {
     mu = mu * P.discLimp;
   }
   let lam = max(1e3, K - (2.0 * mu) / 3.0);
-  // Subtle local swelling raises target rest volume gamma slightly for bruised skin/fat!
-  let swellBoost = select(0.0, swell * 0.22, matId == 1u || matId == 2u);
-  let gam = (select(1.0, 1.0 + mu / lam, mu > 0.0)) + swellBoost;
+  let gam = select(1.0, 1.0 + mu / lam, mu > 0.0);
   return vec4<f32>(mu, lam, gam, visc);
 }
 `;
@@ -664,11 +664,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   }
 
   let du = solveSym3x3(h00, h01, h02, h11, h12, h22, -grad);
-  // Clamp extreme single-iteration step for bulletproof stability
+  // Clamp extreme single-iteration step for stability (do NOT clamp total |u| below crown swing arc ~0.25 m!)
   let maxStep = 0.004;
   let duLen = length(du);
-  let clampedDu = select(du, du * (maxStep / duLen), duLen > maxStep);
-  uBuf[i] = vec4<f32>(u0 + clampedDu, uBuf[i].w);
+  var uNext = u0 + select(du, du * (maxStep / duLen), duLen > maxStep);
+  let uLen = length(uNext);
+  if (uLen > 0.35) { uNext = uNext * (0.35 / uLen); }
+  uBuf[i] = vec4<f32>(uNext, uBuf[i].w);
 }
 `;
 
@@ -880,30 +882,37 @@ fn main() {
     var bd = body.bones[b];
     let R = boneRotMat(bd);
 
-    // Physiological braced neck support on skull (pivots on C4-C5 arc; drops sharply on KO!)
+    // Physiological braced neck support on skull (true conservative ball-socket spring at neck pivot!)
     if (b == 0u) {
       let pivot = vec3<f32>(0.0, -0.030, -0.095);
       let lRest = bs.c0.xyz - pivot;
-      let cArc = pivot + R * lRest;
-      let limp = max(P.limp, 0.14);
-      // Shear resistance keeping skull seated on spine arc + gentle upright base restore
-      let kShear = 2.6e4 * limp;
-      let cShear = 240.0 * limp;
-      let kBase = 4.5e3 * limp;
-      f += -kShear * (bd.c.xyz - cArc) - kBase * (bd.c.xyz - bs.c0.xyz) - cShear * bd.vel.xyz;
-      kTrans += kShear + kBase + cShear * P.invDt;
+      let rArm = -(R * lRest); // vector from skull COM to neck pivot point on skull
+      let pNeck = bd.c.xyz + rArm;
+      let vNeck = bd.vel.xyz + cross(bd.om.xyz, rArm);
+      let limp = max(P.limp, 0.30);
+      // Conservative ball-socket spring + damper at neck pivot (both force AND exact conjugate torque rArm x f!)
+      let kPivot = 2.6e4 * limp;
+      let cPivot = 180.0;
+      let fPivot = -kPivot * (pNeck - pivot) - cPivot * vNeck;
+      f += fPivot;
+      tau += cross(rArm, fPivot);
+      let rArm2 = dot(rArm, rArm);
+      kTrans += kPivot + cPivot * P.invDt;
+      kRot += (kPivot + cPivot * P.invDt) * rArm2;
 
-      // Rotational neck muscle bracing (axis-angle from upright rest)
+      // Rotational neck muscle bracing + nonlinear cervical ligament stop above ~28 deg
       let q = bd.quat;
       let qvLen = length(q.xyz);
       var rotVec = vec3<f32>(0.0);
+      var ang = 0.0;
       if (qvLen > 1e-6) {
-        let ang = 2.0 * atan2(qvLen, abs(q.w));
+        ang = 2.0 * atan2(qvLen, abs(q.w));
         let sgn = select(-1.0, 1.0, q.w >= 0.0);
         rotVec = (q.xyz / qvLen) * (ang * sgn);
       }
-      let kNeckRot = 72.0 * limp;
-      let cNeckRot = 4.2 * limp;
+      let excess = max(0.0, ang - 0.48);
+      let kNeckRot = 52.0 * limp + 380.0 * excess * excess;
+      let cNeckRot = 3.2;
       tau += -kNeckRot * rotVec - cNeckRot * bd.om.xyz;
       kRot += kNeckRot + cNeckRot * P.invDt;
     }
@@ -915,12 +924,39 @@ fn main() {
 
     // Clamp single-step bone displacement/rotation for safety
     let dcLen = length(dc);
-    let dcClamped = select(dc, dc * (0.005 / dcLen), dcLen > 0.005);
+    let dcClamped = select(dc, dc * (0.004 / dcLen), dcLen > 0.004);
     let dthLen = length(dth);
-    let dthClamped = select(dth, dth * (0.08 / dthLen), dthLen > 0.08);
+    let dthClamped = select(dth, dth * (0.05 / dthLen), dthLen > 0.05);
 
-    bd.c = vec4<f32>(bd.c.xyz + dcClamped, bd.c.w);
-    bd.quat = rotateQuatBy(bd.quat, dthClamped);
+    var nextC = bd.c.xyz + dcClamped;
+    var nextQ = rotateQuatBy(bd.quat, dthClamped);
+
+    // Hard physiological cervical spine range-of-motion limit on skull (max 48 deg, seated on neck arc)
+    if (b == 0u) {
+      let qvLen2 = length(nextQ.xyz);
+      if (qvLen2 > 1e-6) {
+        let ang2 = 2.0 * atan2(qvLen2, abs(nextQ.w));
+        let maxAng = 0.84; // ~48 deg max human cervical flexion/extension/tilt
+        if (ang2 > maxAng) {
+          let sgn = select(-1.0, 1.0, nextQ.w >= 0.0);
+          let axis = (nextQ.xyz / qvLen2) * sgn;
+          let half = maxAng * 0.5;
+          nextQ = vec4<f32>(axis * sin(half), cos(half));
+        }
+      }
+      let Rlim = quatToMat3(nextQ);
+      let pivot = vec3<f32>(0.0, -0.030, -0.095);
+      let cArc2 = pivot + Rlim * (bs.c0.xyz - pivot);
+      let offArc = nextC - cArc2;
+      let offLen = length(offArc);
+      if (offLen > 0.022) { nextC = cArc2 + offArc * (0.022 / offLen); }
+      let offRest = nextC - bs.c0.xyz;
+      let restLen = length(offRest);
+      if (restLen > 0.068) { nextC = bs.c0.xyz + offRest * (0.068 / restLen); }
+    }
+
+    bd.c = vec4<f32>(nextC, bd.c.w);
+    bd.quat = nextQ;
     let R2 = quatToMat3(bd.quat);
     bd.r0 = vec4<f32>(R2[0].x, R2[1].x, R2[2].x, 0.0);
     bd.r1 = vec4<f32>(R2[0].y, R2[1].y, R2[2].y, 0.0);
@@ -999,6 +1035,15 @@ fn main() {
     B.r0 = vec4<f32>(RB[0].x, RB[1].x, RB[2].x, 0.0);
     B.r1 = vec4<f32>(RB[0].y, RB[1].y, RB[2].y, 0.0);
     B.r2 = vec4<f32>(RB[0].z, RB[1].z, RB[2].z, 0.0);
+  }
+  // Physiological clamp on mandible relative to skull so extreme uppercuts never dislocate the jaw
+  {
+    let Rsk = boneRotMat(A);
+    let restRel = bsB.c0.xyz - bsA.c0.xyz;
+    let targetMandC = A.c.xyz + Rsk * restRel;
+    let dm = B.c.xyz - targetMandC;
+    let dmLen = length(dm);
+    if (dmLen > 0.020) { B.c = vec4<f32>(targetMandC + dm * (0.020 / dmLen), B.c.w); }
   }
   body.bones[0] = A;
   body.bones[1] = B;
@@ -1093,10 +1138,14 @@ fn main() {
     let wNew = dqv * sg;
     bd.alpha = vec4<f32>(bd.alpha.xyz + s * ((wNew - bd.om.xyz) * invDt - bd.alpha.xyz), 0.0);
 
-    let damp = select(1.5, 1.5 + P.headDamp * P.limp, b == 0u);
+    let damp = select(3.5, 2.5 + P.headDamp, b == 0u);
     let keep = max(0.0, 1.0 - damp * dt);
-    bd.vel = vec4<f32>(vNew * keep, 0.0);
-    bd.om = vec4<f32>(wNew * keep, 0.0);
+    let vClampLen = length(vNew);
+    let vSafe = select(vNew, vNew * (8.0 / vClampLen), vClampLen > 8.0);
+    let wClampLen = length(wNew);
+    let wSafe = select(wNew, wNew * (35.0 / wClampLen), wClampLen > 35.0);
+    bd.vel = vec4<f32>(vSafe * keep, 0.0);
+    bd.om = vec4<f32>(wSafe * keep, 0.0);
     bd.c.w = 2.0 * acos(min(1.0, abs(bd.quat.w)));
     body.bones[b] = bd;
   }
@@ -1154,8 +1203,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let vNew = (u - up) * (P.invDt * P.dragKeep);
     // Clamp insane velocity spikes
     let sp = length(vNew);
-    let vClamp = select(vNew, vNew * (35.0 / sp), sp > 35.0);
-    vBuf[i] = vec4<f32>(vClamp, vBuf[i].w);
+    let vClamp = select(vNew, vNew * (16.0 / sp), sp > 16.0);
+    vBuf[i] = vec4<f32>(vClamp, 0.0);
   }
 }
 `;
@@ -1285,17 +1334,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
   let smoothStrain = u.w + 0.55 * (s - u.w);
   let peak = select(max(up.w * P.peakDecay, smoothStrain), 0.0, P.resetFlags.y != 0u);
-  // Subtle geometric swelling accumulates when cheek/skin experiences high impact strain (>0.24)
-  var swell = v.w;
-  if (P.resetFlags.y != 0u) {
-    swell = 0.0;
-  } else if (ns.invMass > 0.0 && smoothStrain > 0.24) {
-    swell = min(1.0, swell + (smoothStrain - 0.24) * P.swellRate);
-  }
-
   uBuf[i] = vec4<f32>(u.xyz, smoothStrain);
   uPrevBuf[i] = vec4<f32>(up.xyz, peak);
-  vBuf[i] = vec4<f32>(v.xyz, swell);
+  vBuf[i] = vec4<f32>(v.xyz, 0.0);
   let prevComp = nodeExtra[i].y;
   nodeExtra[i] = vec2<f32>(fForce, prevComp + 0.5 * (comp - prevComp));
 
@@ -1529,7 +1570,8 @@ struct SliceVert {
 @group(0) @binding(7) var<storage, read_write> indirect: array<atomic<u32>>;
 
 fn interpEdge(p0: vec3<f32>, p1: vec3<f32>, d0: f32, d1: f32) -> vec3<f32> {
-  let t = clamp(d0 / (d0 - d1), 0.0, 1.0);
+  let denom = d0 - d1;
+  let t = select(0.5, clamp(d0 / denom, 0.0, 1.0), abs(denom) > 1e-9);
   return mix(p0, p1, t);
 }
 

@@ -198,16 +198,13 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(glass + vec3<f32>(0.3, 0.9, 1.0) * sliceRim * 0.5, a);
   }
 
-  // Opaque High-Res Skin with Fake Subsurface Scattering (SSS), Live Flush, Bruising & Stretch Sheen!
+  // Opaque High-Res Skin with Fake Subsurface Scattering (SSS), Live Transient Strain Glow & Stretch Sheen
+  // (No persistent bruising or graphic injuries — returns cleanly to normal skin as tissue relaxes!)
   var base = in.col.rgb;
   let flushMask = in.col.a;
-
-  // Persistent subtle bruising from peak strain + vivid live impact flush
-  let bruise = clamp((pk - 0.18) * 1.35, 0.0, 0.85) * flushMask * (1.0 - isRigid);
-  base = mix(base, vec3<f32>(0.46, 0.20, 0.34), bruise * 0.58);
-  base = mix(base, vec3<f32>(0.84, 0.20, 0.26), s * 0.78 * flushMask * (1.0 - isRigid));
+  base = mix(base, vec3<f32>(0.80, 0.22, 0.30), s * 0.72 * flushMask * (1.0 - isRigid));
   if (peakMode > 0.5 && isRigid < 0.5) {
-    base = mix(base, heatRamp(pk), clamp(pk * 0.85, 0.0, 0.82) * flushMask);
+    base = mix(base, heatRamp(pk), clamp(pk * 0.78, 0.0, 0.78) * flushMask);
   }
   base = mix(base, base * vec3<f32>(0.92, 0.95, 1.0) + 0.04, isRigid * 0.5);
 
@@ -342,8 +339,9 @@ struct VsOut {
 
 @vertex
 fn vs(in: VsIn) -> VsOut {
-  let wp = (F.model * vec4<f32>(in.pos, 1.0)).xyz;
-  return VsOut(F.viewProj * vec4<f32>(wp, 1.0), wp, in.pos, in.matId, in.strain, in.peak);
+  let mp = select(in.pos, (F.rigidMat * vec4<f32>(in.pos, 1.0)).xyz, F.flags.y > 0.5);
+  let wp = (F.model * vec4<f32>(mp, 1.0)).xyz;
+  return VsOut(F.viewProj * vec4<f32>(wp, 1.0), wp, mp, in.matId, in.strain, in.peak);
 }
 
 fn matColor(m: u32) -> vec3<f32> {

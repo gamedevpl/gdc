@@ -11,8 +11,8 @@ import { FACE } from "./face-data.js";
 import { FEM } from "./fem-data.js";
 import { createFem } from "./fem.js";
 import { createFaceRenderer, xfEllipsoid, modelToWorld, WORLD_SCALE } from "./face-renderer.js";
-import { createWebGpuFem } from "./fem-wgpu.js";
-import { createWebGpuFaceRenderer } from "./face-renderer-wgpu.js";
+import { createWebGpuFem } from "./fem-wgpu.js?v=22";
+import { createWebGpuFaceRenderer } from "./face-renderer-wgpu.js?v=22";
 
 function b64(s) {
   const bin = atob(s);
@@ -291,8 +291,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     fem.P.limp = on ? 0.2 : 1;
     fem.setMaterials();
     if (gpuFem) {
-      gpuFem.P.limp = on ? 0.18 : 1.0;
-      gpuFem.P.discLimp = on ? 0.65 : 1.0;
+      gpuFem.P.limp = on ? 0.30 : 1.0;
+      gpuFem.P.discLimp = on ? 0.80 : 1.0;
     }
   }
   function wake() { awake = true; calm = 0; }
