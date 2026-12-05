@@ -1,287 +1,272 @@
-// Playable Entry #49: The Mirror Beast — Decision-Tree Learning + Weighted God Hand + Alignment Mirror.
-// Combines Black & White's ID3-style attribute opinion trees (Richard Evans, 2001), a critically-damped
-// physical 3D God Hand (stroke, slap, grab & toss boulders or food bundles), and a continuous Alignment Mirror
-// that tints the island, sky, beast, and hand to reflect how you treat your world.
-import { clamp, lerp } from "../../gl-utils.js";
+// Playable Entry #49: The Mirror Beast — Decision-Tree Opinions & Weighted God Hand.
+// Sunlit fairy-tale sanctuary diorama with a giant expressive Guardian Beast, handcrafted Sanctuary
+// Village and Raider Stronghold, physical 3D Golden God-Hand, and a crystal-clear 3-step training arc
+// comparing attribute-split decision learning against a single global penalty weight.
+import { clamp, lerp, smoothstep } from "../../gl-utils.js";
 import {
   createStudioRenderer,
-  pushBox,
   projectToScreen,
-  drawWorldPill,
   drawBanner,
-  drawMobilePill,
-} from "../../studio-gl.js?v=27";
-import { getUtilityMeshes } from "../../utility-mesh.js";
-import { getWfcMeshes } from "../../wfc-mesh.js";
+  drawMissionPill,
+} from "../../studio-gl.js?v=28";
+import {
+  buildCottageMesh,
+  buildCastleMesh,
+  buildPineMesh,
+  buildVillagerMesh,
+  buildGodHandMesh,
+  buildSheepMesh,
+  pushSculptedIsland,
+  pushEndlessOcean,
+} from "../../god-diorama.js?v=28";
 
-// ---- Tuned Demo Constants ([H] = heuristic / demo-tuned) -------------------------------
-const ATTRS = ["owner", "defence", "tribe"];
-const PRIOR = 0.30;            // [H] optimistic initial opinion so beast explores unseen classes
-const NOVELTY_WEIGHT = 0.25;   // [H] exploration bonus = 0.25 / (1 + visits)
-const GLOBAL_LR = 0.60;        // [H] Pavlovian global-weight step so 2 slaps (-1.0) hit -0.20
-const STROKE_FB = 0.60;        // [H] positive stroke reward
-const SLAP_FB = -1.00;         // [H] strong negative slap punishment
-const LIGHT_SLAP_FB = -0.40;   // [H] mild slap for strong enemy battlements
-const NOISE_FLIP_PROB = 0.32;  // [H] probability that Noisy Feedback corrupts a lesson
-const HAND_OMEGA = 16.0;       // [H] critically-damped God Hand spring frequency (rad/s)
-const HAND_ZETA = 0.90;        // [H] God Hand damping ratio
-const PICKUP_RADIUS = 1.35;    // [H] world-space grab radius for boulders & food crates
-const GRAVITY = 15.5;          // [H] tossed prop gravity (m/s^2)
-const BEAST_SPEED = 3.65;      // [H] beast travel speed across the island
-const AUTO_START_DELAY = 0.60; // [H] seconds before Auto-Teacher begins
+// ---- Tuned Gameplay Constants ([H] = heuristic / demo-tuned) ---------------------------
+const PRIOR_OPINION = 0.35;      // [H] curious initial drive before lessons
+const CLICK_RADIUS = 2.65;       // [H] generous click radius around giant Creature
+const CREATURE_SCALE = 1.68;     // [H] 2.2x larger hero silhouette (~2.8u tall!)
+const CREATURE_SPEED = 3.25;     // [H] brisk joyful trot across the sanctuary
+const HAND_OMEGA = 15.5;         // [H] critically-damped God-Hand spring frequency
+const HAND_ZETA = 0.88;          // [H] God-Hand damping ratio
+const HITSTOP_SLAP = 0.068;      // [H] crisp punchy freeze-frame on slap impact
+const SLAPS_FOR_STEP1 = 2;       // [H] 2 slaps lock in "Yours: X"
+const PETS_FOR_STEP2 = 2;        // [H] 2 pets bloom the golden halo & lock in "Raiders: OK"
 
-// 6 distinct villages arranged clearly around the central clearing
-const VILLAGE_SPECS = [
-  { id: "F1", x: -5.6, z: -2.9, owner: "friendly", defence: "weak",   tribe: "A", wallH: 0.24 },
-  { id: "F2", x: -6.2, z:  0.6, owner: "friendly", defence: "medium", tribe: "B", wallH: 0.54 },
-  { id: "F3", x: -4.4, z:  3.7, owner: "friendly", defence: "strong", tribe: "C", wallH: 0.94 },
-  { id: "E1", x:  5.6, z: -2.9, owner: "enemy",    defence: "weak",   tribe: "B", wallH: 0.24 },
-  { id: "E2", x:  6.2, z:  0.6, owner: "enemy",    defence: "medium", tribe: "C", wallH: 0.54 },
-  { id: "E3", x:  4.4, z:  3.7, owner: "enemy",    defence: "strong", tribe: "A", wallH: 0.94 },
-];
+const SANCTUARY_POS = { x: -4.2, z: 0.2 };
+const RAIDER_POS = { x: 4.2, z: 0.2 };
+const PLAZA_POS = { x: 0.0, z: 0.2 };
 
-const TRIBE_COLORS = {
-  A: [0.98, 0.78, 0.22], // Gold
-  B: [0.22, 0.86, 0.52], // Emerald
-  C: [0.74, 0.44, 0.98], // Violet
-};
-const TRIBE_HEX = { A: "#fbbf24", B: "#34d399", C: "#c084fc" };
-
-const CORNER_HILLS = [
-  { x: -8.65, z: -5.05, rx: 2.15, rz: 1.75, tiers: [0.36, 0.78, 1.18] },
-  { x:  8.65, z: -4.95, rx: 2.15, rz: 1.75, tiers: [0.38, 0.82, 1.22] },
-  { x:  0.00, z: -6.35, rx: 3.05, rz: 1.42, tiers: [0.32, 0.68] },
-  { x: -8.50, z:  5.05, rx: 2.05, rz: 1.65, tiers: [0.34, 0.72] },
-  { x:  8.50, z:  5.05, rx: 2.05, rz: 1.65, tiers: [0.34, 0.72] },
-  { x:  0.10, z:  6.65, rx: 2.15, rz: 0.98, tiers: [0.22] },
-];
-
-function getHillSurfaceY(x, z) {
-  let y = 0.02;
-  for (const h of CORNER_HILLS) {
-    for (let i = 0; i < h.tiers.length; i++) {
-      const topScale = i === 0 ? 0.84 : i === 1 ? 0.60 : 0.36;
-      const dx = (x - h.x) / (h.rx * topScale);
-      const dz = (z - h.z) / (h.rz * topScale);
-      if (dx * dx + dz * dz <= 0.92) {
-        y = Math.max(y, h.tiers[i]);
-      }
-    }
-  }
-  return y;
+// ---- Shared Sculpted Terrain Heightfield & Color Functions -----------------------------
+function mixRgb(a, b, t) {
+  const k = clamp(t, 0, 1);
+  return [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
 }
 
-const ISLAND_TREES = [
-  // Corner hill groves (auto-elevated onto hill terraces)
-  [-9.1, -5.2, 1.24], [-8.0, -5.5, 1.14], [-8.9, -4.1, 1.08],
-  [ 9.0, -5.1, 1.26], [ 8.0, -5.4, 1.16], [ 8.9, -4.0, 1.10],
-  [-1.7, -6.2, 1.28], [ 0.2, -6.5, 1.32], [ 1.9, -6.2, 1.24],
-  [-8.9,  5.1, 1.20], [-7.8,  5.4, 1.12],
-  [ 8.9,  5.1, 1.22], [ 7.8,  5.4, 1.14],
-  // Scenic coastal perimeter pines
-  [-4.4, -5.9, 1.18], [ 4.5, -5.8, 1.20],
-  [-9.1, -1.4, 1.16], [-8.9,  2.4, 1.20],
-  [ 9.1, -1.3, 1.18], [ 8.9,  2.5, 1.18],
-  [-2.3,  6.1, 1.10], [ 2.4,  6.1, 1.12],
-];
+function terrainHeight(wx, wz) {
+  const dx = wx;
+  const dz = wz - 0.15;
+  const ang = Math.atan2(dz, dx);
+  const wave = 1.0
+    + 0.055 * Math.sin(3 * ang + 0.45)
+    + 0.036 * Math.cos(5 * ang - 0.85)
+    + 0.022 * Math.sin(2 * ang + 1.15);
+  const r = Math.hypot(dx / (7.85 * wave), dz / (5.35 * wave));
 
-const ROCK_OUTCROPS = [
-  { x: -9.5, z: -2.4, r: 0.56, h: 0.62, seed: 1.1 },
-  { x:  9.5, z: -2.2, r: 0.58, h: 0.68, seed: 2.3 },
-  { x: -7.1, z: -5.9, r: 0.52, h: 0.56, seed: 3.7 },
-  { x:  7.0, z: -5.8, r: 0.50, h: 0.54, seed: 4.5 },
-  { x: -6.7, z:  5.8, r: 0.54, h: 0.52, seed: 5.2 },
-  { x:  6.8, z:  5.7, r: 0.52, h: 0.54, seed: 6.1 },
-  { x: -2.8, z: -5.8, r: 0.44, h: 0.48, seed: 7.4 },
-  { x:  2.7, z: -5.7, r: 0.46, h: 0.50, seed: 8.2 },
-  { x: -9.2, z:  1.1, r: 0.46, h: 0.45, seed: 9.0 },
-  { x:  9.3, z:  1.2, r: 0.48, h: 0.46, seed: 9.8 },
-];
+  // Smooth coastline: deep seabed (-0.75) -> shallow shoal -> golden beach -> meadow (0.38)
+  let h = -0.78 + 1.18 * (1.0 - smoothstep(0.68, 1.08, r));
+  // Subtle coastal cliff shoulder
+  h += 0.10 * (1.0 - smoothstep(0.58, 0.84, r));
 
-const SEA_STACKS = [
-  { x: -12.3, z: -4.4, r: 0.85, h: 0.92, seed: 1.4 },
-  { x:  12.1, z: -5.5, r: 0.92, h: 1.05, seed: 2.7 },
-  { x: -11.6, z:  5.1, r: 0.78, h: 0.72, seed: 3.9 },
-  { x:  12.2, z:  3.8, r: 0.82, h: 0.78, seed: 5.1 },
-  { x:  -4.6, z: -9.1, r: 0.74, h: 0.64, seed: 6.4 },
-  { x:   5.2, z: -8.9, r: 0.70, h: 0.58, seed: 7.8 },
-];
+  // Gentle organic meadow undulation
+  h += 0.07 * Math.sin(wx * 0.62 + 0.5) * Math.cos(wz * 0.78 - 0.3);
 
-const BRAZIER_POS = { x: 0.0, z: -2.05 };
-
-const PROP_HOMES = [
-  { id: "food1", kind: "food",    x: -2.05, z: -1.65 },
-  { id: "food2", kind: "food",    x: -2.35, z:  1.45 },
-  { id: "food3", kind: "food",    x: -0.95, z:  2.75 },
-  { id: "rock1", kind: "boulder", x:  2.05, z: -1.65 },
-  { id: "rock2", kind: "boulder", x:  2.35, z:  1.45 },
-  { id: "rock3", kind: "boulder", x:  0.95, z:  2.75 },
-];
-
-// ---- Procedural 3D Mesh Builders (Boulder, Food Crate, Sheep) --------------------------
-function createMeshAccumulator() {
-  const verts = [];
-  const indices = [];
-  let vCount = 0;
-
-  function addQuad(a, b, c, d, n, col, rough, part = 0) {
-    const base = vCount;
-    for (const p of [a, b, c, d]) {
-      verts.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2], rough, part);
+  // Rolling emerald backdrop hills & coastal headlands
+  const hills = [
+    { x: -2.6, z: -3.45, rx: 2.35, rz: 1.55, amp: 0.82 },
+    { x:  0.3, z: -3.85, rx: 2.65, rz: 1.50, amp: 0.96 },
+    { x:  3.0, z: -3.35, rx: 2.30, rz: 1.55, amp: 0.86 },
+    { x: -6.1, z: -1.65, rx: 1.85, rz: 1.80, amp: 0.68 },
+    { x: -5.9, z:  2.25, rx: 1.75, rz: 1.55, amp: 0.50 },
+    // Darker craggy Raider Stronghold ridge on right flank
+    { x:  6.0, z: -1.50, rx: 1.90, rz: 1.90, amp: 0.92 },
+    { x:  5.8, z:  1.95, rx: 1.75, rz: 1.55, amp: 0.66 },
+  ];
+  for (const hl of hills) {
+    const d2 = ((wx - hl.x) / hl.rx) ** 2 + ((wz - hl.z) / hl.rz) ** 2;
+    if (d2 < 1.6) {
+      h += hl.amp * Math.exp(-d2 * 2.05);
     }
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    vCount += 4;
   }
 
-  function addBox(x0, x1, y0, y1, z0, z1, col, rough = 0.65, part = 0) {
-    addQuad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], col, rough, part);
-    addQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], col, rough, part);
-    addQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], col, rough, part);
-    addQuad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], col, rough, part);
-    addQuad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], col, rough, part);
-    addQuad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], col, rough, part);
+  // Smoothly terrace the 3 hero zones so buildings, plaza, sheep, and Creature seat flush
+  const dPlaza = Math.hypot(wx - PLAZA_POS.x, wz - PLAZA_POS.z);
+  const wPlaza = 1.0 - smoothstep(1.35, 2.55, dPlaza);
+  h = lerp(h, 0.42, wPlaza * 0.92);
+
+  const dSanc = Math.hypot(wx - SANCTUARY_POS.x, wz - SANCTUARY_POS.z);
+  const wSanc = 1.0 - smoothstep(1.55, 2.75, dSanc);
+  h = lerp(h, 0.38, wSanc * 0.90);
+
+  const dRaid = Math.hypot(wx - RAIDER_POS.x, wz - RAIDER_POS.z);
+  const wRaid = 1.0 - smoothstep(1.55, 2.75, dRaid);
+  h = lerp(h, 0.42, wRaid * 0.90);
+
+  // Smooth dirt-path corridor levelness
+  if (Math.abs(wx) < 4.2) {
+    const pathZ = 0.22 + 0.34 * Math.sin(wx * 0.76);
+    const dPath = Math.abs(wz - pathZ);
+    const wPath = (1.0 - smoothstep(0.45, 1.25, dPath)) * (1.0 - smoothstep(3.6, 4.3, Math.abs(wx)));
+    h = lerp(h, 0.40, wPath * 0.65);
   }
 
-  function addTri(a, b, c, col, rough = 0.78, part = 0) {
-    const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
-    const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
-    let nx = e1y * e2z - e1z * e2y;
-    let ny = e1z * e2x - e1x * e2z;
-    let nz = e1x * e2y - e1y * e2x;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    const base = vCount;
-    for (const p of [a, b, c]) {
-      verts.push(p[0], p[1], p[2], nx, ny, nz, col[0], col[1], col[2], rough, part);
+  return h;
+}
+
+function terrainColor(wx, wz, h, slope, align) {
+  // Warm golden-hour sunlit palette, gently tinted by Alignment Mirror
+  const sandCol = align >= 0
+    ? mixRgb([0.90, 0.80, 0.54], [0.94, 0.85, 0.58], align)
+    : mixRgb([0.90, 0.80, 0.54], [0.58, 0.50, 0.42], -align * 0.7);
+  const grassRich = align >= 0
+    ? mixRgb([0.28, 0.62, 0.27], [0.34, 0.72, 0.32], align)
+    : mixRgb([0.28, 0.62, 0.27], [0.28, 0.36, 0.22], -align * 0.75);
+  const grassSun = align >= 0
+    ? mixRgb([0.42, 0.74, 0.33], [0.50, 0.82, 0.38], align)
+    : mixRgb([0.42, 0.74, 0.33], [0.36, 0.42, 0.25], -align * 0.75);
+  const pathCol = align >= 0
+    ? mixRgb([0.76, 0.64, 0.44], [0.82, 0.70, 0.48], align)
+    : mixRgb([0.76, 0.64, 0.44], [0.46, 0.38, 0.34], -align * 0.65);
+  const raiderEarth = [0.42, 0.37, 0.32];
+  const cliffWarm = [0.54, 0.50, 0.45];
+  const cliffDark = [0.26, 0.25, 0.30];
+
+  // Underwater / sandy shoal -> golden beach -> emerald meadow
+  let col;
+  if (h < 0.02) {
+    col = mixRgb([0.46, 0.62, 0.54], sandCol, smoothstep(-0.35, 0.02, h));
+  } else {
+    const meadowT = smoothstep(0.11, 0.28, h);
+    const dapple = 0.5 + 0.5 * Math.sin(wx * 0.85 + 0.4) * Math.cos(wz * 0.92 - 0.6);
+    const meadow = mixRgb(grassRich, grassSun, dapple * 0.65 + smoothstep(0.42, 1.15, h) * 0.35);
+    col = mixRgb(sandCol, meadow, meadowT);
+  }
+
+  // Subtle rugged earth tint around the Crimson Raider Stronghold (right side)
+  const raiderZone = smoothstep(1.85, 4.15, wx) * smoothstep(0.14, 0.30, h);
+  col = mixRgb(col, raiderEarth, raiderZone * 0.52);
+
+  // Warm winding dirt trails from central stone plaza left to Sanctuary & right to Raiders
+  if (Math.abs(wx) < 4.35 && h > 0.20) {
+    const pathZ = 0.22 + 0.34 * Math.sin(wx * 0.76);
+    const dPath = Math.abs(wz - pathZ);
+    const trail = (1.0 - smoothstep(0.24, 0.62, dPath)) * (1.0 - smoothstep(3.4, 4.3, Math.abs(wx)));
+    col = mixRgb(col, pathCol, trail * 0.86);
+  }
+
+  // Soft sunlit rock blending on steeper hill faces (dark craggy slate on Raider side!)
+  const rockMask = smoothstep(0.14, 0.34, slope);
+  const rockTone = mixRgb(cliffWarm, cliffDark, smoothstep(1.2, 4.2, wx));
+  col = mixRgb(col, rockTone, rockMask * 0.82);
+
+  return col;
+}
+
+// ---- Strict Outward CCW Procedural Mesh Helpers (matching god-diorama.js layout) -------
+function pushTri(verts, indices, a, b, c, col, rough = 0.62, part = 0) {
+  const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+  const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+  let nx = e1y * e2z - e1z * e2y;
+  let ny = e1z * e2x - e1x * e2z;
+  let nz = e1x * e2y - e1y * e2x;
+  const len = Math.hypot(nx, ny, nz) || 1;
+  nx /= len; ny /= len; nz /= len;
+  const base = verts.length / 11;
+  for (const p of [a, b, c]) {
+    verts.push(p[0], p[1], p[2], nx, ny, nz, col[0], col[1], col[2], rough, part);
+  }
+  indices.push(base, base + 1, base + 2);
+}
+
+function pushQuad(verts, indices, a, b, c, d, col, rough = 0.62, part = 0) {
+  pushTri(verts, indices, a, b, c, col, rough, part);
+  pushTri(verts, indices, a, c, d, col, rough, part);
+}
+
+function pushFrustum(verts, indices, cx, cy, cz, rBot, rTop, h, segs, col, rough = 0.62, part = 0, twist = 0) {
+  const y0 = cy, y1 = cy + h;
+  const ring0 = [], ring1 = [];
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI * 2;
+    const a1 = a0 + twist;
+    ring0.push([cx + Math.cos(a0) * rBot, y0, cz - Math.sin(a0) * rBot]);
+    ring1.push([cx + Math.cos(a1) * rTop, y1, cz - Math.sin(a1) * rTop]);
+  }
+  for (let i = 0; i < segs; i++) {
+    const j = (i + 1) % segs;
+    if (rTop > 0.002) {
+      pushQuad(verts, indices, ring0[i], ring0[j], ring1[j], ring1[i], col, rough, part);
+    } else {
+      pushTri(verts, indices, ring0[i], ring0[j], [cx, y1, cz], col, rough, part);
     }
-    indices.push(base, base + 1, base + 2);
-    vCount += 3;
   }
+  if (rTop > 0.002) {
+    for (let i = 1; i < segs - 1; i++) {
+      pushTri(verts, indices, ring1[0], ring1[i], ring1[i + 1], col, rough, part);
+    }
+  }
+  if (rBot > 0.002) {
+    for (let i = 1; i < segs - 1; i++) {
+      pushTri(verts, indices, ring0[0], ring0[i + 1], ring0[i], col, rough, part);
+    }
+  }
+}
 
-  return {
-    addBox,
-    addTri,
-    finish() {
-      return { verts: new Float32Array(verts), indices: new Uint16Array(indices) };
-    },
+function pushEllipsoid(verts, indices, cx, cy, cz, rx, ry, rz, stacks, slices, col, rough = 0.55, part = 0) {
+  const ring = (st) => {
+    const phi = (st / stacks) * Math.PI;
+    const sp = Math.sin(phi), cp = Math.cos(phi);
+    const pts = [];
+    for (let sl = 0; sl < slices; sl++) {
+      const th = (sl / slices) * Math.PI * 2;
+      pts.push([cx + Math.cos(th) * sp * rx, cy + cp * ry, cz - Math.sin(th) * sp * rz]);
+    }
+    return pts;
   };
-}
-
-function buildBoulderMesh() {
-  const m = createMeshAccumulator();
-  const r = 0.42;
-  const pts = [
-    [0, r * 1.15, 0],
-    [r * 0.96, r * 0.56, r * 0.25],
-    [r * 0.22, r * 0.62, r * 0.98],
-    [-r * 0.88, r * 0.52, r * 0.44],
-    [-r * 0.68, r * 0.60, -r * 0.74],
-    [r * 0.54, r * 0.50, -r * 0.82],
-    [0, 0.02, 0],
-  ];
-  const colTop = [0.56, 0.54, 0.52];
-  const colBot = [0.38, 0.37, 0.38];
-  for (let i = 1; i <= 5; i++) {
-    const next = i === 5 ? 1 : i + 1;
-    m.addTri(pts[0], pts[next], pts[i], colTop, 0.84);
-    m.addTri(pts[6], pts[i], pts[next], colBot, 0.88);
+  const top = [cx, cy + ry, cz];
+  const bot = [cx, cy - ry, cz];
+  let prev = ring(1);
+  for (let sl = 0; sl < slices; sl++) {
+    const n = (sl + 1) % slices;
+    pushTri(verts, indices, top, prev[sl], prev[n], col, rough, part);
   }
-  return m.finish();
+  for (let st = 2; st < stacks; st++) {
+    const cur = ring(st);
+    for (let sl = 0; sl < slices; sl++) {
+      const n = (sl + 1) % slices;
+      pushQuad(verts, indices, prev[sl], cur[sl], cur[n], prev[n], col, rough, part);
+    }
+    prev = cur;
+  }
+  for (let sl = 0; sl < slices; sl++) {
+    const n = (sl + 1) % slices;
+    pushTri(verts, indices, prev[sl], bot, prev[n], col, rough, part);
+  }
 }
 
-function buildFoodCrateMesh() {
-  const m = createMeshAccumulator();
-  // Warm wooden crate + golden harvest grain bundle on top
-  m.addBox(-0.34, 0.34, 0.0, 0.46, -0.34, 0.34, [0.64, 0.44, 0.22], 0.72);
-  m.addBox(-0.37, 0.37, 0.04, 0.13, -0.37, 0.37, [0.46, 0.30, 0.14], 0.78);
-  m.addBox(-0.37, 0.37, 0.34, 0.43, -0.37, 0.37, [0.46, 0.30, 0.14], 0.78);
-  // Glowing golden grain / fruit top bundle
-  m.addBox(-0.26, 0.26, 0.46, 0.68, -0.26, 0.26, [0.98, 0.78, 0.22], 0.06);
-  m.addBox(-0.18, 0.18, 0.66, 0.78, -0.18, 0.18, [0.34, 0.88, 0.48], 0.35);
-  return m.finish();
-}
-
-function buildSheepMesh() {
-  const m = createMeshAccumulator();
-  // Fluffy white wool body + dark head + tiny articulated legs
-  m.addBox(-0.22, 0.22, 0.20, 0.56, -0.30, 0.26, [0.94, 0.93, 0.89], 0.86, 0);
-  m.addBox(-0.18, 0.18, 0.24, 0.60, -0.24, 0.22, [0.98, 0.97, 0.94], 0.88, 0);
-  m.addBox(-0.11, 0.11, 0.32, 0.54, 0.24, 0.46, [0.22, 0.20, 0.22], 0.62, 0);
-  m.addBox(-0.16, -0.07, 0.0, 0.22, 0.08, 0.18, [0.20, 0.18, 0.20], 0.70, 1);
-  m.addBox(0.07, 0.16, 0.0, 0.22, 0.08, 0.18, [0.20, 0.18, 0.20], 0.70, 2);
-  m.addBox(-0.16, -0.07, 0.0, 0.22, -0.22, -0.12, [0.20, 0.18, 0.20], 0.70, 2);
-  m.addBox(0.07, 0.16, 0.0, 0.22, -0.22, -0.12, [0.20, 0.18, 0.20], 0.70, 1);
-  return m.finish();
-}
-
-// ---- 3D Oriented Box Emitter for the Articulated Geometric God Hand --------------------
-function makeRotMat3(yaw, pitch, roll) {
-  const cy = Math.cos(yaw), sy = Math.sin(yaw);
-  const cp = Math.cos(pitch), sp = Math.sin(pitch);
-  const cr = Math.cos(roll), sr = Math.sin(roll);
-  // R = Ry(yaw) * Rx(pitch) * Rz(roll)
-  return [
-    cy * cr + sy * sp * sr, -cy * sr + sy * sp * cr, sy * cp,
-    cp * sr,                 cp * cr,               -sp,
-    -sy * cr + cy * sp * sr, sy * sr + cy * sp * cr, cy * cp,
-  ];
-}
-
-function mulMat3(a, b) {
-  return [
-    a[0] * b[0] + a[1] * b[3] + a[2] * b[6], a[0] * b[1] + a[1] * b[4] + a[2] * b[7], a[0] * b[2] + a[1] * b[5] + a[2] * b[8],
-    a[3] * b[0] + a[4] * b[3] + a[5] * b[6], a[3] * b[1] + a[4] * b[4] + a[5] * b[7], a[3] * b[2] + a[4] * b[5] + a[5] * b[8],
-    a[6] * b[0] + a[7] * b[3] + a[8] * b[6], a[6] * b[1] + a[7] * b[4] + a[8] * b[7], a[6] * b[2] + a[7] * b[5] + a[8] * b[8],
-  ];
-}
-
-function xfVec3(m, x, y, z) {
-  return [
-    m[0] * x + m[1] * y + m[2] * z,
-    m[3] * x + m[4] * y + m[5] * z,
-    m[6] * x + m[7] * y + m[8] * z,
-  ];
-}
-
-function pushOrientedBox(buf, cx, cy, cz, hx, hy, hz, m3, col, matId) {
-  const faces = [
-    [[-hx,  hy,  hz], [ hx,  hy,  hz], [ hx,  hy, -hz], [-hx,  hy, -hz], [ 0,  1,  0]],
-    [[-hx, -hy, -hz], [ hx, -hy, -hz], [ hx, -hy,  hz], [-hx, -hy,  hz], [ 0, -1,  0]],
-    [[-hx, -hy,  hz], [ hx, -hy,  hz], [ hx,  hy,  hz], [-hx,  hy,  hz], [ 0,  0,  1]],
-    [[ hx, -hy, -hz], [-hx, -hy, -hz], [-hx,  hy, -hz], [ hx,  hy, -hz], [ 0,  0, -1]],
-    [[ hx, -hy,  hz], [ hx, -hy, -hz], [ hx,  hy, -hz], [ hx,  hy,  hz], [ 1,  0,  0]],
-    [[-hx, -hy, -hz], [-hx, -hy,  hz], [-hx,  hy,  hz], [-hx,  hy, -hz], [-1,  0,  0]],
-  ];
-  for (const [a, b, c, d, n] of faces) {
-    const wn = xfVec3(m3, n[0], n[1], n[2]);
-    const pa = xfVec3(m3, a[0], a[1], a[2]);
-    const pb = xfVec3(m3, b[0], b[1], b[2]);
-    const pc = xfVec3(m3, c[0], c[1], c[2]);
-    const pd = xfVec3(m3, d[0], d[1], d[2]);
-    const pts = [pa, pb, pc, pa, pc, pd];
-    for (const p of pts) {
-      buf.push(cx + p[0], cy + p[1], cz + p[2], wn[0], wn[1], wn[2], col[0], col[1], col[2], matId);
+function pushTorus(verts, indices, cx, cy, cz, majorR, minorR, majorSegs, minorSegs, col, rough = 0.05) {
+  const pt = (u, v) => {
+    const cu = Math.cos(u), su = Math.sin(u);
+    const cv = Math.cos(v), sv = Math.sin(v);
+    const rr = majorR + minorR * cv;
+    return [cx + rr * cu, cy + minorR * sv, cz - rr * su];
+  };
+  for (let i = 0; i < majorSegs; i++) {
+    const u0 = (i / majorSegs) * Math.PI * 2;
+    const u1 = ((i + 1) / majorSegs) * Math.PI * 2;
+    for (let j = 0; j < minorSegs; j++) {
+      const v0 = (j / minorSegs) * Math.PI * 2;
+      const v1 = ((j + 1) / minorSegs) * Math.PI * 2;
+      pushQuad(verts, indices, pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1), col, rough, 0);
     }
   }
 }
 
-// Sculpted organic tapered prism emitter (botPts & topPts ordered with decreasing angle -> CCW outward!)
-function pushTaperedPrism(buf, cx, cz, y0, y1, botPts, topPts, col, matId) {
-  const n = botPts.length;
-  for (let i = 0; i < n; i++) {
-    const ni = (i + 1) % n;
-    const tb = topPts[i], tn = topPts[ni];
-    // Top cap fan triangle (normal = +Y)
+function pushPrismWorld(buf, cx, cz, y0, y1, rBot, rTop, segs, col, matId) {
+  const ring0 = [], ring1 = [];
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    ring0.push([cx + Math.cos(a) * rBot, y0, cz - Math.sin(a) * rBot]);
+    ring1.push([cx + Math.cos(a) * rTop, y1, cz - Math.sin(a) * rTop]);
+  }
+  for (let i = 0; i < segs; i++) {
+    const j = (i + 1) % segs;
+    // Top cap (+Y)
     buf.push(
       cx, y1, cz, 0, 1, 0, col[0], col[1], col[2], matId,
-      tb[0], y1, tb[1], 0, 1, 0, col[0], col[1], col[2], matId,
-      tn[0], y1, tn[1], 0, 1, 0, col[0], col[1], col[2], matId
+      ring1[i][0], ring1[i][1], ring1[i][2], 0, 1, 0, col[0], col[1], col[2], matId,
+      ring1[j][0], ring1[j][1], ring1[j][2], 0, 1, 0, col[0], col[1], col[2], matId
     );
-    // Sloped side quad
-    const a = [botPts[i][0], y0, botPts[i][1]];
-    const b = [botPts[ni][0], y0, botPts[ni][1]];
-    const c = [tn[0], y1, tn[1]];
-    const d = [tb[0], y1, tb[1]];
+    // Side quad
+    const a = ring0[i], b = ring0[j], c = ring1[j], d = ring1[i];
     const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
     const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
     let nx = e1y * e2z - e1z * e2y;
@@ -295,2369 +280,1825 @@ function pushTaperedPrism(buf, cx, cz, y0, y1, botPts, topPts, col, matId) {
   }
 }
 
-function makeOrganicRing(cx, cz, rx, rz, segs, { p = 2.45, wobble = 0.045, phase = 0 } = {}) {
-  const pts = [];
-  for (let i = 0; i < segs; i++) {
-    const a = -(i / segs) * Math.PI * 2;
-    const ca = Math.cos(a), sa = Math.sin(a);
-    const superR = 1.0 / Math.pow(Math.pow(Math.abs(ca), p) + Math.pow(Math.abs(sa), p), 1.0 / p);
-    const organic = 1.0
-      + wobble * Math.sin(3 * a + 0.45 + phase)
-      + (wobble * 0.72) * Math.cos(5 * a - 0.55 + phase * 1.3)
-      + (wobble * 0.45) * Math.sin(7 * a + 0.9 - phase);
-    const rad = superR * organic;
-    pts.push([cx + ca * rx * rad, cz + sa * rz * rad]);
-  }
-  return pts;
+function finalizeMesh(verts, indices) {
+  return { verts: new Float32Array(verts), indices: new Uint16Array(indices) };
 }
 
-function pushRockCluster(buf, x, yBase, z, r, h, seed, col, matId = 1) {
-  const specs = [
-    { ox: 0, oz: 0, rs: 1.0, hs: 1.0, ph: seed },
-    { ox: Math.cos(seed * 2.1) * r * 0.62, oz: Math.sin(seed * 2.1) * r * 0.56, rs: 0.66, hs: 0.68, ph: seed + 1.9 },
-    { ox: Math.cos(seed * 3.4 + 2.2) * r * 0.52, oz: Math.sin(seed * 3.4 + 2.2) * r * 0.58, rs: 0.48, hs: 0.44, ph: seed + 3.5 },
+// ---- Hero Creature Meshes (Giant Sculpted Spirit Bear / Guardian Fox) ------------------
+function buildCreatureBodyMesh() {
+  const v = [], idx = [];
+  const fur = [0.88, 0.59, 0.31];
+  const furRich = [0.80, 0.50, 0.25];
+  const cream = [0.99, 0.94, 0.83];
+  const pawDark = [0.34, 0.22, 0.17];
+
+  // Plump rounded guardian bear-fox body
+  pushEllipsoid(v, idx, 0, 0.76, -0.02, 0.50, 0.44, 0.62, 8, 12, fur, 0.68, 0);
+  // Broad cozy haunches
+  pushEllipsoid(v, idx, 0, 0.72, -0.26, 0.46, 0.40, 0.42, 7, 10, furRich, 0.70, 0);
+  // Fluffy warm cream belly & chest ruff
+  pushEllipsoid(v, idx, 0, 0.74, 0.34, 0.39, 0.36, 0.34, 7, 10, cream, 0.72, 0);
+  pushEllipsoid(v, idx, 0, 1.02, 0.26, 0.34, 0.22, 0.28, 6, 10, cream, 0.72, 0);
+  // Cute shoulder mantle puffs
+  pushEllipsoid(v, idx, -0.26, 0.96, 0.14, 0.22, 0.20, 0.22, 5, 8, fur, 0.68, 0);
+  pushEllipsoid(v, idx,  0.26, 0.96, 0.14, 0.22, 0.20, 0.22, 5, 8, fur, 0.68, 0);
+
+  // Articulated chunky paws (part 1 & part 2 animate with studio-gl animMode = 2!)
+  const legs = [
+    { x:  0.27, z:  0.34, part: 1 },
+    { x: -0.27, z:  0.34, part: 2 },
+    { x:  0.26, z: -0.34, part: 2 },
+    { x: -0.26, z: -0.34, part: 1 },
   ];
-  for (const s of specs) {
-    const cr = r * s.rs;
-    const ch = h * s.hs;
-    const bot = makeOrganicRing(x + s.ox, z + s.oz, cr, cr * 0.88, 7, { p: 2.0, wobble: 0.14, phase: s.ph });
-    const top = makeOrganicRing(x + s.ox * 0.9, z + s.oz * 0.9, cr * 0.46, cr * 0.42, 7, { p: 2.0, wobble: 0.16, phase: s.ph + 0.5 });
-    pushTaperedPrism(buf, x + s.ox * 0.9, z + s.oz * 0.9, yBase - 0.04, yBase + ch, bot, top, col, matId);
+  for (const lg of legs) {
+    pushFrustum(v, idx, lg.x, 0.14, lg.z, 0.14, 0.17, 0.48, 8, furRich, 0.68, lg.part);
+    pushEllipsoid(v, idx, lg.x, 0.11, lg.z + 0.04, 0.16, 0.11, 0.19, 5, 8, pawDark, 0.56, lg.part);
   }
+  return finalizeMesh(v, idx);
 }
 
-// ---- ID3-Style Variance-Reduction Regression Tree (Richard Evans, 2001) ----------------
-function calcMeanVar(eps) {
-  if (!eps.length) return { mean: PRIOR, variance: 0 };
-  let sum = 0;
-  for (const e of eps) sum += e.score;
-  const mean = sum / eps.length;
-  let v = 0;
-  for (const e of eps) {
-    const d = e.score - mean;
-    v += d * d;
+function buildCreatureHeadMesh() {
+  const v = [], idx = [];
+  const fur = [0.90, 0.62, 0.34];
+  const cream = [0.99, 0.95, 0.85];
+  const nose = [0.16, 0.12, 0.14];
+  const eyeGlow = [1.0, 0.94, 0.56]; // rough < 0.08 -> warm friendly glowing eyes!
+  const pupil = [0.10, 0.08, 0.12];
+
+  // Big charming sculpted head centered above neck origin (0, 0, 0)
+  pushEllipsoid(v, idx, 0, 0.16, 0.10, 0.42, 0.36, 0.38, 8, 12, fur, 0.64, 0);
+  // Fluffy fox-bear cheek puffs
+  pushEllipsoid(v, idx, -0.31, 0.06, 0.16, 0.19, 0.16, 0.19, 6, 8, cream, 0.72, 0);
+  pushEllipsoid(v, idx,  0.31, 0.06, 0.16, 0.19, 0.16, 0.19, 6, 8, cream, 0.72, 0);
+  // Snout + warm lower jaw
+  pushEllipsoid(v, idx, 0, 0.04, 0.42, 0.21, 0.16, 0.22, 6, 10, cream, 0.68, 0);
+  pushEllipsoid(v, idx, 0, -0.04, 0.39, 0.15, 0.10, 0.16, 5, 8, cream, 0.70, 0);
+  // Shiny button nose
+  pushEllipsoid(v, idx, 0, 0.11, 0.62, 0.095, 0.072, 0.075, 5, 8, nose, 0.22, 0);
+  // Expressive glowing eyes + pupils + cute brow puffs
+  for (const sx of [-1, 1]) {
+    pushEllipsoid(v, idx, sx * 0.18, 0.21, 0.40, 0.088, 0.098, 0.055, 5, 8, eyeGlow, 0.04, 0);
+    pushEllipsoid(v, idx, sx * 0.18, 0.21, 0.44, 0.048, 0.058, 0.032, 4, 8, pupil, 0.18, 0);
+    pushEllipsoid(v, idx, sx * 0.19, 0.32, 0.36, 0.095, 0.042, 0.055, 4, 6, cream, 0.72, 0);
   }
-  return { mean, variance: v / eps.length };
+  return finalizeMesh(v, idx);
 }
 
-function buildDecisionTree(episodes, activeAttrs) {
-  if (!episodes.length) {
-    return { kind: "leaf", value: PRIOR, count: 0, isPrior: true, pathKey: "root" };
-  }
-
-  function buildNode(subset, remainingAttrs, depth, pathKey) {
-    const { mean, variance } = calcMeanVar(subset);
-
-    // Pure node (all episodes agree closely)
-    if (variance < 0.012 || remainingAttrs.length === 0) {
-      // Version-space specialization at root (depth 0):
-      // Only guard on attributes that are CONSTANT across every episode in this pure set.
-      // After 1 slap on F1(friendly, weak, A): guards on owner & defence & tribe (Apple Problem!).
-      // After 2 slaps on F1 + F2(friendly, medium, B): only owner=friendly is constant -> generalizes to F3!
-      if (depth === 0 && remainingAttrs.length > 0) {
-        const constantAttrs = [];
-        for (const attr of remainingAttrs) {
-          const vals = new Set(subset.map((e) => e.attrs[attr]));
-          if (vals.size === 1) constantAttrs.push([attr, subset[0].attrs[attr]]);
-        }
-        if (constantAttrs.length > 0) {
-          let leaf = { kind: "leaf", value: mean, count: subset.length, isPrior: false, pathKey: `${pathKey}:leaf` };
-          for (let i = constantAttrs.length - 1; i >= 0; i--) {
-            const [attr, val] = constantAttrs[i];
-            const childKey = `${pathKey}/${attr}=${val}`;
-            if (i === constantAttrs.length - 1) leaf.pathKey = childKey;
-            leaf = {
-              kind: "split",
-              attr,
-              children: { [val]: leaf },
-              fallback: PRIOR,
-              count: subset.length,
-              specialized: true,
-              pathKey: `${pathKey}/${attr}`,
-            };
-          }
-          return leaf;
-        }
-      }
-      return { kind: "leaf", value: mean, count: subset.length, isPrior: false, pathKey };
-    }
-
-    // ID3 Variance-Reduction Split Search
-    let bestAttr = null;
-    let bestScore = Infinity;
-    let bestGroups = null;
-
-    for (const attr of remainingAttrs) {
-      const groups = {};
-      for (const e of subset) {
-        const k = e.attrs[attr];
-        if (!groups[k]) groups[k] = [];
-        groups[k].push(e);
-      }
-      const keys = Object.keys(groups);
-      if (keys.length < 2) continue;
-      let weightedVar = 0;
-      for (const k of keys) {
-        const g = groups[k];
-        weightedVar += (g.length / subset.length) * calcMeanVar(g).variance;
-      }
-      if (weightedVar < bestScore - 1e-6) {
-        bestScore = weightedVar;
-        bestAttr = attr;
-        bestGroups = groups;
-      }
-    }
-
-    if (!bestAttr) {
-      return { kind: "leaf", value: mean, count: subset.length, isPrior: false, pathKey };
-    }
-
-    const nextAttrs = remainingAttrs.filter((a) => a !== bestAttr);
-    const children = {};
-    // Stable ordering for crisp mind-graph layout
-    const order = bestAttr === "owner" ? ["friendly", "enemy"]
-      : bestAttr === "defence" ? ["weak", "medium", "strong"]
-      : ["A", "B", "C"];
-    const presentKeys = Object.keys(bestGroups).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    for (const val of presentKeys) {
-      children[val] = buildNode(bestGroups[val], nextAttrs, depth + 1, `${pathKey}/${bestAttr}=${val}`);
-    }
-    return {
-      kind: "split",
-      attr: bestAttr,
-      children,
-      fallback: PRIOR,
-      count: subset.length,
-      specialized: false,
-      pathKey: `${pathKey}/${bestAttr}`,
-    };
-  }
-
-  return buildNode(episodes, activeAttrs, 0, "root");
+function buildCreatureEarMesh(side) {
+  const v = [], idx = [];
+  const fur = [0.85, 0.56, 0.29];
+  const inner = [0.99, 0.82, 0.72];
+  const tip = [0.34, 0.20, 0.16];
+  // Rooted at (0,0,0), leaning slightly outward in X for adorable guardian-fox ears
+  const tilt = side * 0.08;
+  pushFrustum(v, idx, tilt * 0.5, 0.0, 0.0, 0.15, 0.06, 0.34, 7, fur, 0.68, 0);
+  pushFrustum(v, idx, tilt * 1.1, 0.31, 0.0, 0.07, 0.015, 0.17, 7, tip, 0.64, 0);
+  pushEllipsoid(v, idx, tilt * 0.55, 0.17, 0.06, 0.085, 0.15, 0.04, 5, 6, inner, 0.74, 0);
+  return finalizeMesh(v, idx);
 }
 
-function evaluateTree(node, attrs) {
-  const path = [];
-  let cur = node;
-  while (cur && cur.kind === "split") {
-    path.push(cur.pathKey);
-    const v = attrs[cur.attr];
-    if (cur.children[v]) {
-      cur = cur.children[v];
-    } else {
-      return { score: cur.fallback ?? PRIOR, isFallback: true, path };
-    }
-  }
-  if (cur) path.push(cur.pathKey);
-  return { score: cur ? cur.value : PRIOR, isFallback: !!(cur && cur.isPrior), path };
+function buildCreatureTailMesh() {
+  const v = [], idx = [];
+  const fur = [0.86, 0.56, 0.30];
+  const cream = [0.99, 0.95, 0.86];
+  // Plush sweeping guardian-fox tail extending toward -Z and curling gently up
+  pushEllipsoid(v, idx, 0, 0.04, -0.18, 0.17, 0.17, 0.26, 6, 8, fur, 0.70, 0);
+  pushEllipsoid(v, idx, 0, 0.18, -0.44, 0.23, 0.22, 0.30, 6, 10, fur, 0.70, 0);
+  pushEllipsoid(v, idx, 0, 0.34, -0.68, 0.21, 0.21, 0.28, 6, 10, cream, 0.72, 0);
+  pushEllipsoid(v, idx, 0, 0.46, -0.86, 0.12, 0.12, 0.16, 5, 8, cream, 0.72, 0);
+  return finalizeMesh(v, idx);
 }
 
-function formatTreeText(node, treeOn, attackWeight) {
-  if (!treeOn) {
-    const tag = attackWeight <= 0 ? " (BROKEN)" : "";
-    return `GLOBAL_WEIGHT: ${attackWeight >= 0 ? "+" : ""}${attackWeight.toFixed(2)}${tag}`;
-  }
-  if (!node || (node.kind === "leaf" && node.isPrior)) {
-    return `PRIOR: +${PRIOR.toFixed(2)} (no lessons)`;
-  }
-  const parts = [];
-  function walk(n, prefix) {
-    if (n.kind === "leaf") {
-      const s = `${n.value >= 0 ? "+" : ""}${n.value.toFixed(2)}`;
-      parts.push(prefix ? `${prefix}:${s}` : s);
-      return;
-    }
-    for (const [val, ch] of Object.entries(n.children)) {
-      const seg = `${n.attr}=${val}`;
-      walk(ch, prefix ? `${prefix} & ${seg}` : seg);
-    }
-  }
-  walk(node, "");
-  return parts.join(" | ");
+function buildHaloMesh() {
+  const v = [], idx = [];
+  // Luminous golden Angelic Halo (rough 0.04 -> bright self-glow!)
+  pushTorus(v, idx, 0, 0, 0, 0.44, 0.056, 22, 8, [1.0, 0.90, 0.36], 0.04);
+  return finalizeMesh(v, idx);
 }
 
-function localizeAttr(attr, isPl) {
-  if (!isPl) return attr;
-  if (attr === "owner") return "strona";
-  if (attr === "defence") return "mury";
-  if (attr === "tribe") return "plemię";
-  return attr;
-}
-
-function localizeVal(val, isPl) {
-  if (!isPl) return val;
-  if (val === "friendly") return "swoje";
-  if (val === "enemy") return "wróg";
-  if (val === "weak") return "słabe";
-  if (val === "medium") return "śred.";
-  if (val === "strong") return "silne";
-  return val;
-}
-
-function mixRgb(a, b, t) {
-  return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
-}
-
-function lerp3InPlace(out, dark, neut, kind, align) {
-  if (align >= 0) {
-    out[0] = lerp(neut[0], kind[0], align);
-    out[1] = lerp(neut[1], kind[1], align);
-    out[2] = lerp(neut[2], kind[2], align);
-  } else {
-    const t = -align;
-    out[0] = lerp(neut[0], dark[0], t);
-    out[1] = lerp(neut[1], dark[1], t);
-    out[2] = lerp(neut[2], dark[2], t);
+function buildHornsMesh() {
+  const v = [], idx = [];
+  const dark = [0.24, 0.15, 0.19];
+  const crimson = [1.0, 0.22, 0.24]; // rough 0.05 -> glowing crimson tips!
+  for (const sx of [-1, 1]) {
+    pushFrustum(v, idx, sx * 0.22, 0.0, 0.02, 0.085, 0.055, 0.20, 7, dark, 0.42, 0);
+    pushFrustum(v, idx, sx * 0.30, 0.18, -0.02, 0.058, 0.032, 0.20, 7, [0.58, 0.16, 0.20], 0.32, 0);
+    pushFrustum(v, idx, sx * 0.36, 0.36, -0.04, 0.036, 0.006, 0.18, 7, crimson, 0.05, 0);
   }
+  return finalizeMesh(v, idx);
 }
+
+// ---- Environment Props (Craggy Raider Rock Spires & Fiery Brazier) ---------------------
+function buildCraggyRockMesh(dark = true) {
+  const v = [], idx = [];
+  const main = dark ? [0.25, 0.24, 0.30] : [0.54, 0.51, 0.46];
+  const hi = dark ? [0.34, 0.31, 0.38] : [0.64, 0.60, 0.54];
+  pushFrustum(v, idx, 0.0, -0.10, 0.0, 0.68, 0.14, 1.38, 6, main, 0.86, 0, 0.22);
+  pushFrustum(v, idx, 0.44, -0.10, 0.24, 0.46, 0.08, 0.92, 5, hi, 0.84, 0, -0.25);
+  pushFrustum(v, idx, -0.40, -0.10, 0.22, 0.40, 0.10, 0.72, 5, main, 0.88, 0, 0.18);
+  return finalizeMesh(v, idx);
+}
+
+function buildBrazierMesh() {
+  const v = [], idx = [];
+  const iron = [0.22, 0.22, 0.26];
+  const stone = [0.38, 0.36, 0.38];
+  const ember = [1.0, 0.48, 0.14]; // rough 0.04 -> fiery glow!
+  pushFrustum(v, idx, 0, 0.0, 0, 0.34, 0.24, 0.22, 8, stone, 0.82);
+  pushFrustum(v, idx, 0, 0.20, 0, 0.16, 0.20, 0.48, 7, iron, 0.54);
+  pushFrustum(v, idx, 0, 0.64, 0, 0.20, 0.38, 0.24, 8, iron, 0.48);
+  pushEllipsoid(v, idx, 0, 0.88, 0, 0.26, 0.15, 0.26, 5, 8, ember, 0.04);
+  return finalizeMesh(v, idx);
+}
+
+// ---- Static Prop Placement (Anchored cleanly to sculpted terrainHeight) ----------------
+const PINE_TREES = [
+  // Lush Sanctuary Village framing grove (left & back-left)
+  { x: -6.15, z: -1.45, s: 1.25 },
+  { x: -5.45, z: -2.25, s: 1.08 },
+  { x: -6.35, z:  0.65, s: 1.15 },
+  { x: -5.95, z:  2.25, s: 1.04 },
+  { x: -4.45, z: -2.55, s: 1.16 },
+  { x: -3.20, z: -2.95, s: 1.05 },
+  // Sunlit northern hill pines
+  { x: -1.65, z: -3.45, s: 1.22 },
+  { x:  0.15, z: -3.70, s: 1.28 },
+  { x:  1.75, z: -3.35, s: 1.12 },
+  // Edge accent pine
+  { x: -1.95, z:  3.35, s: 0.92 },
+];
+
+const RAIDER_ROCKS = [
+  { x: 5.75, z: -1.45, s: 1.18, yaw: 0.4 },
+  { x: 6.15, z:  0.45, s: 1.05, yaw: 1.9 },
+  { x: 5.35, z:  1.85, s: 0.94, yaw: 3.1 },
+  { x: 3.55, z: -2.25, s: 0.90, yaw: 2.3 },
+];
+
+const COAST_ROCKS = [
+  { x: -6.55, z: -0.25, s: 0.68, yaw: 1.1 },
+  { x: -3.85, z:  3.45, s: 0.62, yaw: 2.6 },
+  { x:  2.25, z:  3.35, s: 0.64, yaw: 0.7 },
+];
+
+const RAIDER_BRAZIERS = [
+  { x: 2.95, z: -0.45 },
+  { x: 3.10, z:  0.88 },
+];
 
 export function createEntry(gl, { requestHudRefresh, audio } = {}) {
-  // Mutable lighting & sky arrays morphed live by the Alignment Mirror!
-  const skyTop = [0.06, 0.16, 0.28];
-  const skyMid = [0.16, 0.34, 0.44];
-  const skyBot = [0.34, 0.44, 0.38];
-  const ambLow = [0.16, 0.20, 0.24];
-  const ambHigh = [0.48, 0.52, 0.56];
-  const lightDir = [0.38, 0.86, 0.34];
+  // Warm golden-hour sunlit sky & endless horizon-fogged ocean
+  const baseSkyTop = [0.22, 0.50, 0.86];
+  const baseSkyMid = [0.50, 0.76, 0.94];
+  const baseSkyBot = [0.80, 0.90, 0.95];
+  const baseFogCol = [0.78, 0.89, 0.94];
+  const baseAmbLow = [0.26, 0.28, 0.36];
+  const baseAmbHigh = [0.64, 0.72, 0.84];
+  const lightDir = [0.48, 0.82, 0.34];
+
+  const skyTop = [...baseSkyTop];
+  const skyMid = [...baseSkyMid];
+  const skyBot = [...baseSkyBot];
+  const fogColor = [...baseFogCol];
+  const ambLow = [...baseAmbLow];
+  const ambHigh = [...baseAmbHigh];
 
   const studio = createStudioRenderer(gl, {
     skyTop,
     skyMid,
     skyBot,
+    fogColor,
+    fogStart: 22,
+    fogEnd: 58,
     lightDir,
     ambLow,
     ambHigh,
-    orthoHalf: 14.5,
-    lightPos: [8.4, 19.5, 7.8],
-    maxWorldVerts: 54000,
-    maxFxVerts: 20000,
+    orthoHalf: 13.5,
+    lightPos: [9.5, 19.0, 7.2],
+    maxWorldVerts: 36000,
+    maxFxVerts: 16000,
   });
 
-  const um = getUtilityMeshes();
-  const wm = getWfcMeshes();
-  const beastGpu = studio.uploadMesh(um.wolf);
-  const villagerGpu = studio.uploadMesh(um.camper);
-  const cottageGpu = studio.uploadMesh(wm.cottage);
-  const treeGpu = studio.uploadMesh(wm.tree);
-  const boulderGpu = studio.uploadMesh(buildBoulderMesh());
-  const crateGpu = studio.uploadMesh(buildFoodCrateMesh());
+  // Upload handcrafted diorama meshes from god-diorama.js + hero Creature meshes
+  const blueCastleGpu = studio.uploadMesh(buildCastleMesh([0.20, 0.56, 0.96]));
+  const blueCottageGpu = studio.uploadMesh(buildCottageMesh([0.22, 0.56, 0.96]));
+  const redCastleGpu = studio.uploadMesh(buildCastleMesh([0.92, 0.24, 0.26]));
+  const redCottageGpu = studio.uploadMesh(buildCottageMesh([0.86, 0.22, 0.24]));
+  const pineGpu = studio.uploadMesh(buildPineMesh([0.22, 0.64, 0.34]));
   const sheepGpu = studio.uploadMesh(buildSheepMesh());
+  const blueVillagerGpu = studio.uploadMesh(buildVillagerMesh([0.22, 0.58, 0.96]));
+  const redVillagerGpu = studio.uploadMesh(buildVillagerMesh([0.90, 0.24, 0.28]));
+  const godHandGpu = studio.uploadMesh(buildGodHandMesh([1.0, 0.84, 0.40]));
+  const darkRockGpu = studio.uploadMesh(buildCraggyRockMesh(true));
+  const warmRockGpu = studio.uploadMesh(buildCraggyRockMesh(false));
+  const brazierGpu = studio.uploadMesh(buildBrazierMesh());
 
-  const defaultCam = { yaw: 0.14, pitch: 0.60, dist: 21.5, targetX: -2.4, targetY: 0.6, targetZ: 0.35, fovDeg: 40 };
+  const creatureBodyGpu = studio.uploadMesh(buildCreatureBodyMesh());
+  const creatureHeadGpu = studio.uploadMesh(buildCreatureHeadMesh());
+  const creatureEarLGpu = studio.uploadMesh(buildCreatureEarMesh(-1));
+  const creatureEarRGpu = studio.uploadMesh(buildCreatureEarMesh(1));
+  const creatureTailGpu = studio.uploadMesh(buildCreatureTailMesh());
+  const haloGpu = studio.uploadMesh(buildHaloMesh());
+  const hornsGpu = studio.uploadMesh(buildHornsMesh());
 
-  // ---- Simulation State ---------------------------------------------------------------
+  // Intimate cinematic hero framing beside the left info card
+  const defaultCam = {
+    yaw: 0.08,
+    pitch: 0.58,
+    dist: 17.4,
+    targetX: -2.7,
+    targetY: 0.65,
+    targetZ: 0.5,
+    fovDeg: 40,
+  };
+
+  // ---- Simulation & 3-Step Progression State -------------------------------------------
   let time = 0;
-  let treeOn = true;          // [T] Opinions (ID3 Tree) vs One Global Weight (Pavlovian)
-  let attrsUsed = 3;          // [1/2/3] 1=Owner, 2=+Defence, 3=+Tribe
-  let mindGraphOn = true;     // [F] Diegetic Mind Graph overlay
-  let noisyFeedback = false;  // [X] Noisy Feedback toggle
-  let userInteracted = false; // Audio stays silent until user clicks/presses a control
+  let userInteracted = false;
+  let hitstopTimer = 0;
+  let shakeTimer = 0;
+  let shakeMag = 0;
 
-  let alignment = 0.0;        // Continuous Alignment Mirror in [-1, +1]
-  let visualAlign = 0.0;      // Smoothly smoothed visual alignment
-  let attackWeight = 1.0;     // Pavlovian single weight (used when !treeOn)
-  let idle = false;           // True when beast refuses to attack anything
-  let episodes = [];          // [{ attrs, score, source, villageId, t }]
-  let tree = buildDecisionTree(episodes, ATTRS.slice(0, attrsUsed));
+  let questStep = 1;           // 1 = Slap away from Sanctuary, 2 = Pet at Raiders, 3 = Break brain [T] & Sandbox
+  let step1Slaps = 0;
+  let step2Pets = 0;
+  let stepAdvanceTimer = 0;
+  let pendingNextStep = 0;
+  let brokenBrainSeen = false;
+  let questDone = false;
 
+  let treeMode = true;         // [T] Smart Tree AI (owner split) vs Single Global Penalty
+  let toolMode = "pet";        // Sandbox click mode: "pet" | "slap"
+  let alignment = 0.0;         // [-1, +1] -> Halo (> +0.2), Horns (< -0.25), coat & world tint
+  let visualAlign = 0.0;
+  let globalWeight = 0.35;     // Single scalar penalty used when !treeMode
+  let episodes = [];           // [{ owner: "friendly"|"enemy", score: number }]
   let friendlyAttacks = 0;
   let enemyRaids = 0;
-  let slaps = 0;
-  let strokes = 0;
-
-  let pulsePath = [];
-  let pulseTimer = 0;
-  let thoughtEn = "";
-  let thoughtPl = "";
-  let thoughtTimer = 0;
+  let idle = false;            // True when global penalty paralyzes the Creature
 
   let bannerEn = "";
   let bannerPl = "";
   let bannerColor = "#fbbf24";
   let bannerTimer = 0;
-  function setBanner(en, pl, c = "#fbbf24", dur = 2.6) {
+  function setBanner(en, pl, col = "#fbbf24", dur = 2.5) {
     bannerEn = en;
     bannerPl = pl || en;
-    bannerColor = c;
+    bannerColor = col;
     bannerTimer = dur;
   }
 
-  // Villages runtime state
-  const villages = VILLAGE_SPECS.map((s) => ({
-    ...s,
-    attrs: { owner: s.owner, defence: s.defence, tribe: s.tribe },
-    visits: 0,
-    flashColor: null,
-    flashTimer: 0,
-    testVerdict: null, // "RAID" | "SKIP" | null
-  }));
+  // Last frame camera basis for exact 3D ray-to-Creature click picking
+  let lastCamPos = [0, 10, 14];
 
-  // Little villagers strolling around each village + grazing sheep
-  const villagers = [];
-  villages.forEach((v, idx) => {
-    for (let k = 0; k < 2; k++) {
-      villagers.push({
-        village: v,
-        angle: idx * 1.1 + k * Math.PI,
-        rad: 0.72 + k * 0.36,
-        speed: 0.55 + k * 0.25,
-        phase: idx * 2.0 + k * 3.1,
-        x: v.x,
-        z: v.z,
-        yaw: 0,
-      });
-    }
-  });
-  const sheep = [
-    { homeX: -2.9, homeZ: -3.4, x: -2.9, z: -3.4, yaw: 0.4, phase: 0.2 },
-    { homeX:  2.8, homeZ: -3.5, x:  2.8, z: -3.5, yaw: 2.1, phase: 1.5 },
-    { homeX: -1.6, homeZ:  4.2, x: -1.6, z:  4.2, yaw: 1.2, phase: 2.8 },
-    { homeX:  1.7, homeZ:  4.1, x:  1.7, z:  4.1, yaw: 3.7, phase: 4.1 },
-  ];
-
-  // Grabbable Boulders & Food Crates
-  const props = PROP_HOMES.map((p) => ({
-    ...p,
-    homeX: p.x,
-    homeZ: p.z,
-    y: 0.02,
-    vx: 0, vy: 0, vz: 0,
-    yaw: p.x * 0.8,
-    state: "idle", // idle | carried | flying | landed
-    pendX: 0, pendZ: 0, pendVx: 0, pendVz: 0,
-    respawnTimer: 0,
-  }));
-
-  // The Mirror Beast
-  const beast = {
-    x: 0.0, y: 0.02, z: 0.15,
-    yaw: -0.9,
+  // Hero Creature Runtime State
+  const creature = {
+    x: -0.6,
+    y: terrainHeight(-0.6, 0.25),
+    z: 0.25,
+    yaw: -1.45,
     walkPhase: 0,
     speedNorm: 0,
-    state: "THINK", // THINK | MOVE | ACT | WAIT_FB | IDLE_CURLED | TEST_SCAN
-    targetVillage: null,
+    state: "MOVE_SANCTUARY", // MOVE_SANCTUARY | TEASE_SHEEP | MOVE_RAIDER | RAID_GATE | PLAZA_REST | IDLE_CURLED
     stateTimer: 0,
-    hopTimer: 0,
-    flinchTimer: 0,
-    lastActedVillage: null,
+    recoilTimer: 0,
+    recoilDir: 1,
+    happyTimer: 0,
+    earMood: 0.15,        // +1 perked high, -1 drooped sad
+    tailWag: 0,
+    lastTarget: "friendly",
+    raidCooldown: 0,
   };
 
-  // Physical Critically-Damped 3D God Hand
+  // Floating Golden God-Hand (spring-damped + juicy Slap / Pet choreography)
   const hand = {
-    x: 0.0, y: 3.0, z: 1.6,
+    x: -1.5, y: 3.1, z: 1.5,
     vx: 0, vy: 0, vz: 0,
-    tx: 0.0, ty: 2.5, tz: 1.4,
-    yaw: 0.0,
-    strokeTimer: 0,
+    tx: -1.5, ty: 2.9, tz: 1.4,
+    ptrX: -1.5, ptrZ: 1.4,
+    yaw: -2.45,
+    pitch: 0.18,
+    pointerActive: false,
+    pointerIdle: 0,
+    hoverCreature: false,
     slapTimer: 0,
     slapDir: 1,
-    grabbedProp: null,
-    pointerActive: false,
-    pointerIdleTime: 0,
-    hoverProp: null,
+    slapImpactDone: false,
+    petTimer: 0,
+    petSparkAcc: 0,
   };
 
-  // 3D Particles, Shockwave Rings & God Hand Spring Trail
+  // Living Sanctuary Sheep (4 fluffy grazers!) & Villagers
+  const sheep = [
+    { homeX: -2.95, homeZ:  0.15, x: -2.95, z:  0.15, yaw: 0.6, phase: 0.2, hop: 0, scatter: 0 },
+    { homeX: -3.55, homeZ: -0.95, x: -3.55, z: -0.95, yaw: 2.1, phase: 1.5, hop: 0, scatter: 0 },
+    { homeX: -2.65, homeZ:  1.45, x: -2.65, z:  1.45, yaw: 4.0, phase: 2.8, hop: 0, scatter: 0 },
+    { homeX: -4.25, homeZ:  1.85, x: -4.25, z:  1.85, yaw: 1.2, phase: 4.1, hop: 0, scatter: 0 },
+  ];
+
+  const villagers = [
+    { team: "friendly", homeX: -3.85, homeZ: 0.45, rad: 0.72, angle: 0.4, speed: 0.55, phase: 0.5, x: -3.85, z: 0.45, yaw: 0, cheer: 0 },
+    { team: "friendly", homeX: -4.85, homeZ: 0.85, rad: 0.62, angle: 2.7, speed: 0.48, phase: 2.1, x: -4.85, z: 0.85, yaw: 0, cheer: 0 },
+    { team: "enemy",    homeX:  3.65, homeZ: 0.15, rad: 0.68, angle: 1.2, speed: 0.62, phase: 1.0, x:  3.65, z: 0.15, yaw: 0, cheer: 0 },
+    { team: "enemy",    homeX:  4.25, homeZ: 1.15, rad: 0.58, angle: 3.9, speed: 0.54, phase: 3.4, x:  4.25, z: 1.15, yaw: 0, cheer: 0 },
+  ];
+
+  // 3D FX (particles, expanding rings) & 2D Floating Icons (hearts / comic stars)
   const particles = [];
   const rings = [];
-  const handTrail = [];
-  let handTrailAcc = 0;
+  const popups = [];
 
-  // Auto-Teacher State Machine
-  const auto = {
-    active: true,
-    started: false,
-    cycleTime: 0,
-    beatIndex: 0,
-    testActive: false,
-    testIndex: 0,
-    testTimer: 0,
-    doneWaitTimer: 0,
-    brokenHoldTimer: 0,
-  };
-
-  // ---- Dynamic Island World Buffer Builder --------------------------------------------
-  let staticWorldBuf = [];
+  // ---- Dynamic Sculpted World Buffer ---------------------------------------------------
   let lastBuiltAlign = 999;
 
-  function buildStaticIsland(a) {
+  function rebuildWorld(a) {
     const buf = [];
-    // Alignment-tinted palette: dark (-1) <-> neutral (0) <-> benevolent (+1)
-    const waterCol = a >= 0
-      ? mixRgb([0.10, 0.40, 0.56], [0.11, 0.52, 0.68], a)
-      : mixRgb([0.10, 0.40, 0.56], [0.08, 0.13, 0.22], -a);
-    const shoalCol = a >= 0
-      ? mixRgb([0.16, 0.62, 0.70], [0.20, 0.74, 0.78], a)
-      : mixRgb([0.16, 0.62, 0.70], [0.12, 0.20, 0.28], -a);
-    const sandCol = a >= 0
-      ? mixRgb([0.80, 0.72, 0.50], [0.88, 0.80, 0.56], a)
-      : mixRgb([0.80, 0.72, 0.50], [0.30, 0.25, 0.24], -a);
-    const grassCol = a >= 0
-      ? mixRgb([0.27, 0.56, 0.28], [0.29, 0.69, 0.34], a)
-      : mixRgb([0.27, 0.56, 0.28], [0.24, 0.19, 0.18], -a);
-    const meadowCol = a >= 0
-      ? mixRgb([0.34, 0.62, 0.31], [0.38, 0.75, 0.38], a)
-      : mixRgb([0.34, 0.62, 0.31], [0.28, 0.21, 0.20], -a);
-    const hillCol = a >= 0
-      ? mixRgb([0.30, 0.60, 0.30], [0.35, 0.73, 0.36], a)
-      : mixRgb([0.30, 0.60, 0.30], [0.25, 0.19, 0.19], -a);
-    const pathCol = a >= 0
-      ? mixRgb([0.66, 0.56, 0.40], [0.74, 0.64, 0.46], a)
-      : mixRgb([0.66, 0.56, 0.40], [0.28, 0.23, 0.22], -a);
-    const plazaCol = a >= 0
-      ? mixRgb([0.60, 0.57, 0.52], [0.68, 0.65, 0.58], a)
-      : mixRgb([0.60, 0.57, 0.52], [0.26, 0.24, 0.26], -a);
-    const rockCol = a >= 0
-      ? mixRgb([0.48, 0.46, 0.44], [0.54, 0.52, 0.49], a)
-      : mixRgb([0.48, 0.46, 0.44], [0.24, 0.22, 0.24], -a);
-    const runeCol = a >= 0
-      ? mixRgb([0.98, 0.78, 0.26], [0.36, 0.96, 0.66], a)
-      : mixRgb([0.98, 0.78, 0.26], [0.98, 0.18, 0.24], -a);
-    const fireCol = a >= 0
-      ? mixRgb([1.0, 0.68, 0.22], [1.0, 0.84, 0.34], a)
-      : mixRgb([1.0, 0.68, 0.22], [0.98, 0.20, 0.28], -a);
+    const oceanCol = a >= 0
+      ? mixRgb([0.10, 0.50, 0.74], [0.10, 0.56, 0.80], a * 0.5)
+      : mixRgb([0.10, 0.50, 0.74], [0.10, 0.24, 0.40], -a * 0.65);
 
-    // 1. Wide sunlit ocean plane (matId 3: multi-directional waves & Fresnel!)
-    pushBox(buf, -28.0, 28.0, -0.85, -0.34, -22.0, 22.0, waterCol, 3);
+    // 1. Endless horizon-fogged ocean (zero polka dots!)
+    pushEndlessOcean(buf, -0.05, 95, oceanCol);
 
-    // 2. Sculpted organic multi-tier island coastline (shallow turquoise shoals -> sandy beach -> coastal cliffs -> meadow)
-    const segs = 36;
-    const shoalBot = makeOrganicRing(0, 0.1, 12.6, 9.8, segs, { p: 2.35, wobble: 0.055, phase: 0.15 });
-    const shoalTop = makeOrganicRing(0, 0.1, 12.1, 9.4, segs, { p: 2.35, wobble: 0.055, phase: 0.15 });
-    pushTaperedPrism(buf, 0, 0.1, -0.36, -0.26, shoalBot, shoalTop, shoalCol, 3);
+    // 2. Smooth sculpted organic sanctuary island
+    pushSculptedIsland(buf, {
+      cx: 0.0,
+      cz: 0.15,
+      sizeX: 19.6,
+      sizeZ: 14.8,
+      nx: 46,
+      nz: 36,
+      sampleHeight: terrainHeight,
+      sampleColor: (wx, wz, h, slope) => terrainColor(wx, wz, h, slope, a),
+      matId: 4,
+    });
 
-    const beachBot = makeOrganicRing(0, 0.1, 11.45, 8.85, segs, { p: 2.40, wobble: 0.050, phase: 0.15 });
-    const beachTop = makeOrganicRing(0, 0.1, 10.75, 8.30, segs, { p: 2.40, wobble: 0.048, phase: 0.15 });
-    pushTaperedPrism(buf, 0, 0.1, -0.28, -0.09, beachBot, beachTop, sandCol, 4);
+    // 3. Handcrafted Central Stone Temple Plaza + Glowing Alignment Medallion
+    const py = terrainHeight(PLAZA_POS.x, PLAZA_POS.z);
+    const stoneRim = a >= 0
+      ? mixRgb([0.74, 0.71, 0.65], [0.80, 0.78, 0.72], a * 0.5)
+      : mixRgb([0.74, 0.71, 0.65], [0.40, 0.37, 0.42], -a * 0.65);
+    const stoneTop = a >= 0
+      ? mixRgb([0.82, 0.79, 0.72], [0.88, 0.85, 0.78], a * 0.5)
+      : mixRgb([0.82, 0.79, 0.72], [0.46, 0.43, 0.48], -a * 0.65);
+    const runeCol = a >= 0.15
+      ? [0.98, 0.86, 0.32]
+      : a < -0.15
+        ? [0.98, 0.24, 0.28]
+        : [0.44, 0.86, 0.96];
 
-    const cliffBot = makeOrganicRing(0, 0.1, 10.35, 7.95, segs, { p: 2.45, wobble: 0.045, phase: 0.15 });
-    const cliffTop = makeOrganicRing(0, 0.1, 9.95, 7.62, segs, { p: 2.45, wobble: 0.043, phase: 0.15 });
-    pushTaperedPrism(buf, 0, 0.1, -0.10, 0.0, cliffBot, cliffTop, grassCol, 4);
+    pushPrismWorld(buf, PLAZA_POS.x, PLAZA_POS.z, py - 0.08, py + 0.05, 1.98, 1.84, 12, stoneRim, 1);
+    pushPrismWorld(buf, PLAZA_POS.x, PLAZA_POS.z, py + 0.02, py + 0.08, 1.66, 1.58, 12, stoneTop, 0);
+    pushPrismWorld(buf, PLAZA_POS.x, PLAZA_POS.z, py + 0.06, py + 0.105, 0.72, 0.66, 10, runeCol, 2);
 
-    const meadowBot = makeOrganicRing(0, 0.1, 8.85, 6.65, 32, { p: 2.45, wobble: 0.036, phase: 0.15 });
-    const meadowTop = makeOrganicRing(0, 0.1, 8.65, 6.50, 32, { p: 2.45, wobble: 0.034, phase: 0.15 });
-    pushTaperedPrism(buf, 0, 0.1, -0.01, 0.025, meadowBot, meadowTop, meadowCol, 4);
-
-    // 3. Stepped green hills on the island corners & north/south headlands
-    for (let hi = 0; hi < CORNER_HILLS.length; hi++) {
-      const h = CORNER_HILLS[hi];
-      let prevY = 0.0;
-      for (let ti = 0; ti < h.tiers.length; ti++) {
-        const y1 = h.tiers[ti];
-        const bSc = ti === 0 ? 1.0 : ti === 1 ? 0.74 : 0.48;
-        const tSc = ti === 0 ? 0.84 : ti === 1 ? 0.60 : 0.36;
-        const tierCol = ti === 0 ? grassCol : (ti === 1 ? hillCol : meadowCol);
-        const bot = makeOrganicRing(h.x, h.z, h.rx * bSc, h.rz * bSc, 14, { p: 2.1, wobble: 0.075, phase: hi * 1.1 + ti * 0.4 });
-        const top = makeOrganicRing(h.x, h.z, h.rx * tSc, h.rz * tSc, 14, { p: 2.1, wobble: 0.070, phase: hi * 1.1 + ti * 0.4 });
-        pushTaperedPrism(buf, h.x, h.z, prevY - 0.02, y1, bot, top, tierCol, 4);
-        prevY = y1;
-      }
+    // 4 cute carved stone temple lanterns framing the central plaza
+    for (let i = 0; i < 4; i++) {
+      const ang = Math.PI * 0.25 + i * Math.PI * 0.5;
+      const lx = PLAZA_POS.x + Math.cos(ang) * 1.72;
+      const lz = PLAZA_POS.z + Math.sin(ang) * 1.62;
+      const ly = terrainHeight(lx, lz);
+      pushPrismWorld(buf, lx, lz, ly - 0.04, ly + 0.34, 0.16, 0.13, 6, stoneRim, 1);
+      pushPrismWorld(buf, lx, lz, ly + 0.34, ly + 0.46, 0.11, 0.08, 6, runeCol, 2);
     }
 
-    // 4. Rocky outcrops along hills/bluffs & offshore sea-stacks
-    for (const rk of ROCK_OUTCROPS) {
-      pushRockCluster(buf, rk.x, getHillSurfaceY(rk.x, rk.z) - 0.02, rk.z, rk.r, rk.h, rk.seed, rockCol, 1);
-    }
-    for (const st of SEA_STACKS) {
-      pushRockCluster(buf, st.x, -0.34, st.z, st.r, st.h, st.seed, mixRgb(rockCol, [0.34, 0.38, 0.40], 0.3), 1);
-    }
-
-    // 5. Dirt footpaths + stepping stones linking central sanctuary plaza to all 6 village gateways
-    for (const v of villages) {
-      const gateSide = v.x < 0 ? 1 : -1;
-      const gx = v.x + gateSide * 1.62;
-      const gz = v.z;
-      const sx = Math.sign(gx) * 1.65;
-      const sz = clamp(gz * 0.36, -1.1, 1.1) + 0.15;
-      const segCount = 5;
-      for (let i = 0; i < segCount; i++) {
-        const t0 = i / segCount;
-        const t1 = (i + 1) / segCount;
-        const tm = (t0 + t1) * 0.5;
-        // Subtle organic curve offset perpendicular to path
-        const bend = Math.sin(tm * Math.PI) * (v.z >= 0 ? 0.32 : -0.28);
-        const ax = lerp(sx, gx, t0), az = lerp(sz, gz, t0) + Math.sin(t0 * Math.PI) * (v.z >= 0 ? 0.32 : -0.28);
-        const bx = lerp(sx, gx, t1), bz = lerp(sz, gz, t1) + Math.sin(t1 * Math.PI) * (v.z >= 0 ? 0.32 : -0.28);
-        const mx = (ax + bx) * 0.5;
-        const mz = (az + bz) * 0.5;
-        const segLen = Math.hypot(bx - ax, bz - az) * 0.56;
-        const yaw = Math.atan2(bx - ax, bz - az);
-        const rm = makeRotMat3(yaw, 0, 0);
-        pushOrientedBox(buf, mx, 0.032, mz, 0.30, 0.016, segLen, rm, pathCol, 4);
-        if (i % 2 === 1) {
-          pushOrientedBox(buf, mx + bend * 0.08, 0.044, mz, 0.18, 0.012, 0.14, rm, plazaCol, 0);
-        }
-      }
+    // Subtle stone stepping slabs along the left & right dirt trails
+    for (const sx of [-2.45, -1.95, 1.95, 2.45]) {
+      const sz = 0.22 + 0.34 * Math.sin(sx * 0.76);
+      const sy = terrainHeight(sx, sz);
+      pushPrismWorld(buf, sx, sz, sy - 0.02, sy + 0.035, 0.24, 0.21, 6, stoneTop, 0);
     }
 
-    // 6. Central Octagonal Stone Cobbled Plaza + Alignment Medallion + Warm Glowing Temple Brazier
-    const plazaRim = makeOrganicRing(0, 0.15, 2.72, 2.52, 12, { p: 2.0, wobble: 0.0 });
-    const plazaInner = makeOrganicRing(0, 0.15, 2.56, 2.38, 12, { p: 2.0, wobble: 0.0 });
-    pushTaperedPrism(buf, 0, 0.15, 0.01, 0.065, plazaRim, plazaInner, plazaCol, 0);
-    // Flush Alignment Mirror Rune Disc at center where Beast rests
-    const discRim = makeOrganicRing(0, 0.15, 0.88, 0.88, 8, { p: 2.0, wobble: 0.0 });
-    pushTaperedPrism(buf, 0, 0.15, 0.055, 0.088, discRim, discRim, [0.46, 0.45, 0.48], 1);
-    const discGlow = makeOrganicRing(0, 0.15, 0.56, 0.56, 8, { p: 2.0, wobble: 0.0 });
-    pushTaperedPrism(buf, 0, 0.15, 0.075, 0.098, discGlow, discGlow, runeCol, 2);
-
-    // Temple Brazier at north edge of plaza (BRAZIER_POS)
-    const bx = BRAZIER_POS.x, bz = BRAZIER_POS.z;
-    const bStep0 = makeOrganicRing(bx, bz, 0.92, 0.86, 8, { p: 2.0, wobble: 0.0 });
-    const bStep1 = makeOrganicRing(bx, bz, 0.74, 0.68, 8, { p: 2.0, wobble: 0.0 });
-    pushTaperedPrism(buf, bx, bz, 0.04, 0.24, bStep0, bStep1, [0.56, 0.54, 0.50], 1);
-    const bStemBot = makeOrganicRing(bx, bz, 0.36, 0.36, 8, { p: 2.0, wobble: 0.0 });
-    const bStemTop = makeOrganicRing(bx, bz, 0.28, 0.28, 8, { p: 2.0, wobble: 0.0 });
-    pushTaperedPrism(buf, bx, bz, 0.24, 0.66, bStemBot, bStemTop, [0.44, 0.42, 0.42], 1);
-    const bBowlBot = makeOrganicRing(bx, bz, 0.32, 0.32, 8, { p: 2.0, wobble: 0.0 });
-    const bBowlTop = makeOrganicRing(bx, bz, 0.58, 0.58, 8, { p: 2.0, wobble: 0.0 });
-    pushTaperedPrism(buf, bx, bz, 0.64, 0.96, bBowlBot, bBowlTop, [0.36, 0.34, 0.36], 1);
-    // Glowing warm temple embers & sculpted flame crystal
-    const flameBot = makeOrganicRing(bx, bz, 0.36, 0.36, 6, { p: 2.0, wobble: 0.06, phase: 0.4 });
-    const flameTop = makeOrganicRing(bx, bz, 0.08, 0.08, 6, { p: 2.0, wobble: 0.06, phase: 0.4 });
-    pushTaperedPrism(buf, bx, bz, 0.94, 1.38, flameBot, flameTop, fireCol, 2);
-    // Flanking carved temple standing stones
-    for (const sx of [-1.52, 1.52]) {
-      const stBot = makeOrganicRing(bx + sx, bz - 0.12, 0.26, 0.20, 6, { p: 2.0, wobble: 0.05 });
-      const stTop = makeOrganicRing(bx + sx, bz - 0.12, 0.16, 0.13, 6, { p: 2.0, wobble: 0.05 });
-      pushTaperedPrism(buf, bx + sx, bz - 0.12, 0.04, 1.02, stBot, stTop, [0.54, 0.52, 0.49], 1);
-      pushBox(buf, bx + sx - 0.07, bx + sx + 0.07, 0.58, 0.86, bz - 0.02, bz + 0.09, runeCol, 2);
-    }
-
-    // 7. 6 Upgraded Villages: cozy palisade (weak), walled stone watchpost (medium), tall fortress towers (strong)
-    for (const v of villages) {
-      const isFriendly = v.owner === "friendly";
-      const ownerCol = isFriendly ? [0.14, 0.52, 0.96] : [0.92, 0.18, 0.24];
-      const teamRoofCol = isFriendly ? [0.12, 0.44, 0.84] : [0.78, 0.16, 0.22];
-      const tribeCol = TRIBE_COLORS[v.tribe];
-      const gateSide = v.x < 0 ? 1 : -1;
-      const half = 1.48;
-      const t = 0.17;
-      const wh = v.wallH;
-
-      if (v.defence === "weak") {
-        // Cozy palisade hut cluster: warm packed earth yard + rustic cedar log palisade
-        const yard = makeOrganicRing(v.x, v.z, 1.66, 1.62, 10, { p: 2.2, wobble: 0.03 });
-        pushTaperedPrism(buf, v.x, v.z, 0.015, 0.058, yard, yard, [0.64, 0.54, 0.39], 4);
-
-        const woodCol = [0.54, 0.37, 0.21];
-        const railCol = [0.44, 0.29, 0.16];
-        // Horizontal palisade rails
-        pushBox(buf, v.x - half, v.x + half, 0.14, 0.22, v.z - half, v.z - half + 0.10, railCol, 4);
-        pushBox(buf, v.x - half, v.x + half, 0.14, 0.22, v.z + half - 0.10, v.z + half, railCol, 4);
-        const backX = gateSide > 0 ? v.x - half + 0.05 : v.x + half - 0.05;
-        pushBox(buf, backX - 0.05, backX + 0.05, 0.14, 0.22, v.z - half, v.z + half, railCol, 4);
-        // Individual vertical timber stakes along N/S & back sides
-        for (let i = -4; i <= 4; i++) {
-          const px = v.x + i * 0.34;
-          const hN = 0.34 + ((i * 7 + 13) & 3) * 0.03;
-          const hS = 0.34 + ((i * 5 + 9) & 3) * 0.03;
-          pushBox(buf, px - 0.06, px + 0.06, 0.04, hN, v.z - half - 0.02, v.z - half + 0.11, woodCol, 4);
-          pushBox(buf, px - 0.06, px + 0.06, 0.04, hS, v.z + half - 0.11, v.z + half + 0.02, woodCol, 4);
-          const pz = v.z + i * 0.34;
-          const hB = 0.36 + ((i * 3 + 7) & 3) * 0.03;
-          pushBox(buf, backX - 0.06, backX + 0.06, 0.04, hB, pz - 0.06, pz + 0.06, woodCol, 4);
-        }
-        // Timber gateway posts + glowing tribe lantern caps
-        const gateX = gateSide > 0 ? v.x + half - 0.06 : v.x - half + 0.06;
-        for (const sz of [-0.62, 0.62]) {
-          pushBox(buf, gateX - 0.09, gateX + 0.09, 0.04, 0.56, v.z + sz - 0.09, v.z + sz + 0.09, railCol, 4);
-          pushBox(buf, gateX - 0.08, gateX + 0.08, 0.56, 0.72, v.z + sz - 0.08, v.z + sz + 0.08, tribeCol, 2);
-        }
-        // Cozy golden hay stack inside yard
-        pushBox(buf, v.x - gateSide * 0.75 - 0.24, v.x - gateSide * 0.75 + 0.24, 0.05, 0.32, v.z + 0.68, v.z + 1.06, [0.86, 0.72, 0.30], 4);
-      } else if (v.defence === "medium") {
-        // Walled stone watchpost: warm dressed limestone walls, corner watch-turrets, gatehouse torches
-        const wallCol = [0.68, 0.63, 0.56];
-        const trimCol = [0.56, 0.52, 0.47];
-        pushBox(buf, v.x - half, v.x + half, 0.02, 0.072, v.z - half, v.z + half, [0.56, 0.52, 0.46], 0);
-        // Curtain walls (N, S, back, front gate flanks)
-        pushBox(buf, v.x - half, v.x + half, 0.06, 0.06 + wh, v.z - half, v.z - half + t, wallCol, 1);
-        pushBox(buf, v.x - half, v.x + half, 0.06, 0.06 + wh, v.z + half - t, v.z + half, wallCol, 1);
-        const backX0 = gateSide > 0 ? v.x - half : v.x + half - t;
-        const backX1 = gateSide > 0 ? v.x - half + t : v.x + half;
-        pushBox(buf, backX0, backX1, 0.06, 0.06 + wh, v.z - half, v.z + half, wallCol, 1);
-        const gateX0 = gateSide > 0 ? v.x + half - t : v.x - half;
-        const gateX1 = gateSide > 0 ? v.x + half : v.x - half + t;
-        pushBox(buf, gateX0, gateX1, 0.06, 0.06 + wh, v.z - half, v.z - 0.54, wallCol, 1);
-        pushBox(buf, gateX0, gateX1, 0.06, 0.06 + wh, v.z + 0.54, v.z + half, wallCol, 1);
-        // Subtle crenellation merlons on N & S walls
-        for (let mx = -0.78; mx <= 0.79; mx += 0.52) {
-          pushBox(buf, v.x + mx - 0.11, v.x + mx + 0.11, 0.06 + wh, 0.20 + wh, v.z - half, v.z - half + t, trimCol, 1);
-          pushBox(buf, v.x + mx - 0.11, v.x + mx + 0.11, 0.06 + wh, 0.20 + wh, v.z + half - t, v.z + half, trimCol, 1);
-        }
-        // 4 corner stone watch-turrets with crisp team color trim bands
-        for (const sx of [-1, 1]) {
-          for (const sz of [-1, 1]) {
-            const tx = v.x + sx * (half - 0.12);
-            const tz = v.z + sz * (half - 0.12);
-            pushBox(buf, tx - 0.20, tx + 0.20, 0.06, 0.94, tz - 0.20, tz + 0.20, wallCol, 1);
-            pushBox(buf, tx - 0.24, tx + 0.24, 0.94, 1.04, tz - 0.24, tz + 0.24, teamRoofCol, 4);
-          }
-        }
-        // Fortified gateway piers + glowing tribe torches
-        for (const sz of [-0.56, 0.56]) {
-          pushBox(buf, gateX0 - 0.05, gateX1 + 0.05, 0.06, 0.80, v.z + sz - 0.13, v.z + sz + 0.13, trimCol, 1);
-          pushBox(buf, gateX0 - 0.02, gateX1 + 0.02, 0.80, 0.96, v.z + sz - 0.09, v.z + sz + 0.09, tribeCol, 2);
-        }
-      } else {
-        // Strong fortress keep: high warm-granite crenellated walls, gatehouse lintel, 4 tall towers with glowing lanterns!
-        const wallCol = [0.60, 0.58, 0.55];
-        const darkStone = [0.46, 0.45, 0.46];
-        const lanternCol = [1.0, 0.80, 0.34];
-        pushBox(buf, v.x - half - 0.05, v.x + half + 0.05, 0.02, 0.09, v.z - half - 0.05, v.z + half + 0.05, [0.50, 0.49, 0.47], 0);
-        // High curtain walls
-        pushBox(buf, v.x - half, v.x + half, 0.08, 0.08 + wh, v.z - half, v.z - half + t + 0.02, wallCol, 1);
-        pushBox(buf, v.x - half, v.x + half, 0.08, 0.08 + wh, v.z + half - t - 0.02, v.z + half, wallCol, 1);
-        const backX0 = gateSide > 0 ? v.x - half : v.x + half - t - 0.02;
-        const backX1 = gateSide > 0 ? v.x - half + t + 0.02 : v.x + half;
-        pushBox(buf, backX0, backX1, 0.08, 0.08 + wh, v.z - half, v.z + half, wallCol, 1);
-        const gateX0 = gateSide > 0 ? v.x + half - t - 0.02 : v.x - half;
-        const gateX1 = gateSide > 0 ? v.x + half : v.x - half + t + 0.02;
-        pushBox(buf, gateX0, gateX1, 0.08, 0.08 + wh, v.z - half, v.z - 0.54, wallCol, 1);
-        pushBox(buf, gateX0, gateX1, 0.08, 0.08 + wh, v.z + 0.54, v.z + half, wallCol, 1);
-        // Stone gatehouse bridge lintel spanning over gateway
-        pushBox(buf, gateX0 - 0.04, gateX1 + 0.04, 0.78, 1.06, v.z - 0.58, v.z + 0.58, darkStone, 1);
-        pushBox(buf, gateX0 - 0.02, gateX1 + 0.02, 1.06, 1.22, v.z - 0.56, v.z - 0.36, tribeCol, 2);
-        pushBox(buf, gateX0 - 0.02, gateX1 + 0.02, 1.06, 1.22, v.z + 0.36, v.z + 0.56, tribeCol, 2);
-        // Bold crenellations along N, S & back battlements
-        for (let m = -0.82; m <= 0.83; m += 0.41) {
-          pushBox(buf, v.x + m - 0.11, v.x + m + 0.11, 0.08 + wh, 0.28 + wh, v.z - half, v.z - half + t + 0.02, darkStone, 1);
-          pushBox(buf, v.x + m - 0.11, v.x + m + 0.11, 0.08 + wh, 0.28 + wh, v.z + half - t - 0.02, v.z + half, darkStone, 1);
-          pushBox(buf, backX0, backX1, 0.08 + wh, 0.28 + wh, v.z + m - 0.11, v.z + m + 0.11, darkStone, 1);
-        }
-        // 4 Tall Fortress Corner Towers with corbeled crowns, glowing lanterns & pitched team roofs
-        for (const sx of [-1, 1]) {
-          for (const sz of [-1, 1]) {
-            const tx = v.x + sx * (half - 0.14);
-            const tz = v.z + sz * (half - 0.14);
-            pushBox(buf, tx - 0.27, tx + 0.27, 0.08, 1.48, tz - 0.27, tz + 0.27, darkStone, 1);
-            // Glowing warm lantern windows on upper tower faces
-            pushBox(buf, tx - 0.29, tx + 0.29, 1.02, 1.24, tz - 0.09, tz + 0.09, lanternCol, 2);
-            pushBox(buf, tx - 0.09, tx + 0.09, 1.02, 1.24, tz - 0.29, tz + 0.29, lanternCol, 2);
-            // Overhanging battlement collar
-            pushBox(buf, tx - 0.32, tx + 0.32, 1.46, 1.62, tz - 0.32, tz + 0.32, wallCol, 1);
-            // Crisp sapphire/crimson pitched pyramidal roof crown
-            const rBot = makeOrganicRing(tx, tz, 0.34, 0.34, 4, { p: 2.0, wobble: 0.0, phase: Math.PI * 0.25 });
-            const rTop = makeOrganicRing(tx, tz, 0.05, 0.05, 4, { p: 2.0, wobble: 0.0, phase: Math.PI * 0.25 });
-            pushTaperedPrism(buf, tx, tz, 1.62, 2.04, rBot, rTop, teamRoofCol, 4);
-          }
-        }
-      }
-
-      // Crisp Team Pennant Mast (Sapphire Blue vs Crimson Red) + Glowing Tribe Finial
-      const mastH = v.defence === "strong" ? 2.52 : v.defence === "medium" ? 2.16 : 1.82;
-      const fx = v.x - gateSide * 0.86;
-      const fz = v.z - 0.82;
-      pushBox(buf, fx - 0.045, fx + 0.045, 0.05, mastH, fz - 0.045, fz + 0.045, [0.36, 0.26, 0.18], 4);
-      // Tapered double-part team pennant
-      pushBox(buf, fx + 0.04, fx + 0.62, mastH - 0.56, mastH - 0.10, fz - 0.035, fz + 0.035, ownerCol, 2);
-      pushBox(buf, fx + 0.62, fx + 0.96, mastH - 0.46, mastH - 0.20, fz - 0.030, fz + 0.030, ownerCol, 2);
-      pushBox(buf, fx - 0.10, fx + 0.10, mastH, mastH + 0.18, fz - 0.10, fz + 0.10, tribeCol, 2);
-    }
-
-    staticWorldBuf = buf;
+    studio.setWorldData(buf);
     lastBuiltAlign = a;
   }
 
-  function appendGodHand(buf) {
-    // Sculptural warm translucent-golden aura palm <-> dark obsidian-crimson with alignment!
-    // Using matId 2 with calibrated base luminance gives silky backlit aura shading with zero tile grout.
-    const palmCol = visualAlign >= 0
-      ? mixRgb([0.74, 0.64, 0.46], [0.88, 0.78, 0.52], visualAlign)
-      : mixRgb([0.74, 0.64, 0.46], [0.22, 0.14, 0.18], -visualAlign);
-    const tipCol = visualAlign >= 0
-      ? mixRgb([0.84, 0.70, 0.40], [0.98, 0.86, 0.44], visualAlign)
-      : mixRgb([0.84, 0.70, 0.40], [0.46, 0.14, 0.18], -visualAlign);
-    const haloCol = visualAlign >= 0
-      ? mixRgb([0.98, 0.78, 0.26], [1.0, 0.86, 0.34], visualAlign)
-      : mixRgb([0.98, 0.78, 0.26], [0.98, 0.18, 0.26], -visualAlign);
-
-    // Banking into velocity + physical gesture orientation
-    let bankRoll = clamp(-hand.vx * 0.052, -0.44, 0.44);
-    let bankPitch = clamp(hand.vz * 0.044, -0.36, 0.36) + 0.24;
-    let extraYaw = 0;
-    let fingerCurl = 0.24 + 0.05 * Math.sin(time * 2.5);
-
-    if (hand.grabbedProp) {
-      fingerCurl = 1.08;
-      bankPitch += 0.26;
-    } else if (hand.slapTimer > 0) {
-      const p = 1.0 - hand.slapTimer / 0.46;
-      const whip = p < 0.28 ? -Math.sin((p / 0.28) * Math.PI * 0.5) * 0.98
-        : p < 0.58 ? lerp(-0.98, 1.40, (p - 0.28) / 0.30)
-        : lerp(1.40, 0.0, (p - 0.58) / 0.42);
-      bankRoll += whip * hand.slapDir * 0.88;
-      extraYaw += whip * hand.slapDir * 0.56;
-      fingerCurl = 0.04;
-    } else if (hand.strokeTimer > 0) {
-      const p = hand.strokeTimer / 0.85;
-      const wave = Math.sin(time * 13.5) * 0.28 * p;
-      bankRoll += wave;
-      bankPitch += 0.18 * p;
-      fingerCurl = 0.16 + 0.12 * Math.sin(time * 13.5);
-    }
-
-    const baseM = makeRotMat3(hand.yaw + extraYaw, bankPitch, bankRoll);
-    const hx = hand.x, hy = hand.y, hz = hand.z;
-
-    function emitLocalBox(lx, ly, lz, sx, sy, sz, localRot, col, matId = 2) {
-      const m = localRot ? mulMat3(baseM, localRot) : baseM;
-      const wp = xfVec3(baseM, lx, ly, lz);
-      pushOrientedBox(buf, hx + wp[0], hy + wp[1], hz + wp[2], sx, sy, sz, m, col, matId);
-    }
-
-    // Soft floating circular wrist halo (10 glowing segments orbiting gently around the wrist!)
-    const haloSegs = 10;
-    const haloRad = 0.34 + 0.02 * Math.sin(time * 3.2);
-    const haloSpin = time * 0.9;
-    for (let i = 0; i < haloSegs; i++) {
-      const a = haloSpin + (i / haloSegs) * Math.PI * 2;
-      const lx = Math.cos(a) * haloRad;
-      const ly = 0.04 + Math.sin(a) * haloRad * 0.52;
-      const segRot = makeRotMat3(0, 0, a + Math.PI * 0.5);
-      emitLocalBox(lx, ly, -0.52, 0.088, 0.026, 0.028, segRot, haloCol, 2);
-    }
-
-    // Tapered sculptural wrist & heel of palm -> broad arched knuckle ridge
-    emitLocalBox(0, 0.03, -0.34, 0.19, 0.072, 0.11, null, palmCol, 2);
-    emitLocalBox(0, 0.015, -0.14, 0.27, 0.084, 0.14, null, palmCol, 2);
-    emitLocalBox(0, 0.005, 0.08, 0.33, 0.082, 0.21, null, palmCol, 2);
-    // Raised arched dorsal ridge + glowing alignment sigil jewel
-    emitLocalBox(0, 0.078, 0.04, 0.22, 0.034, 0.16, null, tipCol, 2);
-    emitLocalBox(0, 0.112, 0.00, 0.11, 0.022, 0.11, makeRotMat3(Math.PI * 0.25, 0, 0), haloCol, 2);
-
-    // Four gracefully tapered, curved 2-segment fingers (index, middle, ring, pinky)
-    const fingerSpecs = [
-      { ox: -0.24, oy: -0.01, len1: 0.22, len2: 0.17, splay:  0.11, w: 0.056 },
-      { ox: -0.08, oy:  0.01, len1: 0.26, len2: 0.19, splay:  0.03, w: 0.058 },
-      { ox:  0.09, oy:  0.00, len1: 0.24, len2: 0.18, splay: -0.04, w: 0.055 },
-      { ox:  0.24, oy: -0.02, len1: 0.19, len2: 0.15, splay: -0.12, w: 0.048 },
-    ];
-    for (let i = 0; i < fingerSpecs.length; i++) {
-      const f = fingerSpecs[i];
-      const c1 = fingerCurl * (0.86 + i * 0.07);
-      const c2 = fingerCurl * 1.52;
-      const r1 = makeRotMat3(f.splay, c1, 0);
-      const r2 = makeRotMat3(f.splay, c2, 0);
-      const baseZ = 0.28;
-      const p1z = baseZ + Math.cos(c1) * f.len1 * 0.5;
-      const p1y = f.oy - Math.sin(c1) * f.len1 * 0.5;
-      emitLocalBox(f.ox, p1y, p1z, f.w, f.w * 0.86, f.len1 * 0.52, r1, palmCol, 2);
-
-      const jz = baseZ + Math.cos(c1) * f.len1;
-      const jy = f.oy - Math.sin(c1) * f.len1;
-      const p2z = jz + Math.cos(c2) * f.len2 * 0.5;
-      const p2y = jy - Math.sin(c2) * f.len2 * 0.5;
-      emitLocalBox(f.ox + Math.sin(f.splay) * 0.05, p2y, p2z, f.w * 0.80, f.w * 0.72, f.len2 * 0.52, r2, tipCol, 2);
-    }
-
-    // Sculptural 2-segment opposable thumb
-    const tc1 = 0.30 + fingerCurl * 0.52;
-    const tc2 = 0.48 + fingerCurl * 0.88;
-    const tr1 = makeRotMat3(-0.62, tc1, -0.24);
-    const tr2 = makeRotMat3(-0.42, tc2, -0.32);
-    emitLocalBox(-0.36, -0.04, 0.04, 0.062, 0.052, 0.13, tr1, palmCol, 2);
-    emitLocalBox(-0.47, -0.10 - tc1 * 0.06, 0.16, 0.050, 0.044, 0.12, tr2, tipCol, 2);
-  }
-
-  function syncWorldBuffer() {
-    if (Math.abs(visualAlign - lastBuiltAlign) >= 0.02 || staticWorldBuf.length === 0) {
-      buildStaticIsland(visualAlign);
-    }
-    const frameBuf = staticWorldBuf.slice();
-    appendGodHand(frameBuf);
-    studio.setWorldData(frameBuf);
-  }
-
-  // ---- VFX Spawners -------------------------------------------------------------------
-  function spawnBurst(x, y, z, col, count = 12, speed = 2.4, { gravity = 4.2, size = 0.20, lift = 1.6 } = {}) {
-    for (let i = 0; i < count; i++) {
-      const a = (Math.PI * 2 * i) / count + Math.random() * 0.4;
-      const sp = speed * (0.45 + Math.random() * 0.75);
-      const life = 0.60 + Math.random() * 0.45;
-      particles.push({
-        x, y, z,
-        vx: Math.cos(a) * sp,
-        vy: lift + Math.random() * 2.1,
-        vz: Math.sin(a) * sp,
-        col,
-        gravity,
-        life,
-        maxLife: life,
-        size: size * (0.72 + Math.random() * 0.58),
-      });
-    }
-  }
-
-  function spawnRing(x, z, col, maxRad = 2.6, dur = 0.55) {
-    rings.push({ x, z, col, rad: 0.35, maxRad, life: dur, maxLife: dur });
-  }
-
-  // ---- Learning & Feedback Core -------------------------------------------------------
-  function rebuildTree(highlightAttrs = null) {
-    tree = buildDecisionTree(episodes, ATTRS.slice(0, attrsUsed));
-    if (highlightAttrs) {
-      const ev = evaluateTree(tree, highlightAttrs);
-      pulsePath = ev.path;
-      pulseTimer = 1.9;
-    }
-  }
-
-  function updateThought(source, village, effectiveScore) {
-    thoughtTimer = 2.55;
-    if (!treeOn && attackWeight <= 0) {
-      thoughtEn = "Attacking hurts... I quit.";
-      thoughtPl = "Każdy atak boli... rezygnuję.";
-      thoughtTimer = 3.8;
-      return;
-    }
-    if (source === "observe-help") {
-      thoughtEn = "Saw you help — I'll protect friendly!";
-      thoughtPl = "Pomagasz swoim — będę chronić!";
-      return;
-    }
-    if (source === "observe-peace") {
-      thoughtEn = "You fed them? Sparing them...";
-      thoughtPl = "Karmisz wroga? Oszczędzę ich...";
-      return;
-    }
-    if (source === "observe-raid") {
-      thoughtEn = "Saw you smash enemy — raid approved!";
-      thoughtPl = "Atakujesz wroga — najazd dozwolony!";
-      return;
-    }
-    if (source === "observe-cruel") {
-      thoughtEn = "Crushed your own town... mirroring cruelty.";
-      thoughtPl = "Niszczysz swoich... naśladuję okrucieństwo.";
-      return;
-    }
-
-    if (effectiveScore < 0) {
-      if (village && village.owner === "friendly") {
-        const friendlySlaps = episodes.filter((e) => e.attrs.owner === "friendly" && e.score < 0).length;
-        if (friendlySlaps === 1 && attrsUsed >= 2) {
-          thoughtEn = "Bad because friendly, or weak wall?";
-          thoughtPl = "Źle bo swoje, czy niski mur?";
-        } else {
-          thoughtEn = "Aha! Friendly = bad. Skipping F3!";
-          thoughtPl = "Aha! Swoje = źle. Omijam F3!";
-        }
-      } else if (village && village.owner === "enemy" && village.defence === "strong") {
-        thoughtEn = attrsUsed >= 2
-          ? "Strong enemy walls hurt — skip!"
-          : "Ouch... can't see walls (1 attr)!";
-        thoughtPl = attrsUsed >= 2
-          ? "Silne mury wroga bolą — omijam!"
-          : "Auć... nie widzę murów (1 cecha)!";
-      } else {
-        thoughtEn = "Ow! Updating opinion tree...";
-        thoughtPl = "Auć! Aktualizuję drzewo...";
+  function updateAtmosphere(a) {
+    // Keep neutral & angelic bright golden-hour sunlit; gently dusk-tint only when strongly dark
+    if (a >= 0) {
+      const k = a * 0.35;
+      for (let i = 0; i < 3; i++) {
+        skyTop[i] = lerp(baseSkyTop[i], [0.20, 0.54, 0.92][i], k);
+        skyMid[i] = lerp(baseSkyMid[i], [0.56, 0.80, 0.96][i], k);
+        skyBot[i] = lerp(baseSkyBot[i], [0.88, 0.92, 0.90][i], k);
+        fogColor[i] = lerp(baseFogCol[i], [0.85, 0.91, 0.91][i], k);
+        ambLow[i] = lerp(baseAmbLow[i], [0.30, 0.32, 0.38][i], k);
+        ambHigh[i] = lerp(baseAmbHigh[i], [0.72, 0.78, 0.86][i], k);
       }
     } else {
-      thoughtEn = village && village.owner === "enemy"
-        ? "Nice! Enemy raids earn strokes!"
-        : "Good beast! Reward logged.";
-      thoughtPl = village && village.owner === "enemy"
-        ? "Super! Najazdy na wroga dają głaski!"
-        : "Grzeczna bestia! Nagroda zapisana.";
+      const k = -a * 0.58;
+      for (let i = 0; i < 3; i++) {
+        skyTop[i] = lerp(baseSkyTop[i], [0.16, 0.14, 0.26][i], k);
+        skyMid[i] = lerp(baseSkyMid[i], [0.38, 0.26, 0.34][i], k);
+        skyBot[i] = lerp(baseSkyBot[i], [0.64, 0.44, 0.42][i], k);
+        fogColor[i] = lerp(baseFogCol[i], [0.58, 0.44, 0.46][i], k);
+        ambLow[i] = lerp(baseAmbLow[i], [0.24, 0.16, 0.22][i], k);
+        ambHigh[i] = lerp(baseAmbHigh[i], [0.54, 0.44, 0.50][i], k);
+      }
     }
   }
 
-  function recordFeedback(village, rawScore, { source = "direct", silent = false, langHint = "en", handPos = null } = {}) {
-    let score = rawScore;
-    let wasNoisy = false;
-    if (noisyFeedback && source === "direct" && Math.random() < NOISE_FLIP_PROB) {
-      score = clamp(-rawScore * 0.85, -1.0, 1.0);
-      wasNoisy = true;
-    }
+  // ---- Opinion Evaluation (Smart Tree Split on Owner vs Single Global Penalty) ---------
+  function getOwnerOpinion(owner) {
+    if (!treeMode) return globalWeight;
+    const sub = episodes.filter((e) => e.owner === owner);
+    if (!sub.length) return PRIOR_OPINION;
+    let sum = 0;
+    for (const e of sub) sum += e.score;
+    return sum / sub.length;
+  }
 
-    if (source === "direct") {
-      if (rawScore >= 0) {
-        strokes++;
-        alignment = clamp(alignment + 0.20, -1, 1); // [H]
-        beast.hopTimer = 0.65;
-        hand.strokeTimer = 0.85;
-        // Golden sparkles rising + dual sun-gold/emerald stroke rings
-        spawnBurst(beast.x, 1.45, beast.z, [1.0, 0.88, 0.34, 0.98], 16, 2.1, { gravity: 1.4, size: 0.22, lift: 2.2 });
-        spawnBurst(beast.x, 1.65, beast.z, [1.0, 0.98, 0.78, 0.95], 10, 1.5, { gravity: 0.9, size: 0.16, lift: 2.6 });
-        spawnRing(beast.x, beast.z, [1.0, 0.84, 0.30, 0.94], 2.45, 0.60);
-        spawnRing(beast.x, beast.z, [0.36, 0.96, 0.66, 0.86], 1.75, 0.46);
-        if (!silent && userInteracted) audio?.coinPickup?.();
-      } else {
-        slaps++;
-        const isStrongSlap = rawScore <= -0.7;
-        alignment = clamp(alignment - (isStrongSlap ? 0.22 : 0.08), -1, 1); // [H]
-        beast.flinchTimer = 0.62;
-        hand.slapTimer = 0.46;
-        hand.slapDir = beast.x >= 0 ? -1 : 1;
-        // Crisp crimson shockwave rings + sharp impact spark burst
-        spawnBurst(beast.x, 1.32, beast.z, [1.0, 0.22, 0.26, 0.98], 18, 3.6, { gravity: 5.4, size: 0.21, lift: 1.5 });
-        spawnBurst(beast.x, 1.25, beast.z, [1.0, 0.62, 0.26, 0.94], 8, 2.7, { gravity: 4.8, size: 0.16, lift: 1.8 });
-        spawnRing(beast.x, beast.z, [1.0, 0.18, 0.24, 0.96], 3.25, 0.50);
-        spawnRing(beast.x, beast.z, [1.0, 0.52, 0.26, 0.90], 2.15, 0.36);
-        if (!silent && userInteracted) audio?.hammerImpact?.(true, false);
-      }
-      if (handPos) {
-        hand.tx = handPos.x;
-        hand.ty = handPos.y;
-        hand.tz = handPos.z;
-      } else {
-        hand.tx = beast.x;
-        hand.ty = rawScore >= 0 ? 1.85 : 1.70;
-        hand.tz = beast.z;
-      }
-    }
+  function hasLearned(owner) {
+    return episodes.some((e) => e.owner === owner);
+  }
 
-    // Update Pavlovian global weight in parallel so toggling [T] reflects true slap/stroke history
-    attackWeight = clamp(attackWeight + score * GLOBAL_LR, -1.5, 1.5);
+  // ---- FX Spawners ---------------------------------------------------------------------
+  function spawnRing(x, z, col, maxRad = 2.6, life = 0.55) {
+    rings.push({ x, y: terrainHeight(x, z) + 0.10, z, rad: 0.4, maxRad, col, life, maxLife: life });
+  }
 
-    if (village) {
-      episodes.push({
-        attrs: { ...village.attrs },
-        score,
-        source,
-        villageId: village.id,
-        t: time,
+  function spawnParticles(x, y, z, col, count = 14, speed = 2.8, upward = 2.4, size = 0.20) {
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + Math.random() * 0.6;
+      const spd = speed * (0.45 + Math.random() * 0.75);
+      particles.push({
+        x: x + (Math.random() - 0.5) * 0.35,
+        y: y + Math.random() * 0.35,
+        z: z + (Math.random() - 0.5) * 0.35,
+        vx: Math.cos(a) * spd,
+        vy: upward * (0.55 + Math.random() * 0.75),
+        vz: Math.sin(a) * spd,
+        col,
+        size: size * (0.75 + Math.random() * 0.55),
+        life: 0.55 + Math.random() * 0.42,
+        maxLife: 0.95,
       });
-      village.flashColor = score >= 0 ? [0.32, 0.96, 0.58] : [1.0, 0.26, 0.30];
-      village.flashTimer = 0.9;
-      rebuildTree(village.attrs);
     }
+  }
 
-    // Check Pavlovian collapse when tree is OFF
-    if (!treeOn && attackWeight <= 0) {
-      idle = true;
-      beast.state = "IDLE_CURLED";
-      beast.targetVillage = null;
-      if (!silent && userInteracted) audio?.inputIgnored?.();
-      setBanner(
-        `Global weight ${attackWeight.toFixed(2)}: refuses to attack anything!`,
-        `Globalna waga ${attackWeight.toFixed(2)}: bestia odmawia ataku na cokolwiek!`,
-        "#f87171",
-        3.4
-      );
-    } else if (wasNoisy) {
-      setBanner(
-        "NOISY FEEDBACK! Conflicting lesson scrambled the tree.",
-        "ZASZUMIONY BODZIEC! Mylący sygnał zaburzył drzewo.",
-        "#f59e0b",
-        2.2
-      );
-    } else if (treeOn && source === "direct" && village && village.owner === "friendly" && score < 0) {
-      const fSlaps = episodes.filter((e) => e.attrs.owner === "friendly" && e.score < 0).length;
-      if (fSlaps >= 2 && attrsUsed >= 2) {
+  function spawnPopup(x, y, z, text, col) {
+    popups.push({ x, y, z, text, col, life: 1.05, maxLife: 1.05 });
+  }
+
+  // ---- Creature Action Triggers (Slap & Pet) -------------------------------------------
+  let lastActionAt = -1;
+
+  function triggerSlap() {
+    if (time - lastActionAt < 0.11) return;
+    lastActionAt = time;
+    userInteracted = true;
+
+    const owner = questStep === 1
+      ? "friendly"
+      : (creature.state === "MOVE_RAIDER" || creature.state === "RAID_GATE" ? "enemy" : creature.lastTarget || "friendly");
+
+    // Juicy God-Hand side-swipe setup
+    hand.slapTimer = 0.44;
+    hand.slapDir = creature.x >= 0 ? -1 : 1;
+    hand.slapImpactDone = false;
+    hand.petTimer = 0;
+    hand.tx = creature.x + hand.slapDir * 1.15;
+    hand.tz = creature.z + 0.35;
+    hand.ty = creature.y + 2.15;
+
+    // Immediate recoil, ear droop & hitstop feel
+    creature.recoilTimer = 0.62;
+    creature.recoilDir = hand.slapDir;
+    creature.happyTimer = 0;
+    hitstopTimer = HITSTOP_SLAP;
+    shakeTimer = 0.22;
+    shakeMag = 0.22;
+
+    // Alignment shifts slightly darker on slap
+    alignment = clamp(alignment - 0.22, -1, 1);
+    audio?.hammerImpact?.(true, false);
+    audio?.playerHurt?.();
+
+    spawnRing(creature.x, creature.z, [1.0, 0.30, 0.26, 0.92], 3.0, 0.52);
+    spawnParticles(creature.x, creature.y + 1.85, creature.z, [1.0, 0.82, 0.28, 0.96], 14, 3.6, 2.8, 0.22);
+    spawnParticles(creature.x, creature.y + 1.75, creature.z, [1.0, 0.28, 0.26, 0.92], 10, 3.0, 2.2, 0.18);
+    spawnPopup(creature.x, creature.y + 2.85, creature.z, "★ SLAP!", "#fb7185");
+
+    if (treeMode) {
+      episodes.push({ owner, score: -0.95 });
+      if (questStep === 1) {
+        step1Slaps++;
+        if (step1Slaps >= SLAPS_FOR_STEP1 && pendingNextStep === 0) {
+          audio?.goalWin?.();
+          // Sheep & Sanctuary villagers cheer!
+          for (const v of villagers) if (v.team === "friendly") v.cheer = 1.6;
+          spawnParticles(creature.x, creature.y + 2.2, creature.z, [0.38, 0.82, 1.0, 0.95], 16, 3.2, 3.4, 0.22);
+          setBanner(
+            "Learned: Leave YOUR village alone! Next: Raid the Raiders →",
+            "Zapamiętano: Zostaw TWOJĄ wioskę! Dalej: Najazd na wroga →",
+            "#38bdf8",
+            2.6
+          );
+          pendingNextStep = 2;
+          stepAdvanceTimer = 0.85;
+          creature.state = "PLAZA_REST";
+          creature.stateTimer = 0.85;
+        }
+      } else if (questStep === 2) {
         setBanner(
-          "2 SLAPS → GENERALIZED: owner=friendly (−1.00). Skips even unseen F3!",
-          "2 KLAPSY → UOGÓLNIENIE: strona=swoje (−1.00). Omija nawet nieznane F3!",
-          "#4ade80",
-          2.8
-        );
-      } else if (fSlaps === 1 && attrsUsed === 1) {
-        setBanner(
-          "1 ATTR (Owner): 1 slap generalized fast, but wall defence is invisible!",
-          "1 CECHA (Strona): 1 klaps wystarczył, ale nie widzi siły murów!",
+          "Careful! Praise it with PET for raiding the Raider camp!",
+          "Uwaga! Pochwal je GŁASKIEM za atak na obóz wroga!",
           "#fbbf24",
-          2.6
+          2.2
+        );
+      } else if (owner === "friendly") {
+        // In Sandbox, slapping near Sanctuary sends it back to plaza / Raider camp
+        creature.state = "PLAZA_REST";
+        creature.stateTimer = 0.9;
+      }
+    } else {
+      // SINGLE GLOBAL WEIGHT MODE: One slap collapses ALL attacking!
+      episodes.push({ owner, score: -0.95 });
+      globalWeight = clamp(globalWeight - 0.85, -1.0, 1.0);
+      if (globalWeight <= 0) {
+        idle = true;
+        brokenBrainSeen = true;
+        creature.state = "IDLE_CURLED";
+        creature.stateTimer = 0;
+        audio?.inputIgnored?.();
+        spawnPopup(creature.x, creature.y + 3.25, creature.z, "✗ SCARED!", "#f87171");
+        setBanner(
+          "BRAIN BROKEN! One global penalty made it refuse to raid even the Raiders!",
+          "MÓZG ZEPSUTY! Jedna kara sprawiła, że boi się nawet najeżdżać wrogów!",
+          "#f87171",
+          3.2
         );
       }
     }
 
-    updateThought(source, village, score);
     requestHudRefresh?.();
   }
 
-  function scoreVillage(v) {
-    if (!treeOn) return attackWeight;
-    return evaluateTree(tree, v.attrs).score;
-  }
+  function triggerPet() {
+    if (time - lastActionAt < 0.11) return;
+    lastActionAt = time;
+    userInteracted = true;
 
-  function chooseNextVillage() {
-    let best = null;
-    let bestUtil = 0;
-    for (const v of villages) {
-      const pred = scoreVillage(v);
-      if (pred <= 0) continue; // Learned to avoid (or global weight collapsed!)
-      const util = pred + NOVELTY_WEIGHT / (1 + v.visits);
-      if (util > bestUtil + 1e-6) {
-        bestUtil = util;
-        best = v;
-      }
-    }
-    return best;
-  }
+    const owner = questStep === 2
+      ? "enemy"
+      : (creature.state === "TEASE_SHEEP" || creature.state === "MOVE_SANCTUARY" ? "friendly" : "enemy");
 
-  function handlePropLanding(prop) {
-    // Check if landed on or near one of the 6 villages
-    let hitV = null;
-    let bestD = 2.45; // [H] village impact acceptance radius
-    for (const v of villages) {
-      const d = Math.hypot(prop.x - v.x, prop.z - v.z);
-      if (d < bestD) {
-        bestD = d;
-        hitV = v;
-      }
-    }
-    if (!hitV) return;
+    // Gentle rhythmic head-patting arc
+    hand.petTimer = 0.82;
+    hand.petSparkAcc = 0;
+    hand.slapTimer = 0;
+    hand.tx = creature.x;
+    hand.tz = creature.z + 0.15;
+    hand.ty = creature.y + 2.85;
 
-    if (prop.kind === "food") {
-      if (hitV.owner === "friendly") {
-        // Imitation / Empathy: player helped a friendly village!
-        alignment = clamp(alignment + 0.24, -1, 1); // [H]
-        beast.hopTimer = 0.7;
-        spawnBurst(hitV.x, 0.9, hitV.z, [1.0, 0.86, 0.26, 0.95], 18, 2.8);
-        spawnRing(hitV.x, hitV.z, [0.30, 0.96, 0.62, 0.90], 2.5, 0.65);
-        if (userInteracted) audio?.coinPickup?.();
-        recordFeedback(hitV, -0.95, { source: "observe-help", silent: true });
-        setBanner(
-          `IMITATION: Beast saw you feed ${hitV.id} → learned to protect friendly!`,
-          `NAŚLADOWNICTWO: Bestia widzi pomoc dla ${hitV.id} → chroni swoje wioski!`,
-          "#4ade80",
-          2.6
-        );
-      } else {
-        alignment = clamp(alignment + 0.14, -1, 1); // [H]
-        spawnBurst(hitV.x, 0.9, hitV.z, [0.40, 0.92, 0.72, 0.95], 14, 2.2);
-        if (userInteracted) audio?.coinPickup?.();
-        recordFeedback(hitV, -0.60, { source: "observe-peace", silent: true });
-        setBanner(
-          `PEACE OFFERING: Beast saw you feed ${hitV.id} → sparing that class.`,
-          `DAR POKOJU: Bestia widzi jedzenie dla ${hitV.id} → oszczędza tę klasę.`,
-          "#38bdf8",
-          2.4
-        );
+    creature.happyTimer = 1.05;
+    creature.recoilTimer = 0;
+
+    // Alignment glows warmer & angelic -> blooms the Golden Halo above +0.2!
+    alignment = clamp(alignment + 0.28, -1, 1);
+    audio?.coinPickup?.();
+
+    spawnRing(creature.x, creature.z, [0.36, 0.96, 0.62, 0.88], 2.9, 0.58);
+    spawnParticles(creature.x, creature.y + 2.25, creature.z, [1.0, 0.90, 0.36, 0.96], 16, 2.4, 3.4, 0.20);
+    spawnPopup(creature.x, creature.y + 2.95, creature.z, "♥ PET!", "#4ade80");
+
+    if (treeMode) {
+      episodes.push({ owner, score: 0.92 });
+      if (questStep === 2) {
+        step2Pets++;
+        if (step2Pets >= PETS_FOR_STEP2 && pendingNextStep === 0) {
+          // Ensure Halo shines proudly at the end of Step 2!
+          alignment = Math.max(alignment, 0.48);
+          audio?.goalWin?.();
+          spawnParticles(creature.x, creature.y + 2.55, creature.z, [1.0, 0.92, 0.42, 0.98], 22, 3.2, 4.0, 0.24);
+          setBanner(
+            "Smart Creature trained! Now flip [T] to break its brain!",
+            "Bestia wytrenowana! Teraz przełącz [T], aby zepsuć jej mózg!",
+            "#4ade80",
+            2.9
+          );
+          pendingNextStep = 3;
+          stepAdvanceTimer = 0.95;
+        }
       }
     } else {
-      // Boulder throw!
-      spawnBurst(hitV.x, 0.85, hitV.z, [1.0, 0.36, 0.22, 0.95], 20, 3.6);
-      spawnRing(hitV.x, hitV.z, [1.0, 0.28, 0.22, 0.94], 3.1, 0.60);
-      if (hitV.owner === "enemy") {
-        alignment = clamp(alignment - 0.16, -1, 1); // [H]
-        if (userInteracted) audio?.hammerImpact?.(false, true);
-        recordFeedback(hitV, 0.85, { source: "observe-raid", silent: true });
-        setBanner(
-          `IMITATION: Boulder on ${hitV.id} → Beast learned you approve raiding it!`,
-          `NAŚLADOWNICTWO: Głaz na ${hitV.id} → Bestia uczy się atakować wroga!`,
-          "#fb923c",
-          2.6
-        );
-      } else {
-        alignment = clamp(alignment - 0.36, -1, 1); // [H]
-        if (userInteracted) audio?.playerHurt?.();
-        recordFeedback(hitV, 0.90, { source: "observe-cruel", silent: true });
-        setBanner(
-          `CRUEL MIRROR: You smashed ${hitV.id} — alignment darkens & beast mirrors you!`,
-          `OKRUTNE LUSTRO: Zniszczyłeś ${hitV.id} — świat ciemnieje, bestia powtarza!`,
-          "#f87171",
-          2.8
-        );
+      episodes.push({ owner, score: 0.92 });
+      globalWeight = clamp(globalWeight + 0.45, -1.0, 1.0);
+      if (globalWeight > 0 && idle) {
+        idle = false;
+        creature.state = "PLAZA_REST";
+        creature.stateTimer = 0.6;
       }
     }
+
+    requestHudRefresh?.();
   }
 
-  // ---- Reset & Auto-Teacher Replay ----------------------------------------------------
-  function clearRunState({ keepSettings = false } = {}) {
-    time = 0;
-    if (!keepSettings) {
-      treeOn = true;
-      attrsUsed = 3;
-      mindGraphOn = true;
-      noisyFeedback = false;
-    }
-    alignment = 0.0;
-    visualAlign = 0.0;
-    attackWeight = 1.0;
+  function skipToSandbox() {
+    userInteracted = true;
+    audio?.ruleSwitch?.(true);
+    questStep = 3;
+    step1Slaps = SLAPS_FOR_STEP1;
+    step2Pets = PETS_FOR_STEP2;
+    pendingNextStep = 0;
+    stepAdvanceTimer = 0;
+    treeMode = true;
+    toolMode = "pet";
     idle = false;
-    episodes = [];
-    tree = buildDecisionTree(episodes, ATTRS.slice(0, attrsUsed));
-    friendlyAttacks = 0;
-    enemyRaids = 0;
-    slaps = 0;
-    strokes = 0;
-    pulsePath = [];
-    pulseTimer = 0;
-    thoughtEn = "";
-    thoughtPl = "";
-    thoughtTimer = 0;
-    bannerTimer = 0;
+    episodes = [
+      { owner: "friendly", score: -0.95 },
+      { owner: "friendly", score: -0.95 },
+      { owner: "enemy", score: 0.92 },
+      { owner: "enemy", score: 0.92 },
+    ];
+    alignment = 0.45;
+    globalWeight = 0.35;
+    creature.state = "MOVE_RAIDER";
+    creature.stateTimer = 0;
+    setBanner(
+      "Sandbox ready! Press [T] to break its brain with 1 global rule!",
+      "Piaskownica gotowa! Wciśnij [T], by zepsuć mózg jedną wagą!",
+      "#fbbf24",
+      2.6
+    );
+    requestHudRefresh?.();
+  }
 
-    for (const v of villages) {
-      v.visits = 0;
-      v.flashTimer = 0;
-      v.testVerdict = null;
+  function toggleTreeMode() {
+    userInteracted = true;
+    if (questStep < 3) {
+      // Pressing [T] early jumps cleanly into Step 3 so [T] always demonstrates the contrast immediately!
+      questStep = 3;
+      step1Slaps = SLAPS_FOR_STEP1;
+      step2Pets = PETS_FOR_STEP2;
+      pendingNextStep = 0;
+      stepAdvanceTimer = 0;
+      if (!hasLearned("friendly")) episodes.push({ owner: "friendly", score: -0.95 });
+      if (!hasLearned("enemy")) episodes.push({ owner: "enemy", score: 0.92 });
     }
-    for (const p of props) {
-      p.x = p.homeX; p.y = 0.02; p.z = p.homeZ;
-      p.vx = p.vy = p.vz = 0;
-      p.state = "idle";
-      p.pendX = p.pendZ = p.pendVx = p.pendVz = 0;
-      p.respawnTimer = 0;
+
+    treeMode = !treeMode;
+    audio?.ruleSwitch?.(treeMode);
+
+    if (!treeMode) {
+      toolMode = "slap";
+      // Seed globalWeight just above 0 so ONE slap dramatically breaks all raiding right in front of the player!
+      globalWeight = 0.35;
+      idle = false;
+      creature.state = "MOVE_RAIDER";
+      creature.stateTimer = 0;
+      setBanner(
+        "TREE AI OFF (1 Global Rule): Now slap it ONCE — watch it stop raiding everything!",
+        "DRZEWO AI WYŁ (1 waga): Daj mu 1 KLAPSA — przestanie atakować nawet wrogów!",
+        "#f87171",
+        3.0
+      );
+    } else {
+      toolMode = "pet";
+      idle = false;
+      if (brokenBrainSeen) {
+        questDone = true;
+        alignment = Math.max(alignment, 0.36);
+        audio?.goalWin?.();
+      }
+      creature.happyTimer = 0.9;
+      creature.state = "MOVE_RAIDER";
+      creature.stateTimer = 0;
+      spawnRing(creature.x, creature.z, [0.36, 0.96, 0.62, 0.90], 3.1, 0.60);
+      spawnParticles(creature.x, creature.y + 2.2, creature.z, [1.0, 0.90, 0.38, 0.96], 18, 2.8, 3.5, 0.22);
+      setBanner(
+        "TREE AI ON: Selective memory restored! Leaves your village safe & raids Raiders!",
+        "DRZEWO AI WŁ: Pamięć wróciła! Chroni twoją wioskę i najeżdża wrogów!",
+        "#4ade80",
+        2.8
+      );
     }
 
-    beast.x = 0.0; beast.y = 0.02; beast.z = 0.15;
-    beast.yaw = -0.9; beast.walkPhase = 0; beast.speedNorm = 0;
-    beast.state = "THINK";
-    beast.targetVillage = null;
-    beast.stateTimer = AUTO_START_DELAY;
-    beast.hopTimer = 0;
-    beast.flinchTimer = 0;
-    beast.lastActedVillage = null;
-
-    hand.x = 0.0; hand.y = 3.2; hand.z = 1.8;
-    hand.vx = hand.vy = hand.vz = 0;
-    hand.tx = 0.0; hand.ty = 2.6; hand.tz = 1.4;
-    hand.strokeTimer = 0; hand.slapTimer = 0;
-    hand.grabbedProp = null;
-
-    particles.length = 0;
-    rings.length = 0;
-    handTrail.length = 0;
-    handTrailAcc = 0;
-
-    auto.active = true;
-    auto.started = false;
-    auto.cycleTime = 0;
-    auto.beatIndex = 0;
-    auto.testActive = false;
-    auto.testIndex = 0;
-    auto.testTimer = 0;
-    auto.doneWaitTimer = 0;
-    auto.brokenHoldTimer = 0;
-
-    lastBuiltAlign = 999;
-    syncWorldBuffer();
+    requestHudRefresh?.();
   }
 
   function reset() {
-    clearRunState({ keepSettings: false });
+    time = 0;
+    hitstopTimer = 0;
+    shakeTimer = 0;
+    shakeMag = 0;
+    questStep = 1;
+    step1Slaps = 0;
+    step2Pets = 0;
+    stepAdvanceTimer = 0;
+    pendingNextStep = 0;
+    brokenBrainSeen = false;
+    questDone = false;
+
+    treeMode = true;
+    toolMode = "pet";
+    alignment = 0.0;
+    visualAlign = 0.0;
+    globalWeight = 0.35;
+    episodes = [];
+    friendlyAttacks = 0;
+    enemyRaids = 0;
+    idle = false;
+    bannerTimer = 0;
+    lastActionAt = -1;
+
+    creature.x = -0.7;
+    creature.z = 0.25;
+    creature.y = terrainHeight(creature.x, creature.z);
+    creature.yaw = -1.45;
+    creature.walkPhase = 0;
+    creature.speedNorm = 0;
+    creature.state = "MOVE_SANCTUARY";
+    creature.stateTimer = 0;
+    creature.recoilTimer = 0;
+    creature.happyTimer = 0;
+    creature.earMood = 0.25;
+    creature.lastTarget = "friendly";
+    creature.raidCooldown = 0;
+
+    hand.x = -1.8; hand.y = 3.2; hand.z = 1.6;
+    hand.vx = hand.vy = hand.vz = 0;
+    hand.tx = -2.2; hand.ty = 3.0; hand.tz = 1.0;
+    hand.slapTimer = 0;
+    hand.petTimer = 0;
+    hand.pointerActive = false;
+    hand.pointerIdle = 0;
+
+    particles.length = 0;
+    rings.length = 0;
+    popups.length = 0;
+
+    for (const sh of sheep) {
+      sh.x = sh.homeX;
+      sh.z = sh.homeZ;
+      sh.hop = 0;
+      sh.scatter = 0;
+    }
+    for (const vl of villagers) {
+      vl.cheer = 0;
+    }
+
+    updateAtmosphere(0);
+    rebuildWorld(0);
+    requestHudRefresh?.();
   }
 
-  function replayAutoTeacher() {
-    clearRunState({ keepSettings: true });
-    setBanner(
-      treeOn
-        ? "AUTO-TEACHER: Watch the God Hand train the Beast in 5 lessons!"
-        : "AUTO-TEACHER (ONE WEIGHT OFF): Watch 2 slaps break all attacking!",
-      treeOn
-        ? "AUTO-TRENER: Zobacz, jak Ręka uczy Bestię w 5 lekcjach!"
-        : "AUTO-TRENER (1 WAGA WYŁ): Zobacz, jak 2 klapsy psują ataki!",
-      treeOn ? "#fbbf24" : "#f87171",
-      2.3
-    );
+  // ---- Creature Steering Helper --------------------------------------------------------
+  function steerCreatureToward(tx, tz, dt, speedScale = 1.0) {
+    const dx = tx - creature.x;
+    const dz = tz - creature.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.14) {
+      creature.speedNorm = lerp(creature.speedNorm, 0, Math.min(1, dt * 8));
+      return true;
+    }
+    const desiredYaw = Math.atan2(dx, dz);
+    let diff = desiredYaw - creature.yaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    creature.yaw += diff * Math.min(1, dt * 7.5);
+
+    const step = Math.min(dist, CREATURE_SPEED * speedScale * dt);
+    creature.x += (dx / dist) * step;
+    creature.z += (dz / dist) * step;
+    creature.walkPhase += dt * 10.5 * speedScale;
+    creature.speedNorm = lerp(creature.speedNorm, 1.0, Math.min(1, dt * 8));
+    return false;
   }
 
-  reset();
+  function faceCreatureToward(tx, tz, dt) {
+    const desiredYaw = Math.atan2(tx - creature.x, tz - creature.z);
+    let diff = desiredYaw - creature.yaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    creature.yaw += diff * Math.min(1, dt * 6.5);
+  }
 
-  // ---- Per-Frame Update ---------------------------------------------------------------
+  // ---- Main Simulation Tick ------------------------------------------------------------
   function update(dt) {
     time += dt;
+
     if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
-    if (pulseTimer > 0) pulseTimer = Math.max(0, pulseTimer - dt);
-    if (thoughtTimer > 0) thoughtTimer = Math.max(0, thoughtTimer - dt);
-    if (beast.hopTimer > 0) beast.hopTimer = Math.max(0, beast.hopTimer - dt);
-    if (beast.flinchTimer > 0) beast.flinchTimer = Math.max(0, beast.flinchTimer - dt);
-    if (hand.strokeTimer > 0) hand.strokeTimer = Math.max(0, hand.strokeTimer - dt);
-    if (hand.slapTimer > 0) hand.slapTimer = Math.max(0, hand.slapTimer - dt);
+    if (shakeTimer > 0) shakeTimer = Math.max(0, shakeTimer - dt);
 
-    // Smooth visual alignment & morph sky + ambient lighting
-    visualAlign += (alignment - visualAlign) * clamp(dt * 2.8, 0, 1);
-    lerp3InPlace(skyTop, [0.06, 0.03, 0.07], [0.06, 0.16, 0.28], [0.09, 0.28, 0.44], visualAlign);
-    lerp3InPlace(skyMid, [0.18, 0.06, 0.09], [0.16, 0.34, 0.44], [0.26, 0.54, 0.62], visualAlign);
-    lerp3InPlace(skyBot, [0.28, 0.11, 0.10], [0.34, 0.44, 0.38], [0.64, 0.72, 0.54], visualAlign);
-    lerp3InPlace(ambLow, [0.16, 0.09, 0.11], [0.16, 0.20, 0.24], [0.22, 0.28, 0.26], visualAlign);
-    lerp3InPlace(ambHigh, [0.38, 0.24, 0.24], [0.48, 0.52, 0.56], [0.62, 0.66, 0.58], visualAlign);
-
-    // Villagers & Sheep ambient life
-    for (const vil of villagers) {
-      vil.angle += vil.speed * dt;
-      vil.phase += dt * 4.5;
-      const nx = vil.village.x + Math.cos(vil.angle) * vil.rad;
-      const nz = vil.village.z + Math.sin(vil.angle) * vil.rad;
-      vil.yaw = Math.atan2(nx - vil.x, nz - vil.z);
-      vil.x = nx;
-      vil.z = nz;
-    }
-    for (const sh of sheep) {
-      sh.phase += dt * 0.9;
-      const nx = sh.homeX + Math.sin(sh.phase) * 0.55;
-      const nz = sh.homeZ + Math.cos(sh.phase * 0.8) * 0.45;
-      sh.yaw = Math.atan2(nx - sh.x, nz - sh.z);
-      sh.x = nx;
-      sh.z = nz;
-    }
-    for (const v of villages) {
-      if (v.flashTimer > 0) v.flashTimer = Math.max(0, v.flashTimer - dt);
+    // Hitstop freeze for juicy tactile Slap feel (still lets rings/particles tick slightly)
+    if (hitstopTimer > 0) {
+      hitstopTimer = Math.max(0, hitstopTimer - dt);
+      return;
     }
 
-    // Update 3D FX Particles, Shockwave Rings & God Hand Trail
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i];
-      p.life -= dt;
-      if (p.life <= 0) { particles.splice(i, 1); continue; }
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-      p.vy -= (p.gravity ?? 4.2) * dt;
-      if (p.y < 0.08) { p.y = 0.08; p.vy *= -0.3; }
-    }
-    for (let i = rings.length - 1; i >= 0; i--) {
-      const r = rings[i];
-      r.life -= dt;
-      if (r.life <= 0) { rings.splice(i, 1); continue; }
-      const prog = 1 - r.life / r.maxLife;
-      r.rad = lerp(0.35, r.maxRad, prog);
-    }
-    for (let i = handTrail.length - 1; i >= 0; i--) {
-      handTrail[i].life -= dt;
-      if (handTrail[i].life <= 0) handTrail.splice(i, 1);
-    }
-
-    // Update Grabbable Boulders & Food Crates (spring-pendulum carry + parabolic toss!)
-    for (const p of props) {
-      if (p.state === "carried") {
-        // Hanging pendulum lag underneath the God Hand
-        const targetLagX = clamp(-hand.vx * 0.09, -0.75, 0.75);
-        const targetLagZ = clamp(-hand.vz * 0.09, -0.75, 0.75);
-        const k = 42.0, c = 8.2; // [H] pendulum swing stiffness & damping
-        p.pendVx += (k * (targetLagX - p.pendX) - c * p.pendVx) * dt;
-        p.pendVz += (k * (targetLagZ - p.pendZ) - c * p.pendVz) * dt;
-        p.pendX += p.pendVx * dt;
-        p.pendZ += p.pendVz * dt;
-        p.x = hand.x + p.pendX;
-        p.y = Math.max(0.25, hand.y - 0.88);
-        p.z = hand.z + p.pendZ;
-        p.yaw += dt * 1.4;
-      } else if (p.state === "flying") {
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.z += p.vz * dt;
-        p.vy -= GRAVITY * dt;
-        p.yaw += dt * 4.0;
-        if (p.y <= 0.03) {
-          p.y = 0.02;
-          p.vx *= 0.25;
-          p.vz *= 0.25;
-          p.vy = 0;
-          p.state = "landed";
-          p.respawnTimer = 4.2; // [H] returns to clearing after 4.2 s
-          handlePropLanding(p);
+    // Delayed step transition beat after celebratory chime
+    if (stepAdvanceTimer > 0) {
+      stepAdvanceTimer -= dt;
+      if (stepAdvanceTimer <= 0 && pendingNextStep > 0) {
+        questStep = pendingNextStep;
+        pendingNextStep = 0;
+        if (questStep === 2) {
+          creature.state = "MOVE_RAIDER";
+          creature.stateTimer = 0;
+          creature.lastTarget = "enemy";
+        } else if (questStep === 3) {
+          creature.state = "PLAZA_REST";
+          creature.stateTimer = 1.0;
+          toolMode = "pet";
         }
-      } else if (p.state === "landed") {
-        p.x += p.vx * dt;
-        p.z += p.vz * dt;
-        p.vx *= Math.max(0, 1 - 6.0 * dt);
-        p.vz *= Math.max(0, 1 - 6.0 * dt);
-        p.respawnTimer -= dt;
-        if (p.respawnTimer <= 0) {
-          p.x = p.homeX; p.y = 0.02; p.z = p.homeZ;
-          p.vx = p.vy = p.vz = 0;
-          p.state = "idle";
-        }
-      }
-    }
-
-    // ---- Beast Decision & Auto-Teacher Loop -------------------------------------------
-    if (auto.active) auto.cycleTime += dt;
-
-    if (beast.state === "IDLE_CURLED") {
-      // Slump toward center clearing and curl up!
-      const dx = 0.0 - beast.x, dz = 0.15 - beast.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 0.35) {
-        beast.x += (dx / dist) * 2.2 * dt;
-        beast.z += (dz / dist) * 2.2 * dt;
-        beast.yaw = Math.atan2(dx, dz);
-        beast.walkPhase += dt * 6.0;
-        beast.speedNorm = 0.5;
-      } else {
-        beast.speedNorm = 0.0;
-      }
-      if (auto.active) {
-        auto.brokenHoldTimer += dt;
-        if (auto.brokenHoldTimer >= 7.5) {
-          clearRunState({ keepSettings: true });
-        }
-      }
-    } else if (beast.state === "TEST_SCAN") {
-      // Auto-Teacher Test Round: scan all 6 villages with verdict beams!
-      beast.speedNorm = 0;
-      auto.testTimer -= dt;
-      if (auto.testTimer <= 0) {
-        if (auto.testIndex < villages.length) {
-          const tv = villages[auto.testIndex];
-          const sc = scoreVillage(tv);
-          const willRaid = sc > 0;
-          tv.testVerdict = willRaid ? "RAID" : "SKIP";
-          tv.flashColor = willRaid ? [0.34, 0.96, 0.58] : [1.0, 0.30, 0.34];
-          tv.flashTimer = 1.4;
-          beast.yaw = Math.atan2(tv.x - beast.x, tv.z - beast.z);
-          if (treeOn) {
-            pulsePath = evaluateTree(tree, tv.attrs).path;
-            pulseTimer = 1.1;
-          }
-          if (!hand.pointerActive) {
-            hand.tx = tv.x * 0.65;
-            hand.ty = 2.6;
-            hand.tz = tv.z * 0.65;
-          }
-          auto.testIndex++;
-          auto.testTimer = 1.25; // [H] pace per village during Test Round
-        } else {
-          // Summarize all 6 verdicts!
-          let friendlySkipped = 0, enemyRaided = 0, strongSkipped = 0;
-          for (const v of villages) {
-            const raid = scoreVillage(v) > 0;
-            if (v.owner === "friendly" && !raid) friendlySkipped++;
-            if (v.owner === "enemy" && raid) enemyRaided++;
-            if (v.owner === "enemy" && v.defence === "strong" && !raid) strongSkipped++;
-          }
-          setBanner(
-            `TEST ROUND: ${friendlySkipped} friendly skipped · ${enemyRaided} enemy raids · ${strongSkipped} strong skipped`,
-            `RUNDA TESTU: ${friendlySkipped} swoich ominiętych · ${enemyRaided} najazdów · ${strongSkipped} silna ominięta`,
-            "#4ade80",
-            7.5
-          );
-          thoughtEn = `${friendlySkipped} friendly safe · ${enemyRaided} raids!`;
-          thoughtPl = `${friendlySkipped} swoich bezpiecznych · ${enemyRaided} najazdów!`;
-          thoughtTimer = 3.6;
-          beast.state = "TEST_HOLD";
-          auto.doneWaitTimer = 9.2; // [H] hold summary before looping (~44 s total cycle)
-        }
-      }
-    } else if (beast.state === "TEST_HOLD") {
-      beast.speedNorm = 0;
-      auto.doneWaitTimer -= dt;
-      if (auto.doneWaitTimer <= 0 && auto.active) {
-        clearRunState({ keepSettings: true });
-      }
-    } else if (beast.state === "THINK") {
-      beast.speedNorm = 0;
-      beast.stateTimer -= dt;
-      if (beast.stateTimer <= 0) {
-        if (auto.active) auto.started = true;
-
-        // Check if Auto-Teacher finished the 5-lesson training sequence and should run Test Round
-        const allEnemiesChecked = villages.filter((v) => v.owner === "enemy").every((v) => v.visits >= 1);
-        const allFriendlySafe = villages.filter((v) => v.owner === "friendly").every((v) => scoreVillage(v) <= 0);
-        if (auto.active && treeOn && allFriendlySafe && allEnemiesChecked) {
-          beast.state = "TEST_SCAN";
-          auto.testActive = true;
-          auto.testIndex = 0;
-          auto.testTimer = 0.4;
-          for (const v of villages) v.testVerdict = null;
-          setBanner(
-            "TEST ROUND: Evaluating all 6 villages with the learned tree!",
-            "RUNDA TESTU: Bestia ocenia wszystkie 6 wiosek nauczonym drzewem!",
-            "#38bdf8",
-            2.2
-          );
-        } else {
-          const next = chooseNextVillage();
-          if (!next) {
-            idle = true;
-            beast.state = "IDLE_CURLED";
-            beast.targetVillage = null;
-            if (!treeOn) {
-              setBanner(
-                `Global weight ${attackWeight.toFixed(2)}: refuses to attack anything!`,
-                `Globalna waga ${attackWeight.toFixed(2)}: bestia odmawia ataku na cokolwiek!`,
-                "#f87171",
-                3.4
-              );
-            }
-          } else {
-            idle = false;
-            beast.targetVillage = next;
-            beast.state = "MOVE";
-            if (treeOn) {
-              pulsePath = evaluateTree(tree, next.attrs).path;
-              pulseTimer = 1.0;
-            }
-          }
-        }
-      }
-    } else if (beast.state === "MOVE" && beast.targetVillage) {
-      const v = beast.targetVillage;
-      // Stop right outside the village gateway
-      const gateSide = v.x < 0 ? 1 : -1;
-      const gx = v.x + gateSide * 1.92;
-      const gz = v.z;
-      const dx = gx - beast.x, dz = gz - beast.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 0.26) {
-        beast.x += (dx / dist) * BEAST_SPEED * dt;
-        beast.z += (dz / dist) * BEAST_SPEED * dt;
-        beast.yaw = Math.atan2(dx, dz);
-        beast.walkPhase += dt * 11.5;
-        beast.speedNorm = 1.0;
-        // In Auto-Teacher mode, God Hand glides expectantly near the beast
-        if (auto.active && !hand.pointerActive && !hand.grabbedProp) {
-          hand.tx = lerp(beast.x, v.x, 0.35);
-          hand.ty = 2.65;
-          hand.tz = lerp(beast.z, v.z, 0.35) + 0.4;
-        }
-      } else {
-        // Arrived at village -> raid / act!
-        beast.yaw = Math.atan2(v.x - beast.x, v.z - beast.z);
-        beast.speedNorm = 0;
-        beast.lastActedVillage = v;
-        v.visits++;
-        if (v.owner === "friendly") {
-          friendlyAttacks++;
-          v.flashColor = [1.0, 0.35, 0.25];
-          v.flashTimer = 0.85;
-          spawnBurst(v.x + gateSide * 1.2, 0.75, v.z, [0.98, 0.42, 0.26, 0.90], 10, 2.0);
-        } else {
-          enemyRaids++;
-          v.flashColor = [1.0, 0.74, 0.22];
-          v.flashTimer = 0.85;
-          spawnBurst(v.x + gateSide * 1.2, 0.75, v.z, [1.0, 0.72, 0.22, 0.92], 12, 2.3);
-        }
-        if (userInteracted) audio?.hitEnemy?.(false);
-        beast.state = "WAIT_FB";
-        beast.stateTimer = auto.active ? 0.85 : 2.3; // [H] short Auto-Teacher reaction vs generous manual window
         requestHudRefresh?.();
       }
-    } else if (beast.state === "WAIT_FB") {
-      beast.speedNorm = 0;
-      beast.stateTimer -= dt;
-      if (beast.stateTimer <= 0) {
-        if (auto.active && beast.lastActedVillage) {
-          const v = beast.lastActedVillage;
-          // Auto-Teacher delivers the principled lesson for this village!
-          const fb = v.owner === "friendly"
-            ? SLAP_FB
-            : (v.defence === "strong" ? LIGHT_SLAP_FB : STROKE_FB);
-          recordFeedback(v, fb, { source: "direct", silent: !userInteracted });
-          auto.beatIndex++;
-          if (!idle) {
-            beast.state = "THINK";
-            beast.stateTimer = 2.45; // [H] beat pause so player reads the tree split & thought bubble
+    }
+
+    // Smooth visual alignment & rebuild sculpted island palette when alignment shifts meaningfully
+    visualAlign = lerp(visualAlign, alignment, Math.min(1, dt * 3.2));
+    updateAtmosphere(visualAlign);
+    if (Math.abs(visualAlign - lastBuiltAlign) > 0.055) {
+      rebuildWorld(visualAlign);
+    }
+
+    // Creature timers & mood
+    if (creature.recoilTimer > 0) creature.recoilTimer = Math.max(0, creature.recoilTimer - dt);
+    if (creature.happyTimer > 0) creature.happyTimer = Math.max(0, creature.happyTimer - dt);
+
+    const targetEarMood = creature.recoilTimer > 0
+      ? -1.0
+      : creature.state === "IDLE_CURLED"
+        ? -0.95
+        : creature.happyTimer > 0
+          ? 1.0
+          : (alignment > 0.2 ? 0.55 : 0.2);
+    creature.earMood = lerp(creature.earMood, targetEarMood, Math.min(1, dt * 7.5));
+    const wagRate = creature.happyTimer > 0 ? 15.0 : creature.state === "IDLE_CURLED" ? 0.6 : 4.2;
+    creature.tailWag += dt * wagRate;
+
+    // Creature AI State Machine
+    if (creature.state === "IDLE_CURLED") {
+      // Trots sadly back to central stone plaza and curls up with drooping ears
+      const atPlaza = steerCreatureToward(PLAZA_POS.x, PLAZA_POS.z + 0.15, dt, 0.72);
+      if (atPlaza) {
+        faceCreatureToward(0.0, 4.0, dt);
+        creature.speedNorm = lerp(creature.speedNorm, 0, Math.min(1, dt * 8));
+      }
+    } else if (questStep === 1 && pendingNextStep === 0) {
+      // Step 1: Creature trots to YOUR Blue Sanctuary Village and playfully teases the sheep!
+      const teaseX = -2.75;
+      const teaseZ = 0.45;
+      if (creature.state !== "TEASE_SHEEP") {
+        if (steerCreatureToward(teaseX, teaseZ, dt, 1.05)) {
+          creature.state = "TEASE_SHEEP";
+          creature.stateTimer = 0;
+          creature.lastTarget = "friendly";
+          friendlyAttacks++;
+        }
+      } else {
+        creature.stateTimer += dt;
+        // Playful chasing circle around the sheep near your village
+        const orbitX = -3.05 + Math.cos(time * 1.35) * 0.52;
+        const orbitZ = 0.48 + Math.sin(time * 1.35) * 0.48;
+        steerCreatureToward(orbitX, orbitZ, dt, 0.55);
+        if (creature.stateTimer > 2.4) {
+          creature.stateTimer = 0;
+          friendlyAttacks++;
+          spawnRing(SANCTUARY_POS.x + 1.0, SANCTUARY_POS.z + 0.3, [0.98, 0.46, 0.34, 0.72], 2.0, 0.45);
+          for (const sh of sheep) sh.scatter = 0.9;
+        }
+      }
+    } else if (questStep === 2 && pendingNextStep === 0) {
+      // Step 2: Creature marches to Crimson Raider Stronghold and smashes their gate!
+      const raidX = 2.75;
+      const raidZ = 0.35;
+      if (creature.state !== "RAID_GATE") {
+        if (steerCreatureToward(raidX, raidZ, dt, 1.15)) {
+          creature.state = "RAID_GATE";
+          creature.stateTimer = 0.2;
+          creature.lastTarget = "enemy";
+          enemyRaids++;
+          audio?.hitEnemy?.(true);
+          spawnRing(RAIDER_POS.x - 0.6, RAIDER_POS.z + 0.2, [1.0, 0.52, 0.22, 0.85], 2.5, 0.52);
+          spawnParticles(RAIDER_POS.x - 0.8, 1.1, RAIDER_POS.z + 0.2, [1.0, 0.60, 0.20, 0.95], 12, 3.2, 3.0, 0.20);
+        }
+      } else {
+        creature.stateTimer += dt;
+        faceCreatureToward(RAIDER_POS.x, RAIDER_POS.z, dt);
+        creature.speedNorm = lerp(creature.speedNorm, 0.25, Math.min(1, dt * 6));
+        if (creature.stateTimer > 2.3) {
+          creature.stateTimer = 0;
+          enemyRaids++;
+          spawnRing(RAIDER_POS.x - 0.6, RAIDER_POS.z + 0.2, [1.0, 0.54, 0.20, 0.82], 2.3, 0.48);
+          spawnParticles(RAIDER_POS.x - 0.8, 1.1, RAIDER_POS.z + 0.2, [1.0, 0.66, 0.22, 0.92], 10, 2.8, 2.6, 0.18);
+          for (const vl of villagers) if (vl.team === "enemy") vl.cheer = 0.85;
+        }
+      }
+    } else {
+      // Step 3 / Sandbox: Genuine opinion-driven autonomous behavior!
+      const fOp = getOwnerOpinion("friendly");
+      const eOp = getOwnerOpinion("enemy");
+
+      if (creature.state === "PLAZA_REST") {
+        creature.stateTimer -= dt;
+        const atP = steerCreatureToward(PLAZA_POS.x, PLAZA_POS.z + 0.12, dt, 0.95);
+        if (atP) faceCreatureToward(0.0, 4.5, dt);
+        if (creature.stateTimer <= 0 && pendingNextStep === 0) {
+          if (eOp > 0.05) {
+            creature.state = "MOVE_RAIDER";
+            creature.lastTarget = "enemy";
+          } else if (fOp > 0.05) {
+            creature.state = "MOVE_SANCTUARY";
+            creature.lastTarget = "friendly";
+          } else {
+            idle = true;
+            creature.state = "IDLE_CURLED";
           }
-        } else {
-          beast.state = "THINK";
-          beast.stateTimer = 0.75;
+        }
+      } else if (creature.state === "MOVE_RAIDER") {
+        if (eOp <= 0.0) {
+          creature.state = fOp > 0.05 ? "MOVE_SANCTUARY" : "IDLE_CURLED";
+          if (creature.state === "IDLE_CURLED") idle = true;
+        } else if (steerCreatureToward(2.75, 0.35, dt, 1.05)) {
+          creature.state = "RAID_GATE";
+          creature.stateTimer = 2.4;
+          creature.lastTarget = "enemy";
+          enemyRaids++;
+          if (userInteracted) audio?.hitEnemy?.(false);
+          spawnRing(RAIDER_POS.x - 0.6, RAIDER_POS.z + 0.2, [1.0, 0.52, 0.22, 0.82], 2.4, 0.50);
+          spawnParticles(RAIDER_POS.x - 0.8, 1.15, RAIDER_POS.z + 0.2, [1.0, 0.62, 0.20, 0.94], 12, 3.0, 2.8, 0.19);
+        }
+      } else if (creature.state === "RAID_GATE") {
+        creature.stateTimer -= dt;
+        faceCreatureToward(RAIDER_POS.x, RAIDER_POS.z, dt);
+        creature.speedNorm = lerp(creature.speedNorm, 0.2, Math.min(1, dt * 6));
+        if (creature.stateTimer <= 0) {
+          creature.state = "PLAZA_REST";
+          creature.stateTimer = 1.65;
+        }
+      } else if (creature.state === "MOVE_SANCTUARY") {
+        if (fOp <= 0.0) {
+          creature.state = eOp > 0.05 ? "MOVE_RAIDER" : "IDLE_CURLED";
+        } else if (steerCreatureToward(-2.75, 0.45, dt, 1.0)) {
+          creature.state = "TEASE_SHEEP";
+          creature.stateTimer = 2.2;
+          creature.lastTarget = "friendly";
+          friendlyAttacks++;
+          for (const sh of sheep) sh.scatter = 0.85;
+        }
+      } else if (creature.state === "TEASE_SHEEP") {
+        creature.stateTimer -= dt;
+        faceCreatureToward(SANCTUARY_POS.x, SANCTUARY_POS.z, dt);
+        if (creature.stateTimer <= 0) {
+          creature.state = "PLAZA_REST";
+          creature.stateTimer = 1.5;
         }
       }
     }
 
-    // ---- Critically-Damped Spring Physics for the 3D God Hand --------------------------
-    if (hand.pointerActive) {
-      hand.pointerIdleTime += dt;
-      if (hand.pointerIdleTime > 4.5 && auto.active && !hand.grabbedProp) {
-        hand.pointerActive = false;
+    // Ground the Creature smoothly on sculpted terrain + playful bounce / happy hop!
+    const baseY = terrainHeight(creature.x, creature.z);
+    let bounceY = 0;
+    if (creature.happyTimer > 0) {
+      bounceY = Math.abs(Math.sin(creature.happyTimer * Math.PI * 3.0)) * 0.42;
+    } else if (creature.state === "TEASE_SHEEP" || creature.state === "RAID_GATE") {
+      bounceY = Math.max(0, Math.sin(time * 5.2)) * 0.18;
+    } else if (creature.recoilTimer > 0) {
+      bounceY = Math.sin((creature.recoilTimer / 0.62) * Math.PI) * 0.24;
+    }
+    creature.y = baseY + bounceY;
+
+    // ---- Sheep & Villagers Life --------------------------------------------------------
+    for (const sh of sheep) {
+      sh.phase += dt * (sh.scatter > 0 ? 4.2 : 1.3);
+      if (sh.scatter > 0) sh.scatter = Math.max(0, sh.scatter - dt);
+      const distC = Math.hypot(sh.x - creature.x, sh.z - creature.z);
+      if (distC < 1.85 && (creature.state === "TEASE_SHEEP" || sh.scatter > 0)) {
+        // Playfully scamper away from the giant Creature!
+        const nx = (sh.x - creature.x) / Math.max(0.2, distC);
+        const nz = (sh.z - creature.z) / Math.max(0.2, distC);
+        sh.x = clamp(sh.x + nx * dt * 1.45, -5.2, -1.6);
+        sh.z = clamp(sh.z + nz * dt * 1.45, -1.6, 2.4);
+        sh.yaw = Math.atan2(nx, nz);
+        sh.hop = Math.abs(Math.sin(time * 11.0 + sh.phase)) * 0.22;
+      } else {
+        // Gentle grazing wander near home pasture
+        const tx = sh.homeX + Math.sin(sh.phase * 0.55) * 0.45;
+        const tz = sh.homeZ + Math.cos(sh.phase * 0.42) * 0.38;
+        const dx = tx - sh.x, dz = tz - sh.z;
+        sh.x += dx * Math.min(1, dt * 1.6);
+        sh.z += dz * Math.min(1, dt * 1.6);
+        if (Math.hypot(dx, dz) > 0.04) sh.yaw = Math.atan2(dx, dz);
+        sh.hop = lerp(sh.hop, 0, Math.min(1, dt * 8));
       }
     }
-    const hoverTargetY = hand.grabbedProp ? 2.55
-      : hand.slapTimer > 0 ? 1.55
-      : hand.strokeTimer > 0 ? 1.72
-      : 2.35 + 0.10 * Math.sin(time * 2.4);
-    const goalY = hand.pointerActive ? hoverTargetY : hand.ty;
 
+    for (const vl of villagers) {
+      vl.angle += dt * vl.speed;
+      vl.phase += dt * 4.6;
+      if (vl.cheer > 0) vl.cheer = Math.max(0, vl.cheer - dt);
+      const nx = vl.homeX + Math.cos(vl.angle) * vl.rad;
+      const nz = vl.homeZ + Math.sin(vl.angle) * vl.rad * 0.78;
+      vl.yaw = Math.atan2(nx - vl.x, nz - vl.z);
+      vl.x = nx;
+      vl.z = nz;
+    }
+
+    // ---- Floating Golden God-Hand Choreography & Critically-Damped Spring --------------
+    hand.pointerIdle += dt;
+    if (hand.slapTimer > 0) {
+      hand.slapTimer = Math.max(0, hand.slapTimer - dt);
+      const u = 1.0 - hand.slapTimer / 0.44;
+      if (u < 0.22) {
+        // Wind-up wide
+        const k = u / 0.22;
+        hand.tx = creature.x + hand.slapDir * lerp(0.8, 1.55, k);
+        hand.ty = creature.y + 2.15;
+        hand.tz = creature.z + 0.55;
+        hand.yaw = -2.45 + hand.slapDir * 0.65 * k;
+        hand.pitch = -0.35 * k;
+      } else if (u < 0.55) {
+        // Rapid dramatic side-swipe across the Creature!
+        const k = (u - 0.22) / 0.33;
+        hand.tx = creature.x + hand.slapDir * lerp(1.55, -1.25, k);
+        hand.ty = creature.y + 1.85;
+        hand.tz = creature.z + 0.25;
+        hand.yaw = -2.45 + hand.slapDir * lerp(0.65, -0.95, k);
+        hand.pitch = lerp(-0.35, 0.38, k);
+      } else {
+        // Smooth follow-through lift
+        const k = (u - 0.55) / 0.45;
+        hand.tx = lerp(creature.x - hand.slapDir * 1.25, creature.x + 0.85, k);
+        hand.ty = creature.y + lerp(1.85, 3.05, k);
+        hand.tz = creature.z + 0.55;
+        hand.yaw = lerp(hand.yaw, -2.45, Math.min(1, dt * 8));
+        hand.pitch = lerp(hand.pitch, 0.16, Math.min(1, dt * 8));
+      }
+    } else if (hand.petTimer > 0) {
+      hand.petTimer = Math.max(0, hand.petTimer - dt);
+      const u = 1.0 - hand.petTimer / 0.82;
+      const strokeOsc = Math.sin(u * Math.PI * 4.0);
+      hand.tx = creature.x + strokeOsc * 0.24;
+      hand.ty = creature.y + 2.68 - Math.max(0, strokeOsc) * 0.28;
+      hand.tz = creature.z + 0.18 + Math.cos(u * Math.PI * 4.0) * 0.22;
+      hand.yaw = lerp(hand.yaw, -2.55, Math.min(1, dt * 10));
+      hand.pitch = 0.28 + strokeOsc * 0.18;
+      hand.petSparkAcc += dt;
+      if (hand.petSparkAcc > 0.14) {
+        hand.petSparkAcc = 0;
+        spawnParticles(creature.x, creature.y + 2.45, creature.z, [1.0, 0.92, 0.42, 0.92], 3, 1.4, 2.2, 0.15);
+      }
+    } else {
+      // Hover near pointer (snapping softly toward the Creature when hovering close, or invitingly nearby!)
+      if (!hand.pointerActive || hand.pointerIdle > 3.2) {
+        hand.tx = creature.x + 1.05;
+        hand.tz = creature.z + 0.72;
+        hand.ty = creature.y + 3.05 + Math.sin(time * 2.8) * 0.16;
+        hand.hoverCreature = false;
+      } else {
+        const dC = Math.hypot(hand.ptrX - creature.x, hand.ptrZ - creature.z);
+        hand.hoverCreature = dC < 3.1;
+        const groundH = terrainHeight(hand.ptrX, hand.ptrZ);
+        if (hand.hoverCreature) {
+          // Gentle magnetic attraction toward Creature's head!
+          const pull = clamp(1.0 - dC / 3.1, 0, 1) * 0.52;
+          hand.tx = lerp(hand.ptrX, creature.x + 0.32, pull);
+          hand.tz = lerp(hand.ptrZ, creature.z + 0.32, pull);
+          hand.ty = creature.y + 3.05 + Math.sin(time * 3.4) * 0.12;
+        } else {
+          hand.tx = hand.ptrX;
+          hand.tz = hand.ptrZ;
+          hand.ty = Math.max(1.8, groundH + 2.15) + Math.sin(time * 2.6) * 0.12;
+        }
+      }
+      hand.yaw = lerp(hand.yaw, -2.45 + Math.sin(time * 1.4) * 0.08, Math.min(1, dt * 6));
+      hand.pitch = lerp(hand.pitch, 0.18 + Math.sin(time * 2.4) * 0.06, Math.min(1, dt * 6));
+    }
+
+    // Critically damped spring integration for silky weighty God-Hand motion
     const ax = HAND_OMEGA * HAND_OMEGA * (hand.tx - hand.x) - 2 * HAND_ZETA * HAND_OMEGA * hand.vx;
-    const ay = HAND_OMEGA * HAND_OMEGA * (goalY - hand.y) - 2 * HAND_ZETA * HAND_OMEGA * hand.vy;
+    const ay = HAND_OMEGA * HAND_OMEGA * (hand.ty - hand.y) - 2 * HAND_ZETA * HAND_OMEGA * hand.vy;
     const az = HAND_OMEGA * HAND_OMEGA * (hand.tz - hand.z) - 2 * HAND_ZETA * HAND_OMEGA * hand.vz;
     hand.vx += ax * dt;
     hand.vy += ay * dt;
     hand.vz += az * dt;
-    hand.x = clamp(hand.x + hand.vx * dt, -9.5, 9.5);
-    hand.y = clamp(hand.y + hand.vy * dt, 0.75, 4.8);
-    hand.z = clamp(hand.z + hand.vz * dt, -7.5, 7.5);
+    hand.x += hand.vx * dt;
+    hand.y += hand.vy * dt;
+    hand.z += hand.vz * dt;
 
-    // Subtle hand yaw toward beast or movement direction + smooth spring trail sampling
-    const desiredYaw = Math.atan2(beast.x - hand.x, beast.z - hand.z) * 0.25;
-    hand.yaw += (desiredYaw - hand.yaw) * clamp(dt * 4.5, 0, 1);
-    handTrailAcc += dt;
-    const handSpd = Math.hypot(hand.vx, hand.vy, hand.vz);
-    if (handTrailAcc >= 0.024 && (handSpd > 0.45 || hand.strokeTimer > 0 || hand.slapTimer > 0)) {
-      handTrailAcc = 0;
-      const trailCol = hand.slapTimer > 0
-        ? [1.0, 0.22, 0.28]
-        : visualAlign >= 0
-          ? [1.0, 0.84, 0.34]
-          : [0.98, 0.24, 0.30];
-      handTrail.push({ x: hand.x, y: hand.y, z: hand.z, life: 0.34, maxLife: 0.34, col: trailCol });
-      if (handTrail.length > 14) handTrail.shift();
+    // Ambient fiery ember sparks rising from the Raider Stronghold braziers
+    if (Math.random() < dt * 7.5) {
+      const br = RAIDER_BRAZIERS[Math.random() < 0.5 ? 0 : 1];
+      const by = terrainHeight(br.x, br.z) + 0.92;
+      particles.push({
+        x: br.x + (Math.random() - 0.5) * 0.22,
+        y: by,
+        z: br.z + (Math.random() - 0.5) * 0.22,
+        vx: (Math.random() - 0.5) * 0.45,
+        vy: 1.1 + Math.random() * 1.0,
+        vz: (Math.random() - 0.5) * 0.45,
+        col: [1.0, 0.54 + Math.random() * 0.30, 0.16, 0.86],
+        size: 0.10 + Math.random() * 0.06,
+        life: 0.65,
+        maxLife: 0.65,
+      });
     }
 
-    // Beast hop/flinch vertical bounce
-    beast.y = beast.state === "IDLE_CURLED"
-      ? -0.22 + 0.02 * Math.sin(time * 2.0)
-      : 0.02 + (beast.hopTimer > 0 ? Math.abs(Math.sin(beast.hopTimer * Math.PI * 3.0)) * 0.52 : 0);
-
-    syncWorldBuffer();
+    // Update 3D rings, particles & 2D popups
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i];
+      r.life -= dt;
+      const frac = 1.0 - clamp(r.life / r.maxLife, 0, 1);
+      r.rad = lerp(0.4, r.maxRad, 1.0 - (1.0 - frac) * (1.0 - frac));
+      if (r.life <= 0) rings.splice(i, 1);
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.vy -= 4.2 * dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const pop = popups[i];
+      pop.life -= dt;
+      pop.y += dt * 1.15;
+      if (pop.life <= 0) popups.splice(i, 1);
+    }
   }
 
-  // ---- Unified Top-Right Mind Graph & Alignment Panel + Decluttered 2D Overlay ---------
-  function drawDecisionTreeDiagram(ctx, innerX, innerY, innerW, innerH, isPl) {
-    if (!treeOn) {
-      const broken = attackWeight <= 0;
-      const pulse = broken ? 0.5 + 0.5 * Math.sin(time * 7.0) : 0;
-      const bw = Math.min(238, innerW - 12);
-      const bh = 54;
-      const bx = innerX + (innerW - bw) * 0.5;
-      const by = innerY + Math.max(8, (innerH - bh) * 0.44);
-
-      ctx.fillStyle = broken ? `rgba(127, 29, 29, ${0.72 + 0.22 * pulse})` : "rgba(30, 41, 59, 0.92)";
-      ctx.strokeStyle = broken ? "#f87171" : "#fbbf24";
-      ctx.lineWidth = broken ? 2.0 : 1.5;
-      ctx.beginPath();
-      ctx.roundRect(bx, by, bw, bh, 8);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.font = "800 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillStyle = broken ? "#fecaca" : "#fde68a";
-      const sign = attackWeight >= 0 ? "+" : "";
-      ctx.fillText(
-        broken
-          ? (isPl ? `ATAK: ${sign}${attackWeight.toFixed(2)} (ZEPSUTE)` : `ATTACK: ${sign}${attackWeight.toFixed(2)} (BROKEN)`)
-          : (isPl ? `ATAK: ${sign}${attackWeight.toFixed(2)}` : `ATTACK: ${sign}${attackWeight.toFixed(2)}`),
-        bx + bw * 0.5,
-        by + 20,
-        bw - 12
-      );
-      ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillStyle = broken ? "#fca5a5" : "#94a3b8";
-      ctx.fillText(
-        broken
-          ? (isPl ? "✗ 0 najazdów · wszystkie 6 wiosek zablokowane" : "✗ 0 raids · all 6 villages blocked")
-          : (isPl ? "Jedna waga — brak rozróżnienia cech" : "Single weight — blind to attributes"),
-        bx + bw * 0.5,
-        by + 39,
-        bw - 12
-      );
-      return;
-    }
-
-    if (tree.kind === "leaf" && tree.isPrior) {
-      const cx = innerX + innerW * 0.5;
-      const cy = innerY + innerH * 0.44;
-      ctx.fillStyle = "rgba(120, 53, 15, 0.58)";
-      ctx.strokeStyle = "#fbbf24";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(cx - 56, cy - 13, 112, 26, 6);
-      ctx.fill();
-      ctx.stroke();
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.font = "800 10px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillStyle = "#fde68a";
-      ctx.fillText(`PRIOR: +${PRIOR.toFixed(2)}`, cx, cy + 0.5);
-      ctx.font = "600 9px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillStyle = "#94a3b8";
-      ctx.fillText(
-        isPl ? "Czekam na pierwszą lekcję..." : "Exploring — awaiting first lesson...",
-        cx,
-        cy + 28,
-        innerW - 12
-      );
-      return;
-    }
-
-    function countLeaves(n) {
-      if (!n || n.kind === "leaf") return 1;
-      let c = 0;
-      for (const child of Object.values(n.children)) c += countLeaves(child);
-      if (n.specialized) c += 1;
-      return Math.max(1, c);
-    }
-
-    function maxDepth(n) {
-      if (!n || n.kind === "leaf") return 0;
-      let d = 0;
-      for (const ch of Object.values(n.children)) d = Math.max(d, maxDepth(ch) + 1);
-      return Math.max(1, d);
-    }
-
-    const totalDepth = Math.max(1, maxDepth(tree));
-    const levelH = Math.min(44, (innerH - 22) / totalDepth);
-    const pulseWave = 0.5 + 0.5 * Math.sin(time * 8.0);
-
-    function drawNode(n, x0, x1, depth) {
-      const cx = (x0 + x1) * 0.5;
-      const cy = innerY + 12 + depth * levelH;
-      const isHot = pulseTimer > 0 && pulsePath.includes(n.pathKey);
-
-      if (n.kind === "leaf") {
-        const val = n.value;
-        const col = n.isPrior ? "#fbbf24" : (val >= 0 ? "#4ade80" : "#f87171");
-        const bg = n.isPrior ? "rgba(120, 53, 15, 0.70)" : (val >= 0 ? "rgba(20, 83, 45, 0.84)" : "rgba(127, 29, 29, 0.86)");
-        const label = `${val >= 0 ? "+" : ""}${val.toFixed(1)}`;
-        const nw = 42, nh = 18;
-        if (isHot) {
-          ctx.save();
-          ctx.strokeStyle = col;
-          ctx.globalAlpha = 0.35 + 0.45 * pulseWave;
-          ctx.lineWidth = 4.5;
-          ctx.beginPath();
-          ctx.roundRect(cx - nw * 0.5 - 2, cy - nh * 0.5 - 2, nw + 4, nh + 4, 6);
-          ctx.stroke();
-          ctx.restore();
-        }
-        ctx.fillStyle = bg;
-        ctx.strokeStyle = isHot ? "#ffffff" : col;
-        ctx.lineWidth = isHot ? 1.9 : 1.3;
-        ctx.beginPath();
-        ctx.roundRect(cx - nw * 0.5, cy - nh * 0.5, nw, nh, 5);
-        ctx.fill();
-        ctx.stroke();
-        ctx.font = "800 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillStyle = col;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(label, cx, cy + 0.5);
-        return;
-      }
-
-      const entries = Object.entries(n.children);
-      const totalLeaves = countLeaves(n);
-      let cursor = x0;
-
-      for (const [val, child] of entries) {
-        const wFrac = countLeaves(child) / totalLeaves;
-        const nx0 = cursor;
-        const nx1 = cursor + (x1 - x0) * wFrac;
-        cursor = nx1;
-        const childCx = (nx0 + nx1) * 0.5;
-        const childCy = innerY + 12 + (depth + 1) * levelH;
-        const edgeHot = pulseTimer > 0 && pulsePath.includes(child.pathKey);
-
-        ctx.strokeStyle = edgeHot ? "#fbbf24" : "rgba(148, 163, 184, 0.52)";
-        ctx.lineWidth = edgeHot ? 2.1 : 1.2;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy + 9);
-        ctx.lineTo(childCx, childCy - 9);
-        ctx.stroke();
-
-        // Crisp readable edge value pill
-        const mx = lerp(cx, childCx, 0.52);
-        const my = lerp(cy + 9, childCy - 9, 0.48);
-        const valTxt = localizeVal(val, isPl);
-        ctx.font = "700 8.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-        const tw = ctx.measureText(valTxt).width + 6;
-        ctx.fillStyle = "rgba(10, 14, 24, 0.90)";
-        ctx.beginPath();
-        ctx.roundRect(mx - tw * 0.5, my - 6, tw, 12, 3);
-        ctx.fill();
-        ctx.fillStyle = val === "friendly" ? "#60a5fa" : (val === "enemy" ? "#fca5a5" : "#e2e8f0");
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(valTxt, mx, my + 0.5);
-
-        drawNode(child, nx0, nx1, depth + 1);
-      }
-
-      if (n.specialized) {
-        const wFrac = 1 / totalLeaves;
-        const nx0 = cursor;
-        const nx1 = cursor + (x1 - x0) * wFrac;
-        const childCx = (nx0 + nx1) * 0.5;
-        const childCy = innerY + 12 + (depth + 1) * levelH;
-        ctx.save();
-        ctx.strokeStyle = "rgba(251, 191, 36, 0.45)";
-        ctx.lineWidth = 1.1;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(cx, cy + 9);
-        ctx.lineTo(childCx, childCy - 9);
-        ctx.stroke();
-        ctx.restore();
-        ctx.font = "700 8.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillStyle = "#fde68a";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText("?", lerp(cx, childCx, 0.52), lerp(cy + 9, childCy - 9, 0.48));
-        ctx.fillStyle = "rgba(120, 53, 15, 0.52)";
-        ctx.strokeStyle = "rgba(251, 191, 36, 0.68)";
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.roundRect(childCx - 19, childCy - 8, 38, 16, 4);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = "#fde68a";
-        ctx.fillText(`+${PRIOR.toFixed(1)}`, childCx, childCy + 0.5);
-      }
-
-      // Split attribute node pill
-      const attrLbl = localizeAttr(n.attr, isPl).toUpperCase();
-      const nw = Math.max(50, attrLbl.length * 6.5 + 14);
-      const nh = 18;
-      if (isHot) {
-        ctx.save();
-        ctx.strokeStyle = "#fde047";
-        ctx.globalAlpha = 0.30 + 0.45 * pulseWave;
-        ctx.lineWidth = 4.0;
-        ctx.beginPath();
-        ctx.roundRect(cx - nw * 0.5 - 2, cy - nh * 0.5 - 2, nw + 4, nh + 4, 6);
-        ctx.stroke();
-        ctx.restore();
-      }
-      ctx.fillStyle = isHot ? "rgba(56, 189, 248, 0.34)" : "rgba(30, 41, 59, 0.96)";
-      ctx.strokeStyle = isHot ? "#fde047" : "#38bdf8";
-      ctx.lineWidth = isHot ? 1.9 : 1.3;
-      ctx.beginPath();
-      ctx.roundRect(cx - nw * 0.5, cy - nh * 0.5, nw, nh, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.font = "800 9px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillStyle = "#e0f2fe";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(attrLbl, cx, cy + 0.5);
-    }
-
-    drawNode(tree, innerX, innerX + innerW, 0);
-  }
-
-  function drawUnifiedPanel(ctx, cssW, cssH, beastHeadPt, isPl) {
-    const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 52;
-    const panelW = 310;
-    const panelH = mindGraphOn ? 248 : 88;
-    const px = cssW - panelW - 14;
-    const py = Math.max(54, Math.round(hdrBottom) + 8);
-    const broken = !treeOn && attackWeight <= 0;
-
-    // Subtle curved dashed leader line from panel's left edge straight to the Beast's 3D head
-    if (mindGraphOn && beastHeadPt && beastHeadPt.x < px - 10) {
-      ctx.save();
-      const startX = px;
-      const startY = py + 144;
-      const dx = startX - beastHeadPt.x;
-      const cp1x = startX - Math.min(92, dx * 0.42);
-      const cp2x = beastHeadPt.x + Math.min(64, dx * 0.28);
-      const lineCol = broken ? "rgba(248, 113, 113, 0.72)" : "rgba(251, 191, 36, 0.60)";
-      ctx.strokeStyle = lineCol;
-      ctx.lineWidth = 1.45;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.moveTo(startX, startY);
-      ctx.bezierCurveTo(cp1x, startY, cp2x, beastHeadPt.y - 10, beastHeadPt.x, beastHeadPt.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Anchor dot on panel left edge + pulsing dot on beast's head
-      ctx.fillStyle = broken ? "#f87171" : "#fbbf24";
-      ctx.beginPath();
-      ctx.arc(startX, startY, 3.0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(beastHeadPt.x, beastHeadPt.y, 3.8, 0, Math.PI * 2);
-      ctx.fill();
-      if (pulseTimer > 0) {
-        ctx.strokeStyle = broken ? "rgba(248, 113, 113, 0.65)" : "rgba(251, 191, 36, 0.65)";
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.arc(beastHeadPt.x, beastHeadPt.y, 6.5 + 2.0 * Math.sin(time * 9.0), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
+  // ---- Clean Minimalist 2D Overlay (Mission Pill + 1 Creature Thought Chip) ------------
+  function drawThoughtChip(ctx, x, y, cssW, cssH, isPl) {
     ctx.save();
-    ctx.fillStyle = "rgba(10, 14, 25, 0.90)";
-    ctx.strokeStyle = broken
-      ? "rgba(248, 113, 113, 0.90)"
-      : (pulseTimer > 0 ? "rgba(251, 191, 36, 0.88)" : "rgba(148, 163, 184, 0.42)");
-    ctx.lineWidth = pulseTimer > 0 ? 1.8 : 1.3;
-    ctx.beginPath();
-    ctx.roundRect(px, py, panelW, panelH, 10);
-    ctx.fill();
-    ctx.stroke();
+    let lineText = "";
+    let borderCol = "#fbbf24";
+    let textCol = "#fef9c3";
 
-    // Top Header Row: Mode + Alignment Badge
-    ctx.textBaseline = "middle";
-    ctx.font = "800 10px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.textAlign = "left";
-    ctx.fillStyle = treeOn ? "#fbbf24" : "#f87171";
-    const modeLbl = treeOn
-      ? (isPl ? `DRZEWO ID3 · ${attrsUsed} CECH${noisyFeedback ? " · SZUM" : ""}` : `ID3 MIND TREE · ${attrsUsed} ATTRS${noisyFeedback ? " · NOISE" : ""}`)
-      : (isPl ? `PAWŁOW · 1 WAGA` : `PAVLOV · 1 WEIGHT`);
-    ctx.fillText(modeLbl, px + 12, py + 15, panelW - 92);
+    if (!treeMode) {
+      if (idle || globalWeight <= 0) {
+        lineText = isPl ? "WSZYSTKO: ✗ (Boi się!)" : "ALL ACTIONS: ✗ (Scared!)";
+        borderCol = "#f87171";
+        textCol = "#fecaca";
+      } else {
+        lineText = isPl ? "JEDNA WAGA: ✓ (Brak podziału)" : "ONE RULE: ✓ (No split)";
+        borderCol = "#fb923c";
+        textCol = "#fed7aa";
+      }
+    } else {
+      const fKnown = hasLearned("friendly");
+      const eKnown = hasLearned("enemy");
+      const fSym = !fKnown ? "?" : (getOwnerOpinion("friendly") < 0 ? "✗" : "✓");
+      const eSym = !eKnown ? "?" : (getOwnerOpinion("enemy") >= 0 ? "✓" : "✗");
+      lineText = isPl
+        ? `🏠 Twoja: ${fSym}   ⚔️ Wrogowie: ${eSym}`
+        : `🏠 Yours: ${fSym}   ⚔️ Raiders: ${eSym}`;
+      if (fKnown && eKnown && getOwnerOpinion("friendly") < 0 && getOwnerOpinion("enemy") >= 0) {
+        borderCol = "#4ade80";
+        textCol = "#dcfce7";
+      } else if (fKnown && getOwnerOpinion("friendly") < 0) {
+        borderCol = "#38bdf8";
+        textCol = "#e0f2fe";
+      }
+    }
 
-    ctx.textAlign = "right";
-    ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
-    const alignWord = alignment > 0.18 ? (isPl ? "DOBRO" : "GOOD")
-      : alignment < -0.18 ? (isPl ? "MROK" : "EVIL")
-      : (isPl ? "NEUT." : "NEUT");
-    ctx.fillStyle = alignment > 0.18 ? "#4ade80" : alignment < -0.18 ? "#f87171" : "#94a3b8";
-    ctx.fillText(`${alignWord} ${alignment >= 0 ? "+" : ""}${alignment.toFixed(2)}`, px + panelW - 12, py + 15);
+    ctx.font = "800 11.5px system-ui, -apple-system, sans-serif";
+    const tw = ctx.measureText(lineText).width;
+    const pw = Math.min(cssW - 24, tw + 22);
+    const ph = 28;
+    const px = clamp(x - pw * 0.5, 12, cssW - pw - 12);
+    const py = clamp(y - ph - 12, 74, cssH - ph - 28);
 
-    // Compact Alignment Bar: Evil <- o -> Good
-    const barY = py + 31;
-    const barH = 10;
-    const bx = px + 44;
-    const bw = panelW - 88;
-    ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#fca5a5";
-    ctx.fillText(isPl ? "Zło" : "Evil", px + 12, barY + barH * 0.5);
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#86efac";
-    ctx.fillText(isPl ? "Dobro" : "Good", px + panelW - 12, barY + barH * 0.5);
-
-    const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
-    grad.addColorStop(0.0, "#dc2626");
-    grad.addColorStop(0.5, "#475569");
-    grad.addColorStop(1.0, "#10b981");
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.roundRect(bx, barY, bw, barH, 5);
-    ctx.fill();
-
-    const thumbX = bx + clamp((alignment + 1) * 0.5, 0, 1) * bw;
-    ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(thumbX, barY + barH * 0.5, 5.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // 1-line Compact Counters
-    ctx.textAlign = "center";
-    ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillStyle = "#cbd5e1";
-    ctx.fillText(
-      isPl
-        ? `Lekcje: ${episodes.length} · Swoje: ${friendlyAttacks} · Najazdy: ${enemyRaids}`
-        : `Episodes: ${episodes.length} · Friendly: ${friendlyAttacks} · Raids: ${enemyRaids}`,
-      px + panelW * 0.5,
-      py + 54,
-      panelW - 20
-    );
-
-    if (mindGraphOn) {
-      // Divider above tree
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.20)";
-      ctx.lineWidth = 1;
+    // Subtle thought-cloud tail dots
+    ctx.fillStyle = "rgba(11, 16, 30, 0.88)";
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 1.5;
+    const dotX = clamp(x, px + 14, px + pw - 14);
+    for (const [r, dy] of [[2.8, 12], [4.2, 5]]) {
       ctx.beginPath();
-      ctx.moveTo(px + 10, py + 65);
-      ctx.lineTo(px + panelW - 10, py + 65);
-      ctx.stroke();
-
-      // Middle: Live Visual Decision-Tree Mind Graph
-      drawDecisionTreeDiagram(ctx, px + 8, py + 71, panelW - 16, 146, isPl);
-
-      // Divider above footer hint
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
-      ctx.beginPath();
-      ctx.moveTo(px + 10, py + panelH - 22);
-      ctx.lineTo(px + panelW - 10, py + panelH - 22);
+      ctx.arc(dotX, py + ph + dy, r, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
     }
 
-    // Bottom: 1-line compact key hint
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = textCol;
     ctx.textAlign = "center";
-    ctx.font = "600 8.8px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText(
-      isPl
-        ? "Klik: Głask · Shift: Klaps · Rzut · 1-3 F X"
-        : "Click: Stroke · Shift: Slap · Drag: Toss · 1-3 F X",
-      px + panelW * 0.5,
-      py + panelH - 11,
-      panelW - 16
-    );
+    ctx.textBaseline = "middle";
+    ctx.fillText(lineText, px + pw * 0.5, py + ph * 0.5 + 0.5, pw - 14);
     ctx.restore();
-
-    return { px, py, panelW, panelH };
   }
 
-  function drawThoughtBubble(ctx, bx, by, text, cssW, cssH, broken, alpha) {
-    if (!text || alpha <= 0.02) return;
+  function drawActionPromptChip(ctx, x, y, text, accent, cssW, cssH) {
     ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    const pulse = 1.0 + 0.045 * Math.sin(time * 6.5);
+    ctx.translate(clamp(x, 76, cssW - 76), clamp(y, 110, cssH - 36));
+    ctx.scale(pulse, pulse);
+    ctx.font = "900 11.5px system-ui, -apple-system, sans-serif";
     const tw = ctx.measureText(text).width;
-    const bw = Math.min(cssW - 32, tw + 18);
-    const bh = 22;
-    const x = clamp(bx - bw * 0.5, 12, cssW - bw - 12);
-    const y = clamp(by - bh - 16, 58, cssH - bh - 24);
-
-    ctx.fillStyle = "rgba(12, 18, 32, 0.90)";
-    ctx.strokeStyle = broken ? "#f87171" : "#fbbf24";
-    ctx.lineWidth = 1.35;
-    for (const [r, dy] of [[2.6, 11], [4.0, 5]]) {
-      ctx.beginPath();
-      ctx.arc(clamp(bx, x + 12, x + bw - 12), y + bh + dy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-
+    const pw = tw + 22;
+    const ph = 26;
+    ctx.fillStyle = "rgba(11, 16, 30, 0.92)";
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.roundRect(x, y, bw, bh, 11);
+    ctx.roundRect(-pw * 0.5, -ph * 0.5, pw, ph, 13);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = broken ? "#fecaca" : "#fef3c7";
+    ctx.fillStyle = "#ffffff";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, x + bw * 0.5, y + bh * 0.5 + 0.5, bw - 12);
+    ctx.fillText(text, 0, 0.5);
     ctx.restore();
   }
 
   function drawOverlay(ctx, cssW, cssH, viewProj, lang) {
     ctx.clearRect(0, 0, cssW, cssH);
     const isPl = lang === "pl";
-    const isCompact = cssW < 640;
     const noHud = document.body.classList.contains("no-hud");
 
-    const panelW = 310;
-    const panelH = mindGraphOn ? 248 : 88;
-    const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 52;
-    const panelRightGuardX = cssW - panelW - 26;
-    const panelBottomGuardY = Math.max(54, Math.round(hdrBottom) + 8) + panelH + 14;
-
-    let beastHeadPt = null;
-    if (viewProj) {
-      // Decluttered crisp village tags (F1 · WEAK, E3 · STRONG — 9.5px, zero numeric spam)
-      for (const v of villages) {
-        const pt = projectToScreen(viewProj, v.x, 0.25, v.z + 1.58, cssW, cssH);
-        if (!pt) continue;
-        const defTxt = v.defence === "weak"
-          ? (isPl ? "SŁABE" : "WEAK")
-          : v.defence === "medium"
-            ? (isPl ? "ŚRED." : "MED")
-            : (isPl ? "SILNE" : "STRONG");
-
-        let pillTxt = `${v.id} · ${defTxt}`;
-        let pillCol = v.owner === "friendly" ? "#60a5fa" : "#f87171";
-
-        if (v.testVerdict) {
-          const vLbl = v.testVerdict === "RAID" ? (isPl ? "✓ NAJAZD" : "✓ RAID") : (isPl ? "✗ OMIŃ" : "✗ SKIP");
-          pillTxt = `${v.id} ${vLbl}`;
-          pillCol = v.testVerdict === "RAID" ? "#4ade80" : "#f87171";
-        }
-
-        const safeX = (!isCompact && !noHud && pt.y < panelBottomGuardY && pt.x > panelRightGuardX - 36)
-          ? Math.min(pt.x, panelRightGuardX - 36)
-          : pt.x;
-        drawWorldPill(ctx, safeX, pt.y, pillTxt, pillCol, cssW, cssH, isCompact ? 8.5 : 9.5);
-      }
-
-      // Beast head screen anchor & concise learning-beat thought bubble (shown ONLY during active beats!)
-      beastHeadPt = projectToScreen(viewProj, beast.x, beast.y + 1.95, beast.z, cssW, cssH);
-      if (beastHeadPt && !noHud && thoughtTimer > 0) {
-        const thought = isPl ? thoughtPl : thoughtEn;
-        const alpha = clamp(thoughtTimer / 0.45, 0, 1);
-        drawThoughtBubble(ctx, beastHeadPt.x, beastHeadPt.y - 6, thought, cssW, cssH, !treeOn && attackWeight <= 0, alpha);
-      }
-
-      // Subtle grab hint pill when hovering a boulder or food crate
-      if (hand.hoverProp && !hand.grabbedProp && !noHud) {
-        const pp = projectToScreen(viewProj, hand.hoverProp.x, 0.95, hand.hoverProp.z, cssW, cssH);
-        if (pp) {
-          const lbl = hand.hoverProp.kind === "food"
-            ? (isPl ? "PRZECIĄGNIJ JEDZENIE" : "DRAG FOOD")
-            : (isPl ? "PRZECIĄGNIJ GŁAZ" : "DRAG BOULDER");
-          drawWorldPill(ctx, pp.x, pp.y, lbl, hand.hoverProp.kind === "food" ? "#fbbf24" : "#cbd5e1", cssW, cssH, 9);
-        }
+    // 1. Top-center Mission Pill (only top HUD element!)
+    if (!noHud) {
+      if (questStep === 1) {
+        drawMissionPill(ctx, {
+          step: 1,
+          total: 3,
+          title: isPl ? "Powstrzymaj je przed atakiem na TWOJĄ wioskę!" : "Stop it from raiding YOUR village!",
+          sub: isPl
+            ? `Kliknij bestię, aby odgonić ją klapsem (${step1Slaps}/${SLAPS_FOR_STEP1})`
+            : `Click the Creature to slap it away (${step1Slaps}/${SLAPS_FOR_STEP1})`,
+          progress: step1Slaps / SLAPS_FOR_STEP1,
+          accent: "#fb7185",
+          done: false,
+          cssW,
+        });
+      } else if (questStep === 2) {
+        drawMissionPill(ctx, {
+          step: 2,
+          total: 3,
+          title: isPl ? "Pochwal je za najazd na obóz wroga!" : "Praise it for raiding the RAIDER camp!",
+          sub: isPl
+            ? `Kliknij bestię, aby ją pogłaskać (${step2Pets}/${PETS_FOR_STEP2})`
+            : `Click the Creature to pet it while it raids (${step2Pets}/${PETS_FOR_STEP2})`,
+          progress: step2Pets / PETS_FOR_STEP2,
+          accent: "#34d399",
+          done: false,
+          cssW,
+        });
+      } else if (!treeMode && !idle) {
+        drawMissionPill(ctx, {
+          step: 3,
+          total: 3,
+          title: isPl ? "Daj mu 1 klapsa — zepsujesz WSZYSTKO!" : "Now slap it once — break ALL rules!",
+          sub: isPl
+            ? "Jedna globalna waga nie rozróżnia swojej wioski od wroga"
+            : "One global penalty can't tell your village from Raiders",
+          accent: "#f87171",
+          done: false,
+          cssW,
+        });
+      } else if (!treeMode && idle) {
+        drawMissionPill(ctx, {
+          step: 3,
+          total: 3,
+          title: isPl ? "Mózg zepsuty! Włącz [T], by przywrócić pamięć" : "Brain broken! Flip [T] back ON to heal it",
+          sub: isPl
+            ? "Przestało najeżdżać nawet wrogów — włącz Drzewo AI [T]"
+            : "Too scared to raid even enemies — restore Smart Tree [T]",
+          accent: "#f87171",
+          done: false,
+          cssW,
+        });
+      } else if (questDone) {
+        drawMissionPill(ctx, {
+          step: 3,
+          total: 3,
+          title: isPl ? "Wytrenowane! Mądre Drzewo AI działa" : "Master Trainer! Smart Tree AI restored",
+          sub: isPl
+            ? "Głaszcz, dawaj klapsy lub przełączaj [T] w piaskownicy"
+            : "Pet, slap, or flip [T] anytime in Sandbox",
+          accent: "#4ade80",
+          done: true,
+          cssW,
+        });
+      } else {
+        drawMissionPill(ctx, {
+          step: 3,
+          total: 3,
+          title: isPl ? "Teraz zepsuj mu mózg przyciskiem [T]!" : "Now break its brain with [T]!",
+          sub: isPl
+            ? "Wyłącz Drzewo AI [T], aby zobaczyć jedną globalną wagę"
+            : "Flip Tree AI OFF [T] vs Single Global Penalty",
+          accent: "#fbbf24",
+          done: false,
+          cssW,
+        });
       }
     }
 
-    // Single Unified Top-Right Panel (or compact mobile pill)
-    if (!noHud) {
-      if (isCompact) {
-        const alignTag = alignment > 0.2 ? (isPl ? "DOBRO" : "GOOD")
-          : alignment < -0.2 ? (isPl ? "MROK" : "EVIL")
-          : (isPl ? "NEUT." : "NEUT");
-        drawMobilePill(
-          ctx,
-          `${treeOn ? `ID3(${attrsUsed})` : `1-W:${attackWeight.toFixed(1)}`} · Ep:${episodes.length} · ${alignTag}`,
-          !treeOn && attackWeight <= 0 ? "#f87171" : "#fbbf24",
-          cssW
-        );
-      } else {
-        drawUnifiedPanel(ctx, cssW, cssH, beastHeadPt, isPl);
+    if (viewProj && !noHud) {
+      // 2. ONE tiny clean floating Creature Thought Chip right above its head
+      const headPt = projectToScreen(viewProj, creature.x, creature.y + 3.25, creature.z, cssW, cssH);
+      if (headPt) {
+        drawThoughtChip(ctx, headPt.x, headPt.y, cssW, cssH, isPl);
+      }
+
+      // 3. Clean inviting Click Prompt right on the Creature when an action is guided
+      const bodyPt = projectToScreen(viewProj, creature.x, creature.y + 0.42, creature.z + 0.6, cssW, cssH);
+      if (bodyPt) {
+        if (questStep === 1 && pendingNextStep === 0) {
+          drawActionPromptChip(ctx, bodyPt.x, bodyPt.y + 18, isPl ? "KLIKNIJ: KLAPS!" : "CLICK TO SLAP!", "#fb7185", cssW, cssH);
+        } else if (questStep === 2 && pendingNextStep === 0) {
+          drawActionPromptChip(ctx, bodyPt.x, bodyPt.y + 18, isPl ? "KLIKNIJ: GŁASK!" : "CLICK TO PET!", "#34d399", cssW, cssH);
+        } else if (questStep === 3 && !treeMode && !idle) {
+          drawActionPromptChip(ctx, bodyPt.x, bodyPt.y + 18, isPl ? "KLIKNIJ: KLAPS!" : "CLICK TO SLAP!", "#f87171", cssW, cssH);
+        }
+      }
+
+      // 4. Brief floating ♥ / ★ popups
+      for (const pop of popups) {
+        const pt = projectToScreen(viewProj, pop.x, pop.y, pop.z, cssW, cssH);
+        if (!pt) continue;
+        const a = clamp(pop.life / 0.35, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.font = "900 15px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = "rgba(10, 14, 24, 0.85)";
+        ctx.strokeText(pop.text, pt.x, pt.y);
+        ctx.fillStyle = pop.col;
+        ctx.fillText(pop.text, pt.x, pt.y);
+        ctx.restore();
       }
     }
 
     drawBanner(ctx, isPl ? bannerPl : bannerEn, bannerColor, bannerTimer, cssW);
   }
 
-  // ---- Input & Entry API --------------------------------------------------------------
-  function findNearestProp(world, radius = PICKUP_RADIUS) {
-    if (!world) return null;
-    let best = null, bd = radius;
-    for (const p of props) {
-      if (p.state === "carried" || p.state === "flying") continue;
-      const d = Math.hypot(world[0] - p.x, world[2] - p.z);
-      if (d < bd) { bd = d; best = p; }
+  // ---- Exact 3D Ray-to-Creature Click Hit Test (generous 2.65u radius!) ----------------
+  function isClickNearCreature(world) {
+    if (!world) return false;
+    // Direct XZ distance on ground plane
+    if (Math.hypot(world[0] - creature.x, world[2] - creature.z) <= CLICK_RADIUS) return true;
+    // Also intersect the camera-to-ground ray at Creature torso height (y = creature.y + 1.35)
+    // so clicking the giant Creature's tall head or shoulders hits 100% of the time!
+    const camY = lastCamPos[1];
+    const torsoY = creature.y + 1.35;
+    if (camY > torsoY + 0.5) {
+      const t = (camY - torsoY) / camY;
+      const rx = lerp(lastCamPos[0], world[0], t);
+      const rz = lerp(lastCamPos[2], world[2], t);
+      if (Math.hypot(rx - creature.x, rz - creature.z) <= CLICK_RADIUS) return true;
     }
-    return best;
+    return false;
   }
 
-  function findNearestVillage(world, radius = 2.2) {
-    if (!world) return null;
-    let best = null, bd = radius;
-    for (const v of villages) {
-      const d = Math.hypot(world[0] - v.x, world[2] - v.z);
-      if (d < bd) { bd = d; best = v; }
-    }
-    return best;
+  // ---- Local-to-World Offset Helper for Articulated Hero Creature Parts ----------------
+  function creatureLocal(lx, ly, lz, yaw, scale) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    return {
+      x: creature.x + (lx * cy + lz * sy) * scale,
+      y: creature.y + ly * scale,
+      z: creature.z + (-lx * sy + lz * cy) * scale,
+    };
   }
 
-  function setAttrsUsed(n) {
-    userInteracted = true;
-    attrsUsed = clamp(n, 1, 3);
-    audio?.ruleSwitch?.(true);
-    rebuildTree(beast.lastActedVillage?.attrs || null);
-    const descEn = attrsUsed === 1 ? "1 (Owner only)"
-      : attrsUsed === 2 ? "2 (Owner + Defence)"
-      : "3 (Owner + Defence + Tribe)";
-    const descPl = attrsUsed === 1 ? "1 (tylko Strona)"
-      : attrsUsed === 2 ? "2 (Strona + Mury)"
-      : "3 (Strona + Mury + Plemię)";
-    setBanner(`MODEL ATTRIBUTES: ${descEn}`, `CECHY MODELU: ${descPl}`, "#38bdf8", 2.1);
-    requestHudRefresh?.();
+  // Boot initial island
+  reset();
+
+  // ---- Public Entry API ----------------------------------------------------------------
+  function getActions(lang) {
+    const pl = lang === "pl";
+    if (questStep === 1) {
+      return [
+        { id: "slap", label: pl ? "Klaps dla bestii" : "Slap Creature", pressed: hand.slapTimer > 0 },
+        { id: "skip", label: pl ? "Pomiń do piaskownicy" : "Skip to Sandbox", pressed: false },
+      ];
+    }
+    if (questStep === 2) {
+      return [
+        { id: "pet", label: pl ? "Pogłaszcz bestię" : "Pet Creature", pressed: hand.petTimer > 0 },
+        { id: "slap", label: pl ? "Klaps dla bestii" : "Slap Creature", pressed: hand.slapTimer > 0 },
+        { id: "skip", label: pl ? "Pomiń do piaskownicy" : "Skip to Sandbox", pressed: false },
+      ];
+    }
+    // Step 3 / Sandbox: ONLY 4 clean buttons!
+    return [
+      {
+        id: "toggle-tree",
+        label: treeMode
+          ? (pl ? "Drzewo AI: WŁ [T]" : "Tree AI: ON [T]")
+          : (pl ? "Drzewo AI: WYŁ [T]" : "Tree AI: OFF [T]"),
+        pressed: treeMode,
+      },
+      { id: "pet", label: pl ? "Głask (+)" : "Pet (+)", pressed: toolMode === "pet" },
+      { id: "slap", label: pl ? "Klaps (−)" : "Slap (−)", pressed: toolMode === "slap" },
+      { id: "reset-run", label: "Reset", pressed: false },
+    ];
   }
 
   return {
     defaultCam,
     reset,
-    getActions(lang) {
-      const pl = lang === "pl";
-      return [
-        {
-          id: "toggle-tree",
-          label: treeOn
-            ? (pl ? "Drzewo AI: WŁ [T]" : "Tree AI: ON [T]")
-            : (pl ? "Pawłow 1-Waga [T]" : "Pavlov 1-Weight [T]"),
-          pressed: treeOn,
-        },
-        { id: "stroke", label: pl ? "Głask + [G]" : "Stroke + [G]", pressed: hand.strokeTimer > 0 },
-        { id: "slap", label: pl ? "Klaps − [H]" : "Slap − [H]", pressed: hand.slapTimer > 0 },
-        { id: "replay-demo", label: pl ? "Auto-Demo [V]" : "Auto-Demo [V]", pressed: auto.active },
-      ];
+    getActions,
+    getControls: getActions,
+    getCameraOverride(cam) {
+      if (shakeTimer <= 0) return null;
+      const k = (shakeTimer / 0.22) * shakeMag;
+      return {
+        targetX: cam.targetX + Math.sin(time * 68) * k,
+        targetY: cam.targetY + Math.cos(time * 54) * k * 0.65,
+      };
     },
     onAction(id) {
       userInteracted = true;
       if (id === "toggle-tree") {
-        treeOn = !treeOn;
-        audio?.ruleSwitch?.(treeOn);
-        if (!treeOn) {
-          if (beast.state === "TEST_SCAN" || beast.state === "TEST_HOLD") {
-            clearRunState({ keepSettings: true });
-            setBanner(
-              "ONE GLOBAL WEIGHT OFF: Watch 2 slaps break all attacking!",
-              "JEDNA WAGA (WYŁ): Zobacz, jak 2 klapsy psują wszystkie ataki!",
-              "#f87171",
-              2.8
-            );
-          } else if (attackWeight <= 0) {
-            idle = true;
-            beast.state = "IDLE_CURLED";
-            beast.targetVillage = null;
-            audio?.inputIgnored?.();
-            setBanner(
-              `Global weight ${attackWeight.toFixed(2)}: refuses to attack anything!`,
-              `Globalna waga ${attackWeight.toFixed(2)}: bestia odmawia ataku na cokolwiek!`,
-              "#f87171",
-              3.2
-            );
-          } else {
-            setBanner(
-              "ONE GLOBAL WEIGHT OFF: No attribute tree — 2 slaps break all attacking!",
-              "JEDNA WAGA (WYŁ): Brak drzewa cech — 2 klapsy zablokują każdy atak!",
-              "#f87171",
-              2.6
-            );
-          }
-        } else {
-          rebuildTree(beast.lastActedVillage?.attrs || null);
-          if (chooseNextVillage()) {
-            idle = false;
-            if (beast.state === "IDLE_CURLED") {
-              beast.state = "THINK";
-              beast.stateTimer = 0.35;
-            }
-          }
-          setBanner(
-            "OPINIONS (ID3 TREE) ON: Beast generalizes per attribute cleanly!",
-            "OPINIE (DRZEWO ID3) WŁ: Bestia uogólnia reguły po cechach!",
-            "#4ade80",
-            2.4
-          );
-        }
-        updateThought("direct", beast.lastActedVillage, treeOn ? 0.5 : attackWeight);
-      } else if (id === "stroke") {
-        auto.active = false;
-        const target = beast.lastActedVillage || beast.targetVillage || villages[3];
-        recordFeedback(target, STROKE_FB, { source: "direct" });
+        toggleTreeMode();
+      } else if (id === "pet") {
+        toolMode = "pet";
+        triggerPet();
       } else if (id === "slap") {
-        auto.active = false;
-        const target = beast.lastActedVillage || beast.targetVillage || villages[0];
-        recordFeedback(target, SLAP_FB, { source: "direct" });
-      } else if (id === "replay-demo") {
+        toolMode = "slap";
+        triggerSlap();
+      } else if (id === "skip") {
+        skipToSandbox();
+      } else if (id === "reset-run") {
         audio?.ruleSwitch?.(true);
-        replayAutoTeacher();
-      } else if (id === "toggle-graph") {
-        mindGraphOn = !mindGraphOn;
-        audio?.ruleSwitch?.(mindGraphOn);
-      } else if (id === "cycle-attrs") {
-        setAttrsUsed((attrsUsed % 3) + 1);
-      } else if (id === "toggle-noise") {
-        noisyFeedback = !noisyFeedback;
-        audio?.ruleSwitch?.(noisyFeedback);
-        setBanner(
-          noisyFeedback
-            ? "NOISY FEEDBACK ON: ~32% of lessons flip sign — watch tree convergence wobble!"
-            : "NOISY FEEDBACK OFF: Clean, consistent lessons.",
-          noisyFeedback
-            ? "SZUM WŁĄCZONY: ~32% lekcji ma odwrócony znak — obserwuj drzewo!"
-            : "SZUM WYŁĄCZONY: Czyste, spójne lekcje.",
-          noisyFeedback ? "#f59e0b" : "#4ade80",
-          2.2
-        );
+        reset();
       }
       requestHudRefresh?.();
     },
     onKeyDown(code, repeat) {
       if (repeat) return;
       if (code === "KeyT") this.onAction("toggle-tree");
-      else if (code === "KeyV") this.onAction("replay-demo");
-      else if (code === "KeyG") this.onAction("stroke");
+      else if (code === "KeyG") this.onAction("pet");
       else if (code === "KeyH") this.onAction("slap");
-      else if (code === "KeyF") this.onAction("toggle-graph");
-      else if (code === "KeyX") this.onAction("toggle-noise");
-      else if (code === "Digit1") setAttrsUsed(1);
-      else if (code === "Digit2") setAttrsUsed(2);
-      else if (code === "Digit3") setAttrsUsed(3);
-    },
-    onPointerDown({ world, button, shiftKey } = {}) {
-      if (button !== 0 || shiftKey || !world) return false;
-      const prop = findNearestProp(world, PICKUP_RADIUS);
-      if (!prop) return false; // Let app.js handle camera orbit cleanly!
-      userInteracted = true;
-      auto.active = false;
-      hand.pointerActive = true;
-      hand.pointerIdleTime = 0;
-      hand.grabbedProp = prop;
-      prop.state = "carried";
-      prop.pendX = prop.pendZ = prop.pendVx = prop.pendVz = 0;
-      hand.tx = clamp(world[0], -9.2, 9.2);
-      hand.tz = clamp(world[2], -7.2, 7.2);
-      audio?.ruleSwitch?.(true);
-      return true;
     },
     onPointerMove({ world } = {}) {
       if (!world) return;
       hand.pointerActive = true;
-      hand.pointerIdleTime = 0;
-      hand.tx = clamp(world[0], -9.2, 9.2);
-      hand.tz = clamp(world[2], -7.2, 7.2);
-      hand.hoverProp = hand.grabbedProp ? null : findNearestProp(world, PICKUP_RADIUS);
-    },
-    onPointerUp() {
-      if (!hand.grabbedProp) return;
-      const p = hand.grabbedProp;
-      hand.grabbedProp = null;
-      p.state = "flying";
-      // Toss velocity inherited from spring-damped God Hand!
-      p.vx = clamp(hand.vx * 0.85, -10, 10);
-      p.vz = clamp(hand.vz * 0.85, -10, 10);
-      p.vy = 2.6 + Math.min(2.4, Math.hypot(hand.vx, hand.vz) * 0.25); // [H] crisp toss arc
+      hand.pointerIdle = 0;
+      hand.ptrX = clamp(world[0], -7.4, 7.4);
+      hand.ptrZ = clamp(world[2], -4.8, 4.8);
     },
     onClickWorld(world, { shiftKey, button } = {}) {
       if (button !== 0 || !world) return;
       userInteracted = true;
-      auto.active = false;
       hand.pointerActive = true;
-      hand.pointerIdleTime = 0;
-      hand.tx = clamp(world[0], -9.2, 9.2);
-      hand.tz = clamp(world[2], -7.2, 7.2);
+      hand.pointerIdle = 0;
 
-      const distBeast = Math.hypot(world[0] - beast.x, world[2] - beast.z);
-      const nearV = findNearestVillage(world, 2.25);
-
-      if (shiftKey) {
-        // Physical Slap!
-        const targetV = nearV || beast.lastActedVillage || beast.targetVillage || villages[0];
-        recordFeedback(targetV, SLAP_FB, { source: "direct" });
-      } else if (distBeast < 2.25 || (nearV && nearV.owner === "friendly")) {
-        // Stroke / Pet!
-        const targetV = nearV || beast.lastActedVillage || beast.targetVillage || villages[3];
-        recordFeedback(targetV, STROKE_FB, { source: "direct" });
-      } else if (nearV && nearV.owner === "enemy") {
-        // If beast is already there, praise the raid; otherwise beckon beast to inspect it!
-        if (beast.lastActedVillage === nearV && beast.state === "WAIT_FB") {
-          recordFeedback(nearV, STROKE_FB, { source: "direct" });
+      if (isClickNearCreature(world)) {
+        if (questStep === 1) {
+          triggerSlap();
+        } else if (questStep === 2) {
+          if (shiftKey) triggerSlap();
+          else triggerPet();
         } else {
-          idle = false;
-          beast.targetVillage = nearV;
-          beast.state = "MOVE";
-          spawnRing(nearV.x, nearV.z, [0.98, 0.78, 0.24, 0.85], 2.2, 0.45);
-          audio?.ruleSwitch?.(true);
+          // Step 3 / Sandbox: respects active Pet/Slap toggle (and Shift always slaps!)
+          if (shiftKey || toolMode === "slap") triggerSlap();
+          else triggerPet();
         }
-      } else {
-        // Gentle ripple on open ground
-        spawnRing(world[0], world[2], [0.98, 0.82, 0.36, 0.70], 1.4, 0.40);
+        return;
       }
-      requestHudRefresh?.();
+
+      // Clicking elsewhere on the island gives a pleasant golden ripple (and beckons Creature in Sandbox!)
+      spawnRing(world[0], world[2], [1.0, 0.86, 0.42, 0.72], 1.5, 0.42);
+      if (questStep === 3 && !idle) {
+        if (Math.hypot(world[0] - RAIDER_POS.x, world[2] - RAIDER_POS.z) < 2.6 && getOwnerOpinion("enemy") > 0) {
+          creature.state = "MOVE_RAIDER";
+          audio?.ruleSwitch?.(true);
+        } else if (Math.hypot(world[0] - SANCTUARY_POS.x, world[2] - SANCTUARY_POS.z) < 2.6) {
+          if (getOwnerOpinion("friendly") < 0) {
+            // Politely refuses to harm your Sanctuary!
+            creature.recoilTimer = 0.25;
+            spawnPopup(creature.x, creature.y + 3.0, creature.z, "🏠 ✗", "#38bdf8");
+            audio?.ruleSwitch?.(true);
+          } else {
+            creature.state = "MOVE_SANCTUARY";
+          }
+        }
+      }
     },
     update,
     render(w, h, cam, ovCtx, cssW, cssH, lang) {
-      // Beast alignment tint (kind gold-ivory <-> dark obsidian-crimson, flashing red on flinch!)
-      let beastTint = visualAlign >= 0
-        ? [1.0, 0.94, 0.72, visualAlign * 0.42]
-        : [0.16, 0.08, 0.12, -visualAlign * 0.62];
-      if (beast.flinchTimer > 0) {
-        beastTint = [1.0, 0.18, 0.22, clamp(beast.flinchTimer / 0.5, 0, 0.68)];
-      } else if (beast.hopTimer > 0) {
-        beastTint = [1.0, 0.88, 0.32, clamp(beast.hopTimer / 0.6, 0, 0.48)];
+      // Coat tint smoothly morphs: warm cream-gold (Angel) <-> slate-charcoal with warm glow (Mischievous)
+      let coatTint = visualAlign >= 0
+        ? [1.0, 0.94, 0.74, visualAlign * 0.46]
+        : [0.22, 0.16, 0.22, -visualAlign * 0.58];
+      if (creature.recoilTimer > 0) {
+        coatTint = [1.0, 0.24, 0.26, clamp(creature.recoilTimer / 0.55, 0, 0.55)];
+      } else if (creature.happyTimer > 0) {
+        coatTint = [1.0, 0.92, 0.48, clamp(creature.happyTimer / 0.9, 0, 0.36)];
       }
 
-      const meshes = [
-        {
-          gpu: beastGpu,
-          x: beast.x,
-          y: beast.y,
-          z: beast.z,
-          yaw: beast.yaw,
-          animA: beast.state === "IDLE_CURLED" ? 0.32 : beast.walkPhase,
-          animB: beast.speedNorm,
-          scale: 1.92,
-          animMode: beast.state === "IDLE_CURLED" ? 5 : 2,
-          pivot: [0, 0.4, 0],
-          tint: beastTint,
-        },
-      ];
+      const meshes = [];
+      const sc = CREATURE_SCALE;
+      const isCurled = creature.state === "IDLE_CURLED";
 
-      // Village cottages nestled cleanly inside each courtyard (tinted subtly by team sapphire/crimson)
-      for (const v of villages) {
-        const cTint = v.owner === "friendly" ? [0.16, 0.54, 0.98, 0.28] : [0.92, 0.20, 0.26, 0.30];
-        const padY = v.defence === "strong" ? 0.09 : 0.07;
-        meshes.push({ gpu: cottageGpu, x: v.x - 0.36, y: padY, z: v.z + 0.34, yaw: v.x < 0 ? 0.2 : -0.2, scale: v.defence === "weak" ? 1.04 : 0.96, animMode: 0, tint: cTint });
-        meshes.push({ gpu: cottageGpu, x: v.x + 0.34, y: padY, z: v.z - 0.32, yaw: v.x < 0 ? 1.7 : -1.5, scale: v.defence === "weak" ? 0.92 : 0.86, animMode: 0, tint: cTint });
-      }
+      // 1. GIANT HERO CREATURE (Articulated Body + Head + Expressive Ears + Wagging Tail + Halo/Horns!)
+      const headShake = creature.recoilTimer > 0
+        ? Math.sin(creature.recoilTimer * 44.0) * 0.46 * (creature.recoilTimer / 0.62)
+        : 0;
+      const headNod = creature.happyTimer > 0
+        ? Math.sin(creature.happyTimer * 18.0) * 0.22
+        : isCurled ? 0.42 : 0.0;
+      const bodyScale = isCurled ? sc * 0.92 : sc;
 
-      // Villagers & Sheep
-      for (const vil of villagers) {
+      // Body + walking paws
+      meshes.push({
+        gpu: creatureBodyGpu,
+        x: creature.x,
+        y: creature.y - (isCurled ? 0.16 : 0),
+        z: creature.z,
+        yaw: creature.yaw,
+        animA: isCurled ? 0.22 : creature.walkPhase,
+        animB: isCurled ? 0 : creature.speedNorm,
+        scale: bodyScale,
+        animMode: isCurled ? 5 : 2,
+        pivot: [0, 0.55, 0],
+        tint: coatTint,
+      });
+
+      // Head
+      const headPos = creatureLocal(0, isCurled ? 0.86 : 1.12, 0.46, creature.yaw, bodyScale);
+      const headYaw = creature.yaw + headShake;
+      meshes.push({
+        gpu: creatureHeadGpu,
+        x: headPos.x,
+        y: headPos.y,
+        z: headPos.z,
+        yaw: headYaw,
+        animA: headNod,
+        scale: bodyScale,
+        animMode: 5,
+        pivot: [0, 0.06, 0],
+        tint: coatTint,
+      });
+
+      // Expressive Left & Right Ears (perk upright when praised, droop backward when slapped/scared!)
+      const earPitch = lerp(-1.12, 0.08, clamp((creature.earMood + 1) * 0.5, 0, 1))
+        + (creature.happyTimer > 0 ? Math.sin(time * 22.0) * 0.14 : 0);
+      for (const [side, earGpu] of [[-1, creatureEarLGpu], [1, creatureEarRGpu]]) {
+        const cy = Math.cos(headYaw), sy = Math.sin(headYaw);
+        const ex = side * 0.26, ey = 0.42, ez = 0.04;
         meshes.push({
-          gpu: villagerGpu,
-          x: vil.x, y: 0.06, z: vil.z,
-          yaw: vil.yaw,
-          animA: vil.phase, animB: 0.75,
-          scale: 0.46, animMode: 2,
-          tint: vil.village.owner === "friendly" ? [0.22, 0.62, 1.0, 0.35] : [1.0, 0.26, 0.32, 0.35],
+          gpu: earGpu,
+          x: headPos.x + (ex * cy + ez * sy) * bodyScale,
+          y: headPos.y + ey * bodyScale,
+          z: headPos.z + (-ex * sy + ez * cy) * bodyScale,
+          yaw: headYaw,
+          animA: earPitch,
+          scale: bodyScale,
+          animMode: 5,
+          pivot: [0, 0, 0],
+          tint: coatTint,
         });
       }
-      for (const sh of sheep) {
-        meshes.push({ gpu: sheepGpu, x: sh.x, y: 0.02, z: sh.z, yaw: sh.yaw, animA: sh.phase * 3.0, animB: 0.45, scale: 0.92, animMode: 2 });
-      }
 
-      // Grabbable Boulders & Food Crates
-      for (const p of props) {
-        const isHover = p === hand.hoverProp || p === hand.grabbedProp;
+      // Fluffy Wagging Tail
+      const tailPos = creatureLocal(0, isCurled ? 0.56 : 0.72, -0.52, creature.yaw, bodyScale);
+      const tailSwing = Math.sin(creature.tailWag) * (creature.happyTimer > 0 ? 0.52 : isCurled ? 0.06 : 0.22);
+      meshes.push({
+        gpu: creatureTailGpu,
+        x: tailPos.x,
+        y: tailPos.y,
+        z: tailPos.z,
+        yaw: creature.yaw + tailSwing,
+        animA: isCurled ? -0.45 : (creature.happyTimer > 0 ? 0.28 : 0.05),
+        scale: bodyScale,
+        animMode: 5,
+        pivot: [0, 0, 0],
+        tint: coatTint,
+      });
+
+      // Dynamic Angelic Golden Halo (floats above head when alignment > +0.2!)
+      if (visualAlign > 0.14) {
+        const haloFrac = smoothstep(0.14, 0.32, visualAlign);
         meshes.push({
-          gpu: p.kind === "food" ? crateGpu : boulderGpu,
-          x: p.x, y: p.y, z: p.z,
-          yaw: p.yaw,
-          scale: isHover ? 1.14 : 1.0,
+          gpu: haloGpu,
+          x: headPos.x,
+          y: headPos.y + (0.76 + Math.sin(time * 3.2) * 0.06) * bodyScale,
+          z: headPos.z,
+          yaw: time * 0.9,
+          scale: bodyScale * haloFrac,
           animMode: 0,
-          tint: isHover ? [1.0, 0.92, 0.55, 0.35] : [1, 1, 1, 0],
+          castShadow: false,
         });
       }
 
-      // Lush Island Perimeter & Corner-Hill Pine Trees (seated cleanly on terrain & hill tiers)
-      const treeTint = visualAlign < 0 ? [0.22, 0.14, 0.16, -visualAlign * 0.52] : [0.35, 0.85, 0.42, visualAlign * 0.18];
-      for (const [tx, tz, sc] of ISLAND_TREES) {
-        const ty = getHillSurfaceY(tx, tz) - 0.02;
-        meshes.push({ gpu: treeGpu, x: tx, y: ty, z: tz, yaw: tx * 1.3 + tz * 0.7, scale: sc, animMode: 0, tint: treeTint });
+      // Dynamic Glowing Crimson Horns (emerge from brow when alignment < -0.25!)
+      if (visualAlign < -0.18) {
+        const hornFrac = smoothstep(-0.18, -0.36, visualAlign);
+        meshes.push({
+          gpu: hornsGpu,
+          x: headPos.x,
+          y: headPos.y + 0.36 * bodyScale,
+          z: headPos.z,
+          yaw: headYaw,
+          animA: headNod,
+          scale: bodyScale * hornFrac,
+          animMode: 5,
+          pivot: [0, -0.30, 0],
+        });
       }
 
-      const { viewProj } = studio.drawFrame(w, h, cam, {
+      // 2. LEFT LANDMARK: YOUR SANCTUARY VILLAGE (1 Grand Blue Keep + 2 Cozy Blue Cottages + 4 Sheep + Pines)
+      const sancKeepY = terrainHeight(-4.45, -0.15) - 0.04;
+      meshes.push({
+        gpu: blueCastleGpu,
+        x: -4.45, y: sancKeepY, z: -0.15,
+        yaw: 0.44,
+        animA: Math.sin(time * 2.4) * 0.20,
+        scale: 1.32,
+        animMode: 3,
+        pivot: [0, 2.45, 0],
+      });
+      meshes.push({
+        gpu: blueCottageGpu,
+        x: -3.22, y: terrainHeight(-3.22, 1.18) - 0.03, z: 1.18,
+        yaw: -0.58,
+        scale: 1.06,
+      });
+      meshes.push({
+        gpu: blueCottageGpu,
+        x: -5.32, y: terrainHeight(-5.32, 1.28) - 0.03, z: 1.28,
+        yaw: 0.62,
+        scale: 0.98,
+      });
+
+      // 4 Grazing Fluffy Sheep
+      for (const sh of sheep) {
+        meshes.push({
+          gpu: sheepGpu,
+          x: sh.x,
+          y: terrainHeight(sh.x, sh.z) + sh.hop,
+          z: sh.z,
+          yaw: sh.yaw,
+          scale: 0.96,
+        });
+      }
+
+      // 3. RIGHT LANDMARK: RAIDER STRONGHOLD (1 Dramatic Crimson Fortress + 1 Barracks + Craggy Ridge + Braziers)
+      const raidKeepY = terrainHeight(4.45, -0.15) - 0.04;
+      meshes.push({
+        gpu: redCastleGpu,
+        x: 4.45, y: raidKeepY, z: -0.15,
+        yaw: -0.46,
+        animA: Math.sin(time * 2.9 + 1.2) * 0.24,
+        scale: 1.36,
+        animMode: 3,
+        pivot: [0, 2.45, 0],
+      });
+      meshes.push({
+        gpu: redCottageGpu,
+        x: 3.45, y: terrainHeight(3.45, 1.28) - 0.03, z: 1.28,
+        yaw: 0.52,
+        scale: 1.05,
+      });
+
+      // Dark Craggy Rock Ridge behind Raider Stronghold + Coastal Rocks
+      for (const rk of RAIDER_ROCKS) {
+        meshes.push({
+          gpu: darkRockGpu,
+          x: rk.x, y: terrainHeight(rk.x, rk.z) - 0.08, z: rk.z,
+          yaw: rk.yaw,
+          scale: rk.s,
+        });
+      }
+      for (const rk of COAST_ROCKS) {
+        meshes.push({
+          gpu: warmRockGpu,
+          x: rk.x, y: terrainHeight(rk.x, rk.z) - 0.06, z: rk.z,
+          yaw: rk.yaw,
+          scale: rk.s,
+        });
+      }
+
+      // Fiery Braziers flanking Raider Stronghold gate
+      for (const br of RAIDER_BRAZIERS) {
+        meshes.push({
+          gpu: brazierGpu,
+          x: br.x, y: terrainHeight(br.x, br.z) - 0.02, z: br.z,
+          scale: 0.92,
+        });
+      }
+
+      // Sanctuary Villagers & Raider Guards
+      for (const vl of villagers) {
+        const hop = vl.cheer > 0 ? Math.abs(Math.sin(time * 13.0)) * 0.28 : 0;
+        meshes.push({
+          gpu: vl.team === "friendly" ? blueVillagerGpu : redVillagerGpu,
+          x: vl.x,
+          y: terrainHeight(vl.x, vl.z) + hop,
+          z: vl.z,
+          yaw: vl.yaw,
+          animA: vl.phase,
+          animB: 0.72,
+          scale: 0.56,
+          animMode: 2,
+        });
+      }
+
+      // Warm Pine Clusters framing the sunlit emerald hills
+      const pineTint = visualAlign < 0
+        ? [0.24, 0.20, 0.24, -visualAlign * 0.42]
+        : [0.36, 0.84, 0.40, visualAlign * 0.16];
+      for (const pt of PINE_TREES) {
+        meshes.push({
+          gpu: pineGpu,
+          x: pt.x, y: terrainHeight(pt.x, pt.z) - 0.05, z: pt.z,
+          yaw: pt.x * 1.1 + pt.z * 0.8,
+          scale: pt.s,
+          tint: pineTint,
+        });
+      }
+
+      // 4. HUGE EXPRESSIVE FLOATING GOLDEN GOD-HAND
+      const handTint = hand.slapTimer > 0
+        ? [1.0, 0.36, 0.28, 0.45]
+        : hand.petTimer > 0
+          ? [1.0, 0.96, 0.62, 0.32]
+          : visualAlign < -0.25
+            ? [0.85, 0.26, 0.28, (-visualAlign - 0.25) * 0.52]
+            : [1, 1, 1, 0];
+      const handScale = hand.slapTimer > 0 ? 1.72 : hand.petTimer > 0 ? 1.62 : 1.52;
+      meshes.push({
+        gpu: godHandGpu,
+        x: hand.x,
+        y: hand.y,
+        z: hand.z,
+        yaw: hand.yaw,
+        animA: hand.pitch,
+        scale: handScale,
+        animMode: 5,
+        pivot: [0, 0, -0.35],
+        tint: handTint,
+      });
+
+      const { viewProj, basis } = studio.drawFrame(w, h, cam, {
         time,
         meshes,
-        buildFx(fx, basis) {
-          // Warm flickering temple brazier fire glow in the central plaza
-          const firePulse = 0.88 + 0.14 * Math.sin(time * 7.5);
-          const fireGlowCol = visualAlign >= 0
-            ? [1.0, 0.78, 0.28, 0.58 * firePulse]
-            : [0.98, 0.22, 0.28, 0.62 * firePulse];
-          fx.billboard(BRAZIER_POS.x, 1.32, BRAZIER_POS.z, 0.68 * firePulse, basis.right, basis.up, fireGlowCol, 2);
-          fx.ringXZ(BRAZIER_POS.x, 0.08, BRAZIER_POS.z, 1.12 + 0.05 * Math.sin(time * 4.2), [fireGlowCol[0], fireGlowCol[1], fireGlowCol[2], 0.32]);
-
-          // Smooth God Hand spring trail (soft fading golden/crimson orbs + ribbon)
-          for (let i = 0; i < handTrail.length; i++) {
-            const pt = handTrail[i];
-            const frac = clamp(pt.life / pt.maxLife, 0, 1);
-            fx.billboard(pt.x, pt.y + 0.04, pt.z, 0.14 + 0.16 * frac, basis.right, basis.up, [pt.col[0], pt.col[1], pt.col[2], frac * 0.34], 2);
-            if (i > 0) {
-              const prev = handTrail[i - 1];
-              fx.beam(prev.x, prev.y + 0.04, prev.z, pt.x, pt.y + 0.04, pt.z, 0.09 * frac, [pt.col[0], pt.col[1], pt.col[2], frac * 0.30], 0);
-            }
+        buildFx(fx, b) {
+          // Guided Pulsing Ring right around the Giant Creature!
+          const pulse = 0.5 + 0.5 * Math.sin(time * 5.2);
+          const cy = terrainHeight(creature.x, creature.z) + 0.11;
+          if (questStep === 1 && pendingNextStep === 0) {
+            fx.ringXZ(creature.x, cy, creature.z, 2.05 + pulse * 0.28, [1.0, 0.42, 0.30, 0.82]);
+            fx.ringXZ(creature.x, cy + 0.02, creature.z, 1.65 + pulse * 0.18, [1.0, 0.82, 0.30, 0.56]);
+          } else if (questStep === 2 && pendingNextStep === 0) {
+            fx.ringXZ(creature.x, cy, creature.z, 2.05 + pulse * 0.28, [0.28, 0.94, 0.58, 0.84]);
+            fx.ringXZ(creature.x, cy + 0.02, creature.z, 1.65 + pulse * 0.18, [1.0, 0.88, 0.36, 0.56]);
+          } else if (questStep === 3 && !treeMode && !idle) {
+            fx.ringXZ(creature.x, cy, creature.z, 2.05 + pulse * 0.25, [1.0, 0.30, 0.28, 0.82]);
+          } else if (idle) {
+            fx.ringXZ(creature.x, cy, creature.z, 1.85 + pulse * 0.12, [1.0, 0.26, 0.30, 0.72]);
+          } else if (hand.hoverCreature) {
+            const hCol = toolMode === "slap" ? [1.0, 0.38, 0.30, 0.70] : [0.34, 0.96, 0.62, 0.70];
+            fx.ringXZ(creature.x, cy, creature.z, 1.98, hCol);
           }
 
-          // God Hand ground drop-shadow ring + translucent golden/crimson aura glow
-          const shadowRad = 0.68 + clamp((hand.y - 1.2) * 0.14, 0, 0.55);
-          const handAura = visualAlign >= 0
-            ? [1.0, 0.84, 0.32, 0.64]
-            : [0.98, 0.20, 0.28, 0.68];
-          fx.ringXZ(hand.x, 0.07, hand.z, shadowRad, [0.05, 0.07, 0.12, 0.48]);
-          fx.ringXZ(hand.x, 0.08, hand.z, shadowRad * 0.70, handAura);
-          fx.billboard(hand.x, hand.y + 0.06, hand.z, 0.72, basis.right, basis.up, [handAura[0], handAura[1], handAura[2], 0.34], 2);
-
-          // Carried prop pendulum tether
-          if (hand.grabbedProp) {
-            fx.beam(hand.x, hand.y - 0.06, hand.z, hand.grabbedProp.x, hand.grabbedProp.y + 0.35, hand.grabbedProp.z, 0.08, [1.0, 0.86, 0.32, 0.82], 4);
-            fx.ringXZ(hand.grabbedProp.x, 0.08, hand.grabbedProp.z, 0.65, [1.0, 0.82, 0.28, 0.65]);
+          // Fiery Raider Brazier Glows
+          for (let i = 0; i < RAIDER_BRAZIERS.length; i++) {
+            const br = RAIDER_BRAZIERS[i];
+            const by = terrainHeight(br.x, br.z) + 1.05;
+            const flk = 0.86 + 0.16 * Math.sin(time * 8.4 + i * 2.1);
+            fx.billboard(br.x, by, br.z, 0.64 * flk, b.right, b.up, [1.0, 0.56, 0.18, 0.66 * flk], 2);
+            fx.ringXZ(br.x, by - 0.95, br.z, 0.85, [1.0, 0.44, 0.14, 0.26]);
           }
 
-          // Village rings & flash highlights
-          for (const v of villages) {
-            const baseCol = v.owner === "friendly" ? [0.24, 0.68, 1.0, 0.38] : [1.0, 0.30, 0.34, 0.38];
-            const isTarget = beast.targetVillage === v;
-            const col = v.flashTimer > 0 && v.flashColor
-              ? [v.flashColor[0], v.flashColor[1], v.flashColor[2], 0.88]
-              : (isTarget ? [1.0, 0.82, 0.24, 0.82] : baseCol);
-            fx.ringXZ(v.x, 0.08, v.z, isTarget ? 2.15 : 1.92, col);
-          }
+          // Subtle Golden God-Hand shadow + warm divine aura
+          const handGround = terrainHeight(hand.x, hand.z) + 0.09;
+          const handAura = hand.slapTimer > 0
+            ? [1.0, 0.36, 0.28, 0.62]
+            : [1.0, 0.88, 0.42, 0.50];
+          fx.ringXZ(hand.x, handGround, hand.z, 0.82, [0.06, 0.08, 0.14, 0.38]);
+          fx.billboard(hand.x, hand.y + 0.05, hand.z, 0.85, b.right, b.up, [handAura[0], handAura[1], handAura[2], 0.24], 2);
 
-          // Beast active intent beam (or Test Round scan beam!)
-          if (beast.state === "MOVE" && beast.targetVillage) {
-            const v = beast.targetVillage;
-            const bCol = v.owner === "friendly" ? [0.32, 0.78, 1.0, 0.82] : [1.0, 0.46, 0.24, 0.85];
-            fx.beam(beast.x, 0.95, beast.z, v.x, 0.65, v.z, 0.11, bCol, 4);
-          } else if (beast.state === "TEST_SCAN" && auto.testIndex > 0 && auto.testIndex <= villages.length) {
-            const tv = villages[auto.testIndex - 1];
-            const ok = tv.testVerdict === "RAID";
-            fx.beam(beast.x, 1.15, beast.z, tv.x, 0.85, tv.z, 0.14, ok ? [0.30, 0.96, 0.56, 0.92] : [1.0, 0.26, 0.30, 0.92], 0);
-          } else if (beast.state === "IDLE_CURLED") {
-            // Sad crimson lock ring around curled-up beast
-            fx.ringXZ(beast.x, 0.09, beast.z, 1.65 + 0.08 * Math.sin(time * 4.0), [1.0, 0.24, 0.28, 0.78]);
-          }
-
-          // Expanding impact/stroke rings
+          // Expanding impact & praise rings
           for (const r of rings) {
             const a = clamp(r.life / r.maxLife, 0, 1) * r.col[3];
-            fx.ringXZ(r.x, 0.10, r.z, r.rad, [r.col[0], r.col[1], r.col[2], a]);
+            fx.ringXZ(r.x, r.y, r.z, r.rad, [r.col[0], r.col[1], r.col[2], a]);
           }
-          // Sparks / Hearts / Crumbs
+
+          // Sparks, golden hearts & embers
           for (const p of particles) {
             const a = clamp(p.life / p.maxLife, 0, 1) * p.col[3];
-            fx.billboard(p.x, p.y, p.z, p.size, basis.right, basis.up, [p.col[0], p.col[1], p.col[2], a], 2);
+            fx.billboard(p.x, p.y, p.z, p.size, b.right, b.up, [p.col[0], p.col[1], p.col[2], a], 2);
           }
         },
       });
 
+      lastCamPos = basis.pos;
       drawOverlay(ovCtx, cssW, cssH, viewProj, lang);
     },
     getDebugState() {
       return {
-        treeOn,
-        attrsUsed,
+        treeMode,
+        alignment: +alignment.toFixed(2),
         episodes: episodes.length,
         friendlyAttacks,
         enemyRaids,
-        slaps,
-        strokes,
         idle,
-        attackWeight: +attackWeight.toFixed(2),
-        alignment: +alignment.toFixed(2),
-        treeText: formatTreeText(tree, treeOn, attackWeight),
+        state: creature.state,
+        questStep,
       };
     },
   };

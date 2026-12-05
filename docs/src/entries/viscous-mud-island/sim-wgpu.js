@@ -1,5 +1,5 @@
 // WebGPU 256x256 (65,536-cell) Layered Geophysical Simulation & Zero-Copy Renderer
-// for Playable Entry #48: "Viscous Mud, Lava & Living Deltas" (From Dust in WebGPU).
+// for Playable Entry #48: "Viscous Mud, Lava & Living Deltas".
 //
 // Architecture (Apple Metal-3 safe: <= 6 storage buffers per shader stage):
 //  - Double-buffered cell state:
@@ -11,26 +11,28 @@
 //      1. stepFlux: virtual-pipe shallow-water flux + Courant-safe outflow clamping
 //      2. stepGeo:  water advection, viscous mud flow + angle-of-repose relaxation [T],
 //                   erosion/deposition, viscous lava flow, lava+water -> solid basalt + steam,
-//                   vegetation growth/burning, god-breath sculpting brush, rain/volcano springs
-//      3. downsample32: 32x32 readback + live island telemetry (canyon/angularity, mud%, flat deltas, basalt%)
+//                   vegetation growth/burning, sculpting brush, rain/volcano springs
+//      3. downsample32: 32x32 readback + live island metrics (canyon/angularity, mud%, flat deltas, basalt%)
 //  - Render passes (4x MSAA, zero CPU vertex upload for terrain & cross-section):
-//      1. Tropical volcanic sky backdrop
-//      2. 256x256 indexed terrain mesh read directly from GPU storage buffers (PBR, water Fresnel,
-//         glowing magma, steam, X-Ray flow/sediment lens, live Z-plane cross-section clipping)
+//      1. Golden-hour tropical volcanic sky backdrop
+//      2. 256x256 indexed terrain mesh read directly from GPU storage buffers (PBR, turquoise reef,
+//         surf foam, glowing magma veins, steam, X-Ray flow/sediment lens, live Z-plane cross-section)
 //      3. Live geological stratigraphy cross-section cap wall (5 stacked strata) when [C] is active
-//      4. Instanced 3D settlements (huts, houses, castles), autonomous settlers & rising steam plumes
-//      5. Terrain-hugging 3D glowing god-breath brush ring queried directly on GPU
+//      4. Instanced 3D coastal villages, 3-tier tropical trees, bobbing boats, settlers & steam
+//      5. Terrain-hugging 3D glowing sculpting brush ring + pulsing quest guide rings queried on GPU
 
 import { makeLookAt, mulMat4, cameraBasisFromOrbit } from "../../gl-utils.js";
 
 export const GPU_GRID_N = 256;
 export const WORLD_SIZE = 16.0;
-export const SEA_LEVEL = 0.72; // [H] tuned sea level for clear coastal coves & deltas
+export const SEA_LEVEL = 0.72; // [H] tuned sea level for clear turquoise coves & deltas
 export const SAMPLE_N = 32;
 
-// Volcano summit crater & NE highland spring in world coordinates (x, z in [-8, 8]).
+// Volcano summit crater, NE highland spring & 3-step quest targets in world coordinates (x, z in [-8, 8]).
 export const VOLCANO_POS = [-2.75, -2.45]; // [H] NW volcanic cone
 export const SPRING_POS = [2.65, -2.65];   // [H] NE highland river source
+export const QUEST1_POS = [-1.05, 0.15];   // [H] Step 1 mud-dam ridge between lava gully and village
+export const QUEST2_POS = [2.15, -1.35];   // [H] Step 2 sunlit highland plateau above village valley
 
 // WebGPU perspective matrix with NDC depth in [0, 1] (unlike WebGL2's [-1, 1]).
 function makePerspectiveWgpu(fovY, aspect, near, far) {
@@ -109,53 +111,60 @@ export function generateInitialIsland(N) {
       const vDist = Math.abs((wx - 0.75) - (wz + 0.45) * -0.38);
       const protoValley = 0.36 * Math.exp(-(vDist * vDist) / 1.75) * Math.max(0, 1 - Math.abs(wz - 0.35) / 4.3);
 
-      // Lava gully carved down SE flank of the NW volcano toward central river
-      const lvAx = (wx - VOLCANO_POS[0]) * 0.72 + (wz - VOLCANO_POS[1]) * 0.69;
-      const lvPerp = Math.abs(-(wx - VOLCANO_POS[0]) * 0.69 + (wz - VOLCANO_POS[1]) * 0.72);
-      const lavaChannel = (lvAx > 0.15 && lvAx < 2.65)
-        ? Math.exp(-(lvPerp * lvPerp) / 0.14) * Math.max(0, 1 - lvAx / 2.65)
+      // Lava gully carved down SE flank of the NW volcano toward the Step 1 ridge & coastal village
+      const lvAx = (wx - VOLCANO_POS[0]) * 0.62 + (wz - VOLCANO_POS[1]) * 0.78;
+      const lvPerp = Math.abs(-(wx - VOLCANO_POS[0]) * 0.78 + (wz - VOLCANO_POS[1]) * 0.62);
+      const lavaChannel = (lvAx > 0.12 && lvAx < 3.45)
+        ? Math.exp(-(lvPerp * lvPerp) / 0.17) * Math.max(0, 1 - lvAx / 3.45)
         : 0.0;
 
-      let rock = 0.12 + islandMask * (0.58 + 0.28 * n1) + cone - crater + ridge * 0.78 - lavaChannel * 0.16;
+      // Shallow turquoise bay shelf in S/SE so coastal reef & bobbing fishing boats shimmer brightly
+      const bayD = Math.hypot((wx - 1.1) * 0.68, (wz - 4.45) * 0.95);
+      const bayShelf = 0.24 * Math.exp(-(bayD * bayD) / 6.2);
+
+      let rock = 0.12 + islandMask * (0.58 + 0.28 * n1) + cone - crater + ridge * 0.78 - lavaChannel * 0.18 + bayShelf;
       rock = Math.max(0.06, rock);
 
-      // Erodible soil blanket on fertile slopes & lowlands; bare dark basalt on volcano cone & upper rocky crags
-      let soil = islandMask * (0.50 + 0.34 * n2 + plateau * 0.56) + ridge * 0.24 - basin - protoValley * 0.80;
+      // Erodible warm terracotta soil blanket on fertile slopes & lowlands; dark basalt on volcano cone
+      let soil = islandMask * (0.52 + 0.34 * n2 + plateau * 0.56) + ridge * 0.28 - basin - protoValley * 0.72;
       soil *= 1 - Math.min(0.96, Math.exp(-(dv * dv) / 3.8));
-      soil *= 1 - Math.min(0.65, Math.exp(-(ds * ds) / 1.8) * 0.7);
+      soil *= 1 - Math.min(0.58, Math.exp(-(ds * ds) / 1.8) * 0.65);
       soil = Math.max(0.0, soil);
 
-      // Initial wet mud ONLY inside the narrow riverbed & coastal delta mouth (~9-12% of land!)
+      // Initial wet mud inside the lower river valley & coastal delta mouth
       let mud = 0.0;
       const deltaFan = Math.exp(-((wx - 0.35) * (wx - 0.35) + (wz - 2.35) * (wz - 2.35)) / 3.2);
-      if (protoValley > 0.14 && rock + soil > SEA_LEVEL - 0.06 && rock + soil < 1.95) {
-        mud = Math.max(mud, (protoValley - 0.14) * 0.65);
+      if (protoValley > 0.16 && rock + soil > SEA_LEVEL - 0.06 && rock + soil < 1.85) {
+        mud = Math.max(mud, (protoValley - 0.16) * 0.58);
       }
       if (deltaFan > 0.42 && rock + soil > SEA_LEVEL - 0.04 && rock + soil < SEA_LEVEL + 0.58) {
-        mud = Math.max(mud, (deltaFan - 0.42) * 0.28);
+        mud = Math.max(mud, (deltaFan - 0.42) * 0.26);
       }
 
       const solidH = rock + soil + mud;
-      // Ocean water fills below SEA_LEVEL; clear mountain tarn at NE spring + gentle initial river trickle
+      // Ocean water fills below SEA_LEVEL; clear mountain tarn at NE spring
       let water = Math.max(0, SEA_LEVEL - solidH);
-      if (ds < 0.80) water += 0.14 * (1 - ds / 0.80);
-      if (protoValley > 0.18 && solidH >= SEA_LEVEL - 0.02 && solidH < 1.95) {
-        water += (protoValley - 0.18) * 0.38;
+      if (ds < 0.75) water += 0.12 * (1 - ds / 0.75);
+      if (protoValley > 0.22 && solidH >= SEA_LEVEL - 0.02 && solidH < 1.55) {
+        water += (protoValley - 0.22) * 0.26;
       }
 
-      // Glowing molten lava pool inside NW volcano crater + dramatic tongue streaming down SE flank!
+      // Glowing molten lava cauldron inside NW volcano crater + dramatic bright tongue down SE flank!
       let lava = 0.0;
-      if (dv < 0.72) lava = 0.50 * (1 - dv / 0.72);
-      if (lavaChannel > 0.16 && dv > 0.40) {
-        lava = Math.max(lava, lavaChannel * 0.38);
+      if (dv < 0.76) lava = 0.56 * (1 - dv / 0.76);
+      if (lavaChannel > 0.14 && dv > 0.36 && lvAx < 2.75) {
+        lava = Math.max(lava, lavaChannel * 0.48);
       }
 
-      // Rich lush tropical emerald vegetation (0.75-1.0 on mid-elevation fertile slopes & flatlands!)
+      // Rich lush sunlit emerald jungle on coastal slopes, leaving the NE highland plateau dry ochre
+      // so Step 2 ("Carve a River!") visibly blooms the valley emerald green when watered!
       let veg = 0.0;
-      if (solidH > SEA_LEVEL + 0.09 && solidH < 2.45 && soil > 0.09 && dv > 1.85 && lava < 0.01 && mud < 0.06) {
+      const dDryPlateau = Math.hypot((wx - QUEST2_POS[0]) * 0.85, (wz - (QUEST2_POS[1] + 0.55)) * 0.75);
+      const dryPlateauMask = Math.exp(-(dDryPlateau * dDryPlateau) / 2.65);
+      if (solidH > SEA_LEVEL + 0.09 && solidH < 2.45 && soil > 0.09 && dv > 1.80 && lava < 0.01 && mud < 0.06) {
         const elevFade = Math.min(1, (solidH - SEA_LEVEL - 0.05) * 4.2) * Math.min(1, (2.55 - solidH) * 1.4);
-        const coneFade = Math.min(1, (dv - 1.85) * 1.15);
-        veg = Math.min(1.0, (0.76 + 0.24 * n2) * elevFade * coneFade);
+        const coneFade = Math.min(1, (dv - 1.80) * 1.15);
+        veg = Math.min(1.0, (0.78 + 0.22 * n2) * elevFade * coneFade * (1.0 - dryPlateauMask * 0.82));
       }
 
       geo[o + 0] = rock;
@@ -475,14 +484,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   freshBasalt = max(freshBasalt * (1.0 - dt * 0.012), 0.0);
 
   // 5. Lush Vegetation Growth on Calm Fertile Slopes & Deltas (and Lava Burning!)
-  let wetness = clamp(max(aux.w * (1.0 - dt * 0.06), clamp(water * 3.5 + mud * 2.5 + adjWater * 1.4, 0.0, 1.0)), 0.0, 1.0);
+  let wetness = clamp(max(aux.w * (1.0 - dt * 0.045), clamp(water * 3.8 + mud * 2.6 + adjWater * 1.6, 0.0, 1.0)), 0.0, 1.0);
   if (lava > 0.006) {
     veg = max(0.0, veg - dt * (3.5 + lava * 14.0));
-  } else if (water > 0.18 || sC < sea + 0.04) {
-    veg = max(0.0, veg - dt * 0.45);
-  } else if (soil > 0.10 && slope < 0.72 && freshBasalt < 0.35) {
-    let fert = clamp(soil * (0.55 + wetness * 0.65) + mud * 0.8, 0.0, 1.0);
-    veg = min(1.0, veg + dt * 0.10 * fert);
+  } else if (water > 0.20 || sC < sea + 0.04) {
+    veg = max(0.0, veg - dt * 0.42);
+  } else if (soil > 0.08 && slope < 0.78 && freshBasalt < 0.35) {
+    let fert = clamp(soil * (0.55 + wetness * 0.85) + mud * 0.9, 0.0, 1.0);
+    veg = min(1.0, veg + dt * (0.12 + wetness * 0.34) * fert);
   }
 
   // 6. Natural Springs, Volcanic Eruption & Monsoon Rain
@@ -493,11 +502,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   }
 
   let dVolc = length(vec2<f32>(wx - U.brush2.w, wz - U.volc.x));
-  if (dVolc < 0.72) {
-    let wVolc = (1.0 - dVolc / 0.72);
-    // Gentle baseline magma glow in crater + dramatic surge during [V] eruption
-    let targetLava = 0.28 * wVolc;
-    if (lava < targetLava) { lava += (targetLava - lava) * dt * 1.2; }
+  if (dVolc < 0.76) {
+    let wVolc = (1.0 - dVolc / 0.76);
+    // Warm living magma cauldron in crater + dramatic surge during [V] eruption
+    let targetLava = 0.36 * wVolc;
+    if (lava < targetLava) { lava += (targetLava - lava) * dt * 1.4; }
     if (U.flags.z > 0.001) {
       lava = min(1.4, lava + U.flags.z * wVolc * dt);
     }
@@ -509,21 +518,21 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     water += U.flags.y * drop * dt;
   }
 
-  // 7. Interactive God-Breath Sculpting Brush
+  // 7. Interactive Sculpting Brush
   let bStr = U.brush.w;
   if (abs(bStr) > 0.0005) {
     let bRad = max(0.25, U.brush.z);
     let bd = length(vec2<f32>(wx - U.brush.x, wz - U.brush.y));
     if (bd < bRad) {
-      let falloff = pow(1.0 - bd / bRad, 1.6);
+      let falloff = pow(1.0 - bd / bRad, 1.5);
       let kind = i32(U.brush2.x + 0.5);
       if (kind == 0) {
-        // [1] Scoop / Pour Earth (Soil + subtle mud)
+        // [1] Scoop & Pile Mud / Soil
         if (bStr > 0.0) {
-          soil = min(5.2, soil + bStr * falloff * dt * 2.2);
-          if (mudOn) { mud = min(3.0, mud + bStr * falloff * dt * 0.35); }
+          soil = min(5.2, soil + bStr * falloff * dt * 2.55);
+          if (mudOn) { mud = min(2.2, mud + bStr * falloff * dt * 0.85); }
         } else {
-          let rem = -bStr * falloff * dt * 2.4;
+          let rem = -bStr * falloff * dt * 2.5;
           let takeMud = min(mud, rem);
           mud -= takeMud;
           let rem2 = rem - takeMud;
@@ -535,14 +544,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       } else if (kind == 1) {
         // [2] Pour Water Spring (Shift drains)
         if (bStr > 0.0) {
-          water = min(0.75, water + bStr * falloff * dt * 0.42);
+          water = min(0.85, water + bStr * falloff * dt * 0.78);
         } else {
           water = max(0.0, water + bStr * falloff * dt * 1.6);
         }
       } else if (kind == 2) {
         // [3] Pour Lava (Shift cools into basalt)
         if (bStr > 0.0) {
-          lava = min(1.4, lava + bStr * falloff * dt * 0.85);
+          lava = min(1.4, lava + bStr * falloff * dt * 0.92);
           veg = max(0.0, veg - falloff * dt * 5.0);
         } else {
           let cool = min(lava, -bStr * falloff * dt * 3.0);
@@ -558,7 +567,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (bStr > 0.0) {
           let shift = diff * clamp(falloff * dt * 14.0, 0.0, 0.65);
           soil = clamp(soil + shift, 0.0, 5.2);
-          if (mudOn && sC > sea + 0.05) { mud = min(3.0, mud + falloff * dt * 0.12); }
+          if (mudOn && sC > sea + 0.05) { mud = min(2.2, mud + falloff * dt * 0.14); }
         } else {
           let bump = (hash21(vec2<f32>(f32(ix) * 0.5, f32(iz) * 0.5)) - 0.45) * 0.35 * falloff * dt * 3.0;
           soil = clamp(soil + bump, 0.0, 5.2);
@@ -685,22 +694,30 @@ struct FrameUni {
   cursor: vec4<f32>,     // x = brushRadius, y = brushKind, z = cursorActive, w = cursorShift
   camRight: vec4<f32>,   // xyz = cam right, w = viewportWidth
   camUp: vec4<f32>,      // xyz = cam up, w = viewportHeight
+  guide: vec4<f32>,      // x = guideX, y = guideZ, z = guideRadius, w = guideKind (0=off, 1=gold dam, 2=turquoise river)
 };
 
 fn aces(x: vec3<f32>) -> vec3<f32> {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-// Shared endless-ocean / tropical sky backdrop (exact match between SKY_WGSL and TERRAIN_WGSL horizon fade!)
+// Golden-hour tropical sky & sparkling cerulean ocean horizon (exact match between SKY_WGSL and TERRAIN_WGSL!)
 fn evalSky(uv: vec2<f32>, clinical: f32) -> vec3<f32> {
-  let baseSea = mix(vec3<f32>(0.06, 0.16, 0.28), vec3<f32>(0.020, 0.048, 0.095), clinical);
-  let horizon = mix(vec3<f32>(0.08, 0.22, 0.36), vec3<f32>(0.024, 0.062, 0.120), clinical);
-  let zenith  = mix(vec3<f32>(0.03, 0.10, 0.22), vec3<f32>(0.012, 0.028, 0.062), clinical);
-  var col = mix(baseSea, horizon, smoothstep(0.45, 0.80, uv.y));
-  col = mix(col, zenith, smoothstep(0.76, 1.0, uv.y));
-  let sunD = length((uv - vec2<f32>(0.84, 0.88)) * vec2<f32>(1.3, 1.0));
-  col += vec3<f32>(0.18, 0.13, 0.07) * exp(-sunD * 4.2) * (1.0 - clinical * 0.85);
-  return col;
+  let deepSea    = mix(vec3<f32>(0.05, 0.25, 0.48), vec3<f32>(0.020, 0.048, 0.095), clinical);
+  let midSea     = mix(vec3<f32>(0.10, 0.42, 0.68), vec3<f32>(0.024, 0.058, 0.112), clinical);
+  let skyHorizon = mix(vec3<f32>(0.46, 0.72, 0.88), vec3<f32>(0.030, 0.072, 0.135), clinical);
+  let zenith     = mix(vec3<f32>(0.18, 0.52, 0.84), vec3<f32>(0.014, 0.032, 0.070), clinical);
+  var col = mix(deepSea, midSea, smoothstep(0.06, 0.48, uv.y));
+  col = mix(col, skyHorizon, smoothstep(0.42, 0.72, uv.y));
+  col = mix(col, zenith, smoothstep(0.70, 1.0, uv.y));
+  let sunD = length((uv - vec2<f32>(0.83, 0.86)) * vec2<f32>(1.25, 1.0));
+  let sunWarm = vec3<f32>(1.0, 0.84, 0.50) * exp(-sunD * 3.4) * 0.44
+              + vec3<f32>(1.0, 0.96, 0.84) * exp(-sunD * 14.0) * 0.52;
+  let horizGold = vec3<f32>(1.0, 0.84, 0.58) * exp(-abs(uv.y - 0.70) * 9.0) * 0.16;
+  let cloudBand = smoothstep(0.72, 0.86, uv.y) * smoothstep(0.99, 0.86, uv.y);
+  let cloudWisp = smoothstep(0.28, 0.84, sin(uv.x * 7.2 + 0.7) * cos(uv.x * 3.1 - uv.y * 5.2) * 0.5 + 0.5);
+  col += (sunWarm + horizGold + vec3<f32>(0.24, 0.25, 0.26) * cloudBand * cloudWisp * 0.48) * (1.0 - clinical * 0.90);
+  return clamp(col, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 `;
 
@@ -897,7 +914,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     solidH(u32((iz0 + 2) * N + ix0))
   );
   let lapCurv = hAvg2 - solidY;
-  let ao = clamp(1.0 - max(0.0, lapCurv) * 7.8, 0.34, 1.0);
+  let ao = clamp(1.0 - max(0.0, lapCurv) * 6.2, 0.48, 1.0);
 
   var shadow = 1.0;
   if (rFade < 0.96 && solidY > sea - 0.15) {
@@ -911,120 +928,131 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
       let rayY = solidY + L.y * stepD + 0.032;
       let diff = hOcc - rayY;
       if (diff > 0.0) {
-        let pen = clamp(1.0 - diff * 4.4 / (0.26 + stepD * 0.34), 0.16, 1.0);
+        let pen = clamp(1.0 - diff * 3.8 / (0.28 + stepD * 0.36), 0.30, 1.0);
         shadow = min(shadow, pen);
       }
     }
   }
 
-  // ---- RICH HIGH-CONTRAST TROPICAL VOLCANIC PALETTE (LINEAR SPACE) ----
+  // ---- SUNLIT VOLCANIC PARADISE PALETTE (LINEAR SPACE) ----
   let detailN = vnoise(in.wPos.xz * 3.6);
   let microN = vnoise(in.wPos.xz * 12.5);
-  let strata = 0.84 + 0.16 * sin(solidY * 22.0 + in.wPos.x * 1.6 + detailN * 1.8);
+  let strata = 0.86 + 0.14 * sin(solidY * 22.0 + in.wPos.x * 1.6 + detailN * 1.8);
 
-  // 1. Dark Volcanic Basalt Cliffs (deep charcoal-obsidian slate)
-  let basaltBase = vec3<f32>(0.032, 0.038, 0.048) * (0.85 + 0.30 * detailN) * strata;
-  let cliffSlate = vec3<f32>(0.055, 0.060, 0.072) * strata;
+  // 1. Dark Glossy Volcanic Basalt Cliffs with Glowing Orange Magma Veins
+  let basaltBase = vec3<f32>(0.046, 0.050, 0.062) * (0.88 + 0.26 * detailN) * strata;
+  let cliffSlate = vec3<f32>(0.11, 0.098, 0.092) * strata;
   let basaltFactor = clamp(freshBasalt * 1.25 + smoothstep(0.32, 0.72, slopeVal) * 0.75, 0.0, 1.0);
   var matCol = mix(cliffSlate, basaltBase, basaltFactor);
-  var rough = 0.66;
+  var rough = mix(0.62, 0.38, basaltFactor);
   var emissive = vec3<f32>(0.0);
 
-  // Glowing orange thermal cracks on dark volcanic basalt where freshBasalt > 0.1
-  if (freshBasalt > 0.10 && lava < 0.025) {
-    let c1 = abs(sin(in.wPos.x * 14.0 + in.wPos.z * 9.5 + detailN * 3.0));
-    let c2 = abs(cos(in.wPos.z * 16.0 - in.wPos.x * 8.0 - detailN * 2.5));
-    let crack = smoothstep(0.86, 0.985, max(1.0 - c1, 1.0 - c2));
-    emissive += vec3<f32>(2.4, 0.52, 0.06) * crack * smoothstep(0.10, 0.75, freshBasalt) * 0.95;
+  // Glowing orange-gold magma crack veins on cooling dark basalt
+  if (freshBasalt > 0.08 && lava < 0.030) {
+    let c1 = abs(sin(in.wPos.x * 13.5 + in.wPos.z * 9.0 + detailN * 3.2));
+    let c2 = abs(cos(in.wPos.z * 15.5 - in.wPos.x * 8.2 - detailN * 2.6));
+    let crack = smoothstep(0.84, 0.985, max(1.0 - c1, 1.0 - c2));
+    let emberPulse = 0.85 + 0.15 * sin(t * 3.6 + in.wPos.x * 2.4 - in.wPos.z * 2.1);
+    let crackCol = mix(vec3<f32>(1.0, 0.42, 0.06), vec3<f32>(1.0, 0.90, 0.45), crack * 0.65);
+    emissive += crackCol * 2.6 * crack * smoothstep(0.08, 0.72, freshBasalt) * emberPulse;
   }
 
-  // 2. Warm Golden Beach Sand & Earthy Fertile Soil (recedes cleanly on steep cliffs!)
-  let cliffExpose = smoothstep(0.35, 0.78, slopeVal);
-  let soilMask = smoothstep(0.03, 0.22, soil) * (1.0 - cliffExpose * 0.88) * (1.0 - smoothstep(0.45, 0.85, freshBasalt) * 0.75);
-  let beachMask = smoothstep(sea + 0.26, sea - 0.03, solidY);
-  let inlandSoil = vec3<f32>(0.24, 0.15, 0.075) * (0.88 + 0.24 * microN);
-  let beachSand  = vec3<f32>(0.54, 0.39, 0.18) * (0.90 + 0.18 * microN); // renders as golden sand ~vec3(0.76,0.65,0.42) sRGB!
-  let soilCol = mix(inlandSoil, beachSand, beachMask * 0.86) * mix(1.0, 0.64, wetness * 0.65);
+  // 2. Warm Terracotta-Ochre Dry Soil & Sunlit Coastal Golden Sand
+  let cliffExpose = smoothstep(0.36, 0.80, slopeVal);
+  let soilMask = smoothstep(0.025, 0.20, soil) * (1.0 - cliffExpose * 0.84) * (1.0 - smoothstep(0.45, 0.85, freshBasalt) * 0.78);
+  let beachMask = smoothstep(sea + 0.32, sea - 0.03, solidY);
+  // Warm terracotta-ochre (renders sRGB ~vec3(0.68, 0.44, 0.26)) -> glossy wet chocolate-sienna when wet
+  let dryTerra  = vec3<f32>(0.42, 0.175, 0.064) * (0.90 + 0.20 * microN);
+  let wetSienna = vec3<f32>(0.18, 0.075, 0.032) * (0.90 + 0.18 * detailN);
+  let inlandSoil = mix(dryTerra, wetSienna, wetness * 0.72);
+  // Coastal golden sand (renders sRGB ~vec3(0.92, 0.82, 0.56))
+  let beachSand = vec3<f32>(0.78, 0.60, 0.27) * (0.92 + 0.14 * microN) * mix(1.0, 0.76, wetness * 0.55);
+  let soilCol = mix(inlandSoil, beachSand, beachMask * 0.90);
   matCol = mix(matCol, soilCol, soilMask);
-  rough = mix(rough, 0.78, soilMask);
+  rough = mix(rough, mix(0.76, 0.24, wetness * 0.75), soilMask);
 
-  // 3. Lush Emerald Tropical Vegetation with micro-canopy noise!
-  let vegMask = clamp(veg * (1.0 - cliffExpose * 0.92) * smoothstep(sea + 0.06, sea + 0.22, solidY), 0.0, 1.0);
+  // 3. Vibrant Sunlit Emerald Jungle with Dappled Canopy Highlights
+  let vegMask = clamp(veg * (1.0 - cliffExpose * 0.88) * smoothstep(sea + 0.07, sea + 0.24, solidY), 0.0, 1.0);
   let canopyN = 0.55 * vnoise(in.wPos.xz * 7.8) + 0.45 * microN;
-  let vegDeep   = vec3<f32>(0.022, 0.115, 0.028); // deep jungle shade -> sRGB ~(0.08, 0.32, 0.11)
-  let vegBright = vec3<f32>(0.078, 0.265, 0.052); // sunlit tropical canopy -> sRGB ~(0.20, 0.50, 0.16)
-  let vegCol = mix(vegDeep, vegBright, smoothstep(0.18, 0.86, canopyN));
-  matCol = mix(matCol, vegCol, vegMask * 0.95);
-  rough = mix(rough, 0.86, vegMask);
+  let vegDeep   = vec3<f32>(0.036, 0.21, 0.046);
+  let vegBright = vec3<f32>(0.165, 0.48, 0.072);
+  let vegCol = mix(vegDeep, vegBright, smoothstep(0.16, 0.84, canopyN));
+  matCol = mix(matCol, vegCol, vegMask * 0.96);
+  rough = mix(rough, 0.78, vegMask);
 
-  // 4. Warm Golden-Brown Wet Mud ONLY where mud > 0.03 (rivers, wet banks & coastal deltas!)
-  let mudMask = smoothstep(0.03, 0.14, mud);
-  let mudDeep = vec3<f32>(0.13, 0.068, 0.028); // rich wet chocolate/ochre -> sRGB ~(0.36, 0.23, 0.12)
-  let mudWarm = vec3<f32>(0.24, 0.135, 0.055);
-  let mudCol = mix(mudDeep, mudWarm, clamp(mud * 3.0, 0.0, 1.0) * (0.85 + 0.25 * detailN));
+  // 4. Rich Warm Terracotta-Ochre Mud -> Glossy Wet Chocolate-Sienna in Rivers & Deltas
+  let mudMask = smoothstep(0.025, 0.13, mud);
+  let mudDry = vec3<f32>(0.40, 0.165, 0.060);
+  let mudWet = vec3<f32>(0.19, 0.082, 0.034);
+  let mudCol = mix(mudDry, mudWet, clamp(wetness * 0.85 + 0.20, 0.0, 1.0)) * (0.88 + 0.24 * detailN);
   matCol = mix(matCol, mudCol, mudMask * 0.96);
-  rough = mix(rough, 0.25, mudMask);
+  rough = mix(rough, 0.16, mudMask);
 
-  // Crisp dark contour hint on steep raw canyons (enhances [T] toggle readability!)
-  matCol = mix(matCol, matCol * 0.82, contour * 0.18 * (1.0 - smoothstep(0.02, 0.10, water)));
+  // Crisp subtle contour hint (enhances [T] Mud vs Rigid Stone comparison readability!)
+  matCol = mix(matCol, matCol * 0.86, contour * 0.14 * (1.0 - smoothstep(0.02, 0.10, water)));
 
-  // 5. Vibrant Glowing Molten Lava (incandescent core + dark crust ridges!)
-  let lavaMask = smoothstep(0.005, 0.042, lava);
+  // 5. Incandescent Molten Lava & Caldera Ember Glow (vec3(1.0, 0.42, 0.06) -> vec3(1.0, 0.90, 0.45))
+  let lavaMask = smoothstep(0.005, 0.040, lava);
   if (lavaMask > 0.01) {
-    let flowWarp = vnoise(in.wPos.xz * 4.8 - vec2<f32>(t * 0.45, t * 0.35));
-    let crustPattern = vnoise(in.wPos.xz * 10.5 + vec2<f32>(flowWarp * 2.2, -t * 0.6));
-    let pulse = 0.88 + 0.12 * sin(t * 4.5 + in.wPos.x * 3.2 - in.wPos.z * 2.8);
-    let coreHeat = clamp(lava * 3.6, 0.0, 1.0) * pulse;
-    let crustRidge = smoothstep(0.58, 0.84, crustPattern) * (1.0 - coreHeat * 0.48);
-    let crustCol = vec3<f32>(0.04, 0.014, 0.008); // dark solidified magma crust
-    let magmaCore = mix(vec3<f32>(1.85, 0.32, 0.03), vec3<f32>(3.2, 0.95, 0.12), smoothstep(0.20, 0.90, coreHeat));
+    let flowWarp = vnoise(in.wPos.xz * 4.8 - vec2<f32>(t * 0.48, t * 0.36));
+    let crustPattern = vnoise(in.wPos.xz * 10.5 + vec2<f32>(flowWarp * 2.2, -t * 0.62));
+    let pulse = 0.88 + 0.12 * sin(t * 4.8 + in.wPos.x * 3.2 - in.wPos.z * 2.8);
+    let coreHeat = clamp(lava * 3.8, 0.0, 1.0) * pulse;
+    let crustRidge = smoothstep(0.60, 0.86, crustPattern) * (1.0 - coreHeat * 0.54);
+    let crustCol = vec3<f32>(0.045, 0.016, 0.010);
+    let magmaCore = mix(vec3<f32>(2.4, 0.58, 0.05), vec3<f32>(4.2, 2.55, 0.58), smoothstep(0.18, 0.88, coreHeat));
     matCol = mix(matCol, crustCol, lavaMask);
-    emissive = mix(emissive, magmaCore * (1.0 - crustRidge * 0.82), lavaMask * (0.62 + 0.38 * coreHeat));
-    rough = mix(rough, 0.30, lavaMask);
+    emissive = mix(emissive, magmaCore * (1.0 - crustRidge * 0.78), lavaMask * (0.68 + 0.32 * coreHeat));
+    rough = mix(rough, 0.28, lavaMask);
   }
 
-  // ---- PBR LIGHTING WITH REAL-TIME SHADOWS & AO ----
+  // ---- GOLDEN-HOUR PBR LIGHTING WITH REAL-TIME SHADOWS & AO ----
   let canopyBump = vec3<f32>((microN - 0.5) * 0.14, 0.0, (detailN - 0.5) * 0.14) * vegMask;
   let Nlit = normalize(Ns + canopyBump);
   let ndl = max(dot(Nlit, L), 0.0);
   let H = normalize(L + V);
-  let specPow = mix(16.0, 92.0, 1.0 - rough);
-  let spec = pow(max(dot(Nlit, H), 0.0), specPow) * (1.0 - rough) * (0.52 + 0.38 * mudMask) * shadow;
-  // Cool sky-ocean ambient in shadows + subtle warm ground bounce
-  let skyAmb = mix(vec3<f32>(0.045, 0.085, 0.155), vec3<f32>(0.15, 0.23, 0.34), Nlit.y * 0.5 + 0.5);
-  let bounce = vec3<f32>(0.055, 0.045, 0.030) * (1.0 - Nlit.y);
-  let sunLit = vec3<f32>(1.72, 1.52, 1.24) * ndl * shadow;
-  // Subtle rim highlight on dark volcanic basalt cliffs
-  let rim = pow(1.0 - max(dot(Nlit, V), 0.0), 3.2) * basaltFactor * 0.14 * (0.35 + 0.65 * shadow);
-  var lit = matCol * ((skyAmb + bounce) * ao + sunLit) + vec3<f32>(1.0, 0.95, 0.86) * spec + vec3<f32>(0.42, 0.34, 0.26) * rim + emissive;
+  let specPow = mix(18.0, 108.0, 1.0 - rough);
+  let spec = pow(max(dot(Nlit, H), 0.0), specPow) * (1.0 - rough) * (0.56 + 0.46 * mudMask) * shadow;
+  // Luminous tropical azure sky fill + warm golden ground bounce
+  let skyAmb = mix(vec3<f32>(0.11, 0.21, 0.34), vec3<f32>(0.30, 0.48, 0.66), Nlit.y * 0.5 + 0.5);
+  let bounce = vec3<f32>(0.11, 0.085, 0.052) * (1.0 - Nlit.y);
+  let sunLit = vec3<f32>(2.05, 1.82, 1.44) * ndl * shadow;
+  let rim = pow(1.0 - max(dot(Nlit, V), 0.0), 3.0) * basaltFactor * 0.18 * (0.40 + 0.60 * shadow);
+  var lit = matCol * ((skyAmb + bounce) * ao + sunLit) + vec3<f32>(1.0, 0.96, 0.86) * spec + vec3<f32>(0.62, 0.44, 0.28) * rim + emissive;
 
-  // 6. Crystal-Clear Tropical Ocean & Rivers (Sapphire -> Vivid Turquoise Lagoons + Crisp Foam)
-  if (water > 0.006) {
-    let wAlpha = smoothstep(0.006, 0.055, water);
+  // 6. Sparkling Mediterranean Sapphire Ocean -> Bright Turquoise Reef + Animated Surf Foam
+  if (water > 0.005) {
+    let wAlpha = smoothstep(0.005, 0.048, water);
     let rip1 = sin(in.wPos.x * 5.2 + t * 2.6 + in.dyn.z * 2.2) * cos(in.wPos.z * 4.8 - t * 2.2 + in.dyn.w * 2.2);
     let rip2 = sin((in.wPos.x - in.wPos.z) * 8.4 - t * 3.4);
-    let Nrip = normalize(Nw + vec3<f32>(rip1 * 0.042, 0.0, rip2 * 0.042));
-    let fresnel = pow(1.0 - max(dot(Nrip, V), 0.0), 3.8);
-    let depthTint = smoothstep(0.02, 0.62, water);
-    // Vivid shallow turquoise lagoon -> deep sapphire ocean (linear space!)
-    let shallowCol = vec3<f32>(0.015, 0.30, 0.34); // sRGB ~(0.06, 0.58, 0.62)
-    let deepCol    = vec3<f32>(0.006, 0.036, 0.105); // sRGB ~(0.02, 0.15, 0.30)
-    let siltCol    = vec3<f32>(0.18, 0.15, 0.075);
+    let Nrip = normalize(Nw + vec3<f32>(rip1 * 0.045, 0.0, rip2 * 0.045));
+    let fresnel = pow(1.0 - max(dot(Nrip, V), 0.0), 3.4);
+    let depthTint = smoothstep(0.02, 0.58, water);
+    // Bright reef turquoise -> rich Mediterranean sapphire (linear space!)
+    let shallowCol = vec3<f32>(0.028, 0.52, 0.58);
+    let deepCol    = vec3<f32>(0.012, 0.105, 0.32);
+    let siltCol    = vec3<f32>(0.32, 0.19, 0.085);
     var waterCol = mix(shallowCol, deepCol, depthTint);
-    waterCol = mix(waterCol, siltCol, clamp(mud * 2.6 + sedFlux * 0.35, 0.0, 0.52));
+    waterCol = mix(waterCol, siltCol, clamp(mud * 2.4 + sedFlux * 0.32, 0.0, 0.48));
+    // Sunlit seabed caustics shimmer in the shallow turquoise lagoon
+    let causA = sin(in.wPos.x * 9.5 + t * 2.2) * cos(in.wPos.z * 9.2 - t * 1.9);
+    let causB = sin((in.wPos.x + in.wPos.z) * 7.8 - t * 2.6);
+    let caustics = pow(clamp(0.5 + 0.5 * causA * causB, 0.0, 1.0), 3.0) * (1.0 - depthTint) * 0.38;
     let wNdl = max(dot(Nrip, L), 0.0);
-    let wShadow = mix(shadow, 1.0, smoothstep(0.15, 0.55, water));
+    let wShadow = mix(shadow, 1.0, smoothstep(0.12, 0.50, water));
     let wH = normalize(L + V);
-    let wSpec = pow(max(dot(Nrip, wH), 0.0), 128.0) * 1.45 * wShadow;
-    // Crisp thin white shoreline surf foam + fast river rapids
-    let surfWave = 0.72 + 0.28 * sin(t * 3.0 + in.wPos.x * 4.0 + in.wPos.z * 3.5);
-    let shoreFoam = smoothstep(0.058, 0.010, water) * smoothstep(0.004, 0.014, water) * 0.58 * surfWave;
-    let rapidFoam = clamp((speed - 1.1) * 0.24, 0.0, 0.36);
-    let foam = clamp(shoreFoam + rapidFoam, 0.0, 0.68);
-    let refractMix = clamp(0.32 + depthTint * 0.62, 0.0, 0.94);
-    let wLit = mix(lit, waterCol * (0.34 + 0.95 * wNdl * wShadow), refractMix);
-    let skyRefl = vec3<f32>(0.14, 0.32, 0.48);
-    let wFinal = mix(wLit, skyRefl, fresnel * 0.42) + vec3<f32>(1.0, 0.97, 0.90) * wSpec + vec3<f32>(0.92, 0.97, 1.0) * foam * 0.62;
+    let wSpec = pow(max(dot(Nrip, wH), 0.0), 112.0) * 1.85 * wShadow;
+    // Crisp animated white shoreline surf foam around h ~ seaLevel + fast river rapids
+    let surfPhase = sin(t * 2.9 - water * 40.0 + in.wPos.x * 2.1 + in.wPos.z * 2.3);
+    let surfEdge = smoothstep(0.082, 0.010, water) * smoothstep(0.002, 0.012, water);
+    let surfWave2 = smoothstep(0.068, 0.036, water) * smoothstep(0.018, 0.036, water) * smoothstep(0.15, 0.85, surfPhase);
+    let shoreFoam = clamp(surfEdge * (0.68 + 0.32 * surfPhase) + surfWave2 * 0.62, 0.0, 0.94);
+    let rapidFoam = clamp((speed - 0.95) * 0.28, 0.0, 0.45);
+    let foam = clamp(shoreFoam + rapidFoam, 0.0, 0.95);
+    let refractMix = clamp(0.36 + depthTint * 0.58, 0.0, 0.94);
+    let wLit = mix(lit, (waterCol + vec3<f32>(0.18, 0.52, 0.54) * caustics) * (0.46 + 1.05 * wNdl * wShadow), refractMix);
+    let skyRefl = vec3<f32>(0.34, 0.64, 0.86);
+    let wFinal = mix(wLit, skyRefl, fresnel * 0.46) + vec3<f32>(1.0, 0.97, 0.88) * wSpec + vec3<f32>(1.05, 1.08, 1.12) * foam * 0.82;
     lit = mix(lit, wFinal, wAlpha);
   }
 
@@ -1142,7 +1170,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 }
 `;
 
-// 4. Instanced 3D Props Shader (Huts, Houses, Castles, Tropical Trees, Settlers, Windows & Steam)
+// 4. Instanced 3D Props Shader (Villages, Windmill, 3-Tier Tropical Trees, Curved Trunks, Boats, Settlers & Sparkles)
 const PROP_WGSL = FRAME_UNI_WGSL + /* wgsl */ `
 @group(0) @binding(0) var<uniform> F: FrameUni;
 
@@ -1152,7 +1180,7 @@ struct VertIn {
 };
 struct InstIn {
   @location(2) posScale: vec4<f32>, // xyz = world origin, w = yaw
-  @location(3) sizeKind: vec4<f32>, // xyz = scale, w = kind (0 box, 1 pyramid/roof, 2 emissive window/puff, 3 tree canopy)
+  @location(3) sizeKind: vec4<f32>, // xyz = scale, w = kind (0 box, 1 roof, 2 emissive, 3 foliage tier, 4 curved trunk, 5 boat hull)
   @location(4) color: vec4<f32>,    // rgb + alpha
 };
 
@@ -1171,23 +1199,35 @@ fn vs(v: VertIn, inst: InstIn) -> VsOut {
   var n = v.norm;
   let k = inst.sizeKind.w;
   if (k > 0.5 && k < 1.5 && p.y > 0.5) {
-    // Taper top into pitched roof/pyramid
+    // Pitched roof / pyramid spire
     p.x *= 0.06;
     p.z *= 0.06;
-    n = normalize(vec3<f32>(v.pos.x, 0.65, v.pos.z));
-  } else if (k >= 2.5) {
-    // Lush tropical tree crown taper + gentle island breeze sway
+    n = normalize(vec3<f32>(v.pos.x, 0.68, v.pos.z));
+  } else if (k >= 2.5 && k < 3.5) {
+    // Lush layered tropical canopy tier with gentle breeze sway
     if (p.y > 0.5) {
-      p.x *= 0.34;
-      p.z *= 0.34;
-      let sway = sin(F.camPos.w * 2.1 + inst.posScale.x * 1.4 + inst.posScale.z * 0.9) * 0.09;
+      p.x *= 0.36;
+      p.z *= 0.36;
+      let sway = sin(F.camPos.w * 2.2 + inst.posScale.x * 1.4 + inst.posScale.z * 0.9) * 0.085;
       p.x += sway;
-      n = normalize(vec3<f32>(v.pos.x * 0.7, 0.82, v.pos.z * 0.7));
+      n = normalize(vec3<f32>(v.pos.x * 0.65, 0.84, v.pos.z * 0.65));
     } else {
-      p.x *= 0.78;
-      p.z *= 0.78;
-      n = normalize(vec3<f32>(v.pos.x, 0.25, v.pos.z));
+      p.x *= 0.96;
+      p.z *= 0.96;
+      n = normalize(vec3<f32>(v.pos.x, 0.32, v.pos.z));
     }
+  } else if (k >= 3.5 && k < 4.5) {
+    // Curved & tapered tropical palm/jungle trunk
+    let taper = mix(1.05, 0.48, p.y);
+    let curve = sin(p.y * 1.5708) * 0.42;
+    p.x = p.x * taper + curve;
+    p.z *= taper;
+  } else if (k >= 4.5) {
+    // Tapered wooden fishing boat hull (flared top, pointed bow/stern along local Z)
+    let flare = mix(0.68, 1.08, p.y);
+    let endTaper = mix(0.56, 1.0, 1.0 - abs(v.pos.z) * 1.15);
+    p.x *= flare * endTaper;
+    p.y += select(0.0, 0.14 * abs(v.pos.z), p.y > 0.5);
   }
   p = p * inst.sizeKind.xyz;
   let cy = cos(inst.posScale.w);
@@ -1207,21 +1247,21 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
   let N = normalize(in.wNorm);
   let L = normalize(F.lightDir.xyz);
   let ndl = max(dot(N, L), 0.0);
-  let baseAo = mix(0.76, 1.06, in.localY);
-  if (in.kind >= 2.5) {
-    // Sunlit tropical foliage with warm leaf translucency & shaded underside
-    let wrap = max(0.0, dot(N, L) * 0.65 + 0.35);
-    let amb = vec3<f32>(0.24, 0.34, 0.36);
-    let sun = vec3<f32>(0.96, 0.92, 0.76) * wrap;
+  let baseAo = mix(0.82, 1.08, in.localY);
+  if (in.kind >= 2.5 && in.kind < 3.5) {
+    // Bright sunlit tropical foliage with warm leaf translucency
+    let wrap = max(0.0, dot(N, L) * 0.62 + 0.38);
+    let amb = vec3<f32>(0.34, 0.46, 0.44);
+    let sun = vec3<f32>(1.04, 0.96, 0.78) * wrap;
     return vec4<f32>(clamp(in.color.rgb * (amb + sun) * baseAo, vec3<f32>(0.0), vec3<f32>(1.0)), in.color.a);
   }
-  let amb = mix(vec3<f32>(0.26, 0.33, 0.44), vec3<f32>(0.42, 0.48, 0.58), N.y * 0.5 + 0.5);
-  let sun = vec3<f32>(1.02, 0.94, 0.82) * ndl;
+  let amb = mix(vec3<f32>(0.36, 0.44, 0.56), vec3<f32>(0.54, 0.60, 0.68), N.y * 0.5 + 0.5);
+  let sun = vec3<f32>(1.06, 0.96, 0.82) * ndl;
   return vec4<f32>(clamp(in.color.rgb * (amb + sun) * baseAo, vec3<f32>(0.0), vec3<f32>(1.0)), in.color.a);
 }
 `;
 
-// 5. Terrain-Hugging 3D Glowing God-Breath Brush Ring Shader (reads geoBuf directly on GPU!)
+// 5. Terrain-Hugging 3D Glowing Brush Ring + Pulsing Quest Guide Rings (reads geoBuf directly on GPU!)
 const RING_WGSL = FRAME_UNI_WGSL + /* wgsl */ `
 @group(0) @binding(0) var<uniform> F: FrameUni;
 @group(0) @binding(1) var<storage, read> geoBuf: array<vec4<f32>>;
@@ -1244,10 +1284,8 @@ fn heightAtWorld(wx: f32, wz: f32) -> f32 {
 }
 
 @vertex
-fn vs(@builtin(vertex_index) vid: u32) -> VsOut {
-  if (F.cursor.z < 0.5) {
-    return VsOut(vec4<f32>(2.0, 2.0, 2.0, 1.0), vec4<f32>(0.0));
-  }
+fn vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VsOut {
+  let off = VsOut(vec4<f32>(2.0, 2.0, 2.0, 1.0), vec4<f32>(0.0));
   let segs = 64u;
   let seg = vid / 6u;
   let c = vid % 6u;
@@ -1255,20 +1293,49 @@ fn vs(@builtin(vertex_index) vid: u32) -> VsOut {
   let a1 = (f32(seg + 1u) / f32(segs)) * 6.2831853;
   let ang = select(a0, a1, c == 1u || c == 3u || c == 4u);
   let outer = (c == 2u || c == 4u || c == 5u);
-  let rBase = F.cursor.x;
-  let r = rBase + select(-0.075, 0.075, outer);
-  let wx = F.grid.z + cos(ang) * r;
-  let wz = F.grid.w + sin(ang) * r;
-  let wy = heightAtWorld(wx, wz) + 0.09;
+  let t = F.camPos.w;
 
-  var col = vec3<f32>(0.98, 0.76, 0.24); // 0: earth amber
-  let kind = u32(F.cursor.y + 0.5);
-  if (kind == 1u) { col = vec3<f32>(0.18, 0.88, 1.0); }      // 1: water cyan
-  else if (kind == 2u) { col = vec3<f32>(1.0, 0.36, 0.12); } // 2: lava orange-red
-  else if (kind == 3u) { col = vec3<f32>(0.24, 0.94, 0.56); }// 3: flatten emerald
-  if (F.cursor.w > 0.5) { col = mix(col, vec3<f32>(1.0, 0.24, 0.36), 0.68); }
-  let pulse = 0.78 + 0.22 * sin(F.camPos.w * 6.5 + ang * 4.0);
-  return VsOut(F.viewProj * vec4<f32>(wx, wy, wz, 1.0), vec4<f32>(col * pulse, 0.92));
+  if (iid == 0u) {
+    // Player sculpting brush cursor ring
+    if (F.cursor.z < 0.5) { return off; }
+    let r = F.cursor.x + select(-0.075, 0.075, outer);
+    let wx = F.grid.z + cos(ang) * r;
+    let wz = F.grid.w + sin(ang) * r;
+    let wy = heightAtWorld(wx, wz) + 0.09;
+
+    var col = vec3<f32>(1.0, 0.78, 0.24); // 0: mud/earth gold
+    let kind = u32(F.cursor.y + 0.5);
+    if (kind == 1u) { col = vec3<f32>(0.14, 0.92, 1.0); }      // 1: water turquoise
+    else if (kind == 2u) { col = vec3<f32>(1.0, 0.40, 0.10); } // 2: lava orange
+    if (F.cursor.w > 0.5) { col = mix(col, vec3<f32>(1.0, 0.24, 0.36), 0.68); }
+    let pulse = 0.80 + 0.20 * sin(t * 6.5 + ang * 4.0);
+    return VsOut(F.viewProj * vec4<f32>(wx, wy, wz, 1.0), vec4<f32>(col * pulse, 0.94));
+  }
+
+  // Pulsing Quest Target Guide Rings (iid == 1u outer ring, iid == 2u inner rotating dashed arc)
+  if (F.guide.w < 0.5) { return off; }
+  let isWaterGuide = F.guide.w > 1.5;
+  let baseCol = select(vec3<f32>(1.0, 0.84, 0.16), vec3<f32>(0.14, 0.95, 0.96), isWaterGuide);
+
+  if (iid == 1u) {
+    let breath = 0.94 + 0.08 * sin(t * 4.2);
+    let r = F.guide.z * breath + select(-0.14, 0.14, outer);
+    let wx = F.guide.x + cos(ang) * r;
+    let wz = F.guide.y + sin(ang) * r;
+    let wy = heightAtWorld(wx, wz) + 0.12;
+    let glow = 0.82 + 0.18 * sin(t * 5.0 - ang * 3.0);
+    return VsOut(F.viewProj * vec4<f32>(wx, wy, wz, 1.0), vec4<f32>(baseCol * glow, 0.94));
+  } else {
+    // Rotating inner dashed beacon arc hovering gently above the terrain target
+    // Test segment-constant a0 so all 6 vertices of a skipped quad discard together cleanly
+    let dash = sin(a0 * 6.0 - t * 3.6);
+    if (dash < -0.15) { return off; }
+    let r = F.guide.z * 0.64 + select(-0.085, 0.085, outer);
+    let wx = F.guide.x + cos(ang) * r;
+    let wz = F.guide.y + sin(ang) * r;
+    let wy = heightAtWorld(wx, wz) + 0.26 + 0.07 * sin(t * 4.2);
+    return VsOut(F.viewProj * vec4<f32>(wx, wy, wz, 1.0), vec4<f32>(mix(baseCol, vec3<f32>(1.0), 0.35), 0.86));
+  }
 }
 
 @fragment
@@ -1379,7 +1446,7 @@ export function createWebGpuIslandSim(device, glCanvas) {
   const simUniBuf = mkBuf(SIM_UNI_BYTES, GPUBufferUsage.UNIFORM);
   const simUniData = new Float32Array(SIM_UNI_BYTES / 4);
 
-  const FRAME_UNI_BYTES = 64 + 7 * 16;
+  const FRAME_UNI_BYTES = 64 + 8 * 16;
   const frameUniBuf = mkBuf(FRAME_UNI_BYTES, GPUBufferUsage.UNIFORM);
   const frameUniData = new Float32Array(FRAME_UNI_BYTES / 4);
 
@@ -1401,10 +1468,10 @@ export function createWebGpuIslandSim(device, glCanvas) {
   }
   const terrainIdxBuf = mkBuf(terrainIndices, GPUBufferUsage.INDEX);
 
-  // Instanced 3D props (settlements, tropical trees, settlers, steam puffs)
+  // Instanced 3D props (settlements, tropical trees, boats, settlers, sparkles & steam puffs)
   const cubeVerts = unitCubeMesh();
   const cubeVertBuf = mkBuf(cubeVerts, GPUBufferUsage.VERTEX);
-  const MAX_PROPS = 768;
+  const MAX_PROPS = 1024;
   const propInstBuf = mkBuf(MAX_PROPS * 48, GPUBufferUsage.VERTEX);
 
   // ---- Compute Pipelines ----
@@ -1790,6 +1857,10 @@ export function createWebGpuIslandSim(device, glCanvas) {
     frameUniData[35] = s.cursorShift ? 1 : 0;
     frameUniData[36] = basis.right[0]; frameUniData[37] = basis.right[1]; frameUniData[38] = basis.right[2]; frameUniData[39] = w;
     frameUniData[40] = basis.up[0]; frameUniData[41] = basis.up[1]; frameUniData[42] = basis.up[2]; frameUniData[43] = h;
+    frameUniData[44] = s.guideX ?? 0;
+    frameUniData[45] = s.guideZ ?? 0;
+    frameUniData[46] = s.guideRadius ?? 1.5;
+    frameUniData[47] = s.guideKind ?? 0;
     device.queue.writeBuffer(frameUniBuf, 0, frameUniData);
 
     let propCount = 0;
@@ -1805,7 +1876,7 @@ export function createWebGpuIslandSim(device, glCanvas) {
         resolveTarget: ctx.getCurrentTexture().createView(),
         loadOp: "clear",
         storeOp: "discard",
-        clearValue: { r: 0.06, g: 0.16, b: 0.28, a: 1 },
+        clearValue: { r: 0.08, g: 0.34, b: 0.58, a: 1 },
       }],
       depthStencilAttachment: {
         view: depthTex.createView(),
@@ -1842,11 +1913,11 @@ export function createWebGpuIslandSim(device, glCanvas) {
       pass.draw(cubeVerts.length / 6, propCount);
     }
 
-    // 5. Terrain-Hugging Glowing 3D God-Breath Brush Ring
-    if (s.cursorActive) {
+    // 5. Terrain-Hugging Glowing Brush Ring + Pulsing Quest Guide Rings
+    if (s.cursorActive || (s.guideKind ?? 0) > 0) {
       pass.setPipeline(ringPipe);
       pass.setBindGroup(0, bgRing[ping]);
-      pass.draw(64 * 6);
+      pass.draw(64 * 6, 3);
     }
 
     pass.end();

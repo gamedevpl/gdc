@@ -101,7 +101,36 @@ uniform float uTime;
 uniform vec3 uLightDir;
 uniform vec3 uAmbLow;
 uniform vec3 uAmbHigh;
+uniform vec4 uFog; // rgb = fog color (sRGB), a = fogStart (>0 enables horizon fog)
+uniform float uFogEnd;
 out vec4 fragColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+float fbm2(vec2 p) {
+  float v = 0.0;
+  v += 0.55 * vnoise(p);
+  p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.03;
+  v += 0.30 * vnoise(p);
+  p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.07;
+  v += 0.15 * vnoise(p);
+  return v;
+}
 
 float calcShadow(vec4 sp, float ndl) {
   vec3 p = sp.xyz / sp.w * 0.5 + 0.5;
@@ -153,34 +182,41 @@ void main() {
     emissive = base * 1.25 * p;
     rough = 0.14;
   } else if (vMat < 3.5) {
-    // 3: Stylized sunlit ocean with multi-directional waves, Fresnel & delicate caustic glints
+    // 3: Stylized organic sunlit ocean (non-periodic FBM ripples, Fresnel sky tint & crisp specular glints)
     vec2 wp = vPos.xz;
-    float w1 = sin(dot(wp, vec2(1.45, 0.92)) + uTime * 1.7);
-    float w2 = sin(dot(wp, vec2(-1.12, 1.85)) - uTime * 1.35);
-    float w3 = sin(dot(wp, vec2(2.65, -2.10)) + uTime * 2.25);
-    float w4 = sin(dot(wp, vec2(-3.20, -1.75)) + uTime * 2.8);
-    float swell = (w1 + w2) * 0.5;
-    float ridge = smoothstep(0.62, 0.98, abs(w1 * 0.45 + w3 * 0.35 + w4 * 0.20));
-    N = normalize(N + vec3((w1 - w3) * 0.06, 0.0, (w2 + w4) * 0.06));
-    float fres = pow(1.0 - max(dot(N, V), 0.0), 3.2);
-    vec3 deep = base * vec3(0.72, 0.86, 1.02);
-    vec3 shallow = base * vec3(1.08, 1.18, 1.14);
-    albedo = mix(deep, shallow, 0.45 + 0.35 * swell);
-    albedo = mix(albedo, uAmbHigh * 0.95 + vec3(0.08, 0.16, 0.24), fres * 0.42);
-    emissive = vec3(0.06, 0.22, 0.28) * ridge * 0.42;
-    rough = 0.14;
+    vec2 flowA = wp * 0.42 + vec2(uTime * 0.22, -uTime * 0.16);
+    vec2 flowB = wp * 0.88 + vec2(-uTime * 0.28, uTime * 0.21);
+    float nA = fbm2(flowA);
+    float nB = fbm2(flowB);
+    float eps = 0.18;
+    float nx = fbm2(flowA + vec2(eps, 0.0)) - nA + 0.55 * (fbm2(flowB + vec2(eps, 0.0)) - nB);
+    float nz = fbm2(flowA + vec2(0.0, eps)) - nA + 0.55 * (fbm2(flowB + vec2(0.0, eps)) - nB);
+    N = normalize(vec3(-nx * 0.45, 1.0, -nz * 0.45));
+    float fres = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+    float distCenter = length(wp);
+    float depthTint = smoothstep(5.5, 22.0, distCenter);
+    vec3 shallowCol = mix(base * vec3(0.86, 1.18, 1.12), vec3(0.08, 0.46, 0.56), 0.38);
+    vec3 deepCol = mix(base * vec3(0.42, 0.66, 0.92), vec3(0.03, 0.16, 0.34), 0.45);
+    albedo = mix(shallowCol, deepCol, depthTint);
+    albedo *= 0.92 + 0.16 * nA;
+    albedo = mix(albedo, uAmbHigh * 0.92 + vec3(0.10, 0.22, 0.34), fres * 0.52);
+    // Subtle sun-glitter crests (sharp, never polka dots)
+    float crest = smoothstep(0.68, 0.86, nB) * smoothstep(0.50, 0.72, nA);
+    emissive = vec3(0.32, 0.46, 0.52) * crest * (0.28 + 0.40 * (1.0 - depthTint));
+    rough = 0.11;
   } else if (vMat < 4.5) {
-    // 4: Organic terrain with soft meadow variation & stratified cliff sides
-    float n1 = sin(vPos.x * 2.9 + vPos.z * 2.1) * cos(vPos.x * 1.7 - vPos.z * 3.3);
-    float n2 = sin(vPos.x * 7.3 - vPos.z * 6.1) * 0.5;
-    if (N.y > 0.65) {
-      albedo = base * (0.94 + 0.07 * n1 + 0.03 * n2);
-      rough = 0.78;
+    // 4: Organic painterly terrain with soft meadow FBM & warm stratified cliff sides
+    float n1 = fbm2(vPos.xz * 0.65);
+    float n2 = vnoise(vPos.xz * 2.4);
+    if (N.y > 0.62) {
+      albedo = base * (0.88 + 0.20 * n1 + 0.06 * n2);
+      // Warm sunlit slope tint + subtle coastal darkening
+      rough = 0.82;
     } else {
-      float strata = 0.86 + 0.14 * sin(vPos.y * 16.0 + n1 * 1.4);
-      vec3 earthSide = mix(base * 0.62, vec3(0.24, 0.18, 0.13), 0.45);
+      float strata = 0.82 + 0.20 * sin(vPos.y * 13.5 + n1 * 3.2);
+      vec3 earthSide = mix(base * 0.58, vec3(0.28, 0.21, 0.15), 0.48);
       albedo = earthSide * strata;
-      rough = 0.86;
+      rough = 0.88;
     }
   } else {
     // 5: Safety chevron trim
@@ -199,7 +235,17 @@ void main() {
            + vec3(1.0, 0.98, 0.94) * spec * (0.35 + 0.65 * sh)
            + emissive;
   lit = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
-  fragColor = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+  vec3 srgb = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2));
+  if (uFog.a > 0.001) {
+    float camD = length(vPos - uCamPos);
+    float radD = length(vPos.xz);
+    float fogF = max(
+      smoothstep(uFog.a, uFogEnd, camD),
+      smoothstep(uFog.a * 0.78, uFogEnd * 0.78, radD)
+    );
+    srgb = mix(srgb, uFog.rgb, clamp(fogF, 0.0, 1.0));
+  }
+  fragColor = vec4(srgb, 1.0);
 }
 `;
 
@@ -264,13 +310,22 @@ uniform vec3 uLightDir;
 uniform vec3 uAmbLow;
 uniform vec3 uAmbHigh;
 uniform float uAlpha;
+uniform vec4 uFog;
+uniform float uFogEnd;
 out vec4 fragColor;
 
 float calcShadow(vec4 sp, float ndl) {
   vec3 p = sp.xyz / sp.w * 0.5 + 0.5;
   if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
   float bias = max(0.0024 * (1.0 - ndl), 0.0009);
-  return (p.z - bias <= texture(uShadowMap, p.xy).r) ? 1.0 : 0.0;
+  vec2 tex = 1.0 / vec2(textureSize(uShadowMap, 0));
+  float s = 0.0;
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      s += (p.z - bias <= texture(uShadowMap, p.xy + vec2(x, y) * tex).r) ? 1.0 : 0.0;
+    }
+  }
+  return s / 9.0;
 }
 
 void main() {
@@ -291,7 +346,12 @@ void main() {
   if (vRough < 0.08 && uAlpha > 0.85) lit += pow(max(vCol, vec3(0.01)), vec3(1.5)) * 1.75;
   if (uAlpha < 0.95) lit += base * 0.75;
   lit = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
-  fragColor = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), uAlpha);
+  vec3 srgb = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2));
+  if (uFog.a > 0.001) {
+    float fogF = smoothstep(uFog.a, uFogEnd, length(vPos - uCamPos));
+    srgb = mix(srgb, uFog.rgb, clamp(fogF * 0.72, 0.0, 1.0));
+  }
+  fragColor = vec4(srgb, uAlpha);
 }
 `;
 
@@ -441,10 +501,87 @@ export function drawMobilePill(ctx, text, color, cssW) {
   ctx.restore();
 }
 
+// Clean single-objective progression pill (top-right / top-center clear of left card).
+export function drawMissionPill(ctx, {
+  step = 1,
+  total = 3,
+  title = "",
+  sub = "",
+  progress = null, // 0..1 optional bar
+  accent = "#fbbf24",
+  done = false,
+  cssW = 1280,
+} = {}) {
+  if (document.body.classList.contains("no-hud") || !title) return;
+  const compact = cssW < 760;
+  ctx.save();
+  const cardRight = compact ? 12 : 346;
+  const availW = Math.max(220, cssW - cardRight - 20);
+  const w = Math.min(compact ? cssW - 24 : 440, availW);
+  const h = sub ? (progress != null ? 58 : 48) : (progress != null ? 44 : 36);
+  const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 54;
+  const x = compact ? (cssW - w) * 0.5 : cardRight + (availW - w) * 0.5;
+  const y = Math.max(compact ? 62 : 66, Math.round(hdrBottom) + 12);
+
+  // Soft translucent obsidian glass pill
+  ctx.fillStyle = "rgba(11, 16, 30, 0.84)";
+  ctx.strokeStyle = done ? "rgba(74, 222, 128, 0.85)" : accent;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  // Step dots on the left
+  const dotX0 = x + 16;
+  const dotY = y + 18;
+  for (let i = 0; i < total; i++) {
+    const filled = done || i < step;
+    const active = !done && i === step - 1;
+    ctx.beginPath();
+    ctx.arc(dotX0 + i * 13, dotY, active ? 4.2 : 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = done ? "#4ade80" : (filled ? accent : "rgba(148, 163, 184, 0.30)");
+    ctx.fill();
+  }
+
+  // Title text
+  const textX = dotX0 + total * 13 + 8;
+  const textMaxW = x + w - textX - 14;
+  ctx.font = "800 12.5px system-ui, -apple-system, sans-serif";
+  ctx.fillStyle = done ? "#86efac" : "#f8fafc";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(title, textX, dotY + 0.5, textMaxW);
+
+  if (sub) {
+    ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+    ctx.fillStyle = "rgba(203, 213, 225, 0.88)";
+    ctx.fillText(sub, textX, dotY + 18, textMaxW);
+  }
+
+  if (progress != null) {
+    const barX = textX;
+    const barY = y + h - 10;
+    const barW = textMaxW;
+    ctx.fillStyle = "rgba(148, 163, 184, 0.20)";
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, 4, 2);
+    ctx.fill();
+    ctx.fillStyle = done ? "#4ade80" : accent;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW * clamp(progress, 0, 1), 4, 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export function createStudioRenderer(gl, {
   skyTop = [0.025, 0.036, 0.075],
   skyMid = [0.058, 0.072, 0.135],
   skyBot = [0.100, 0.075, 0.135],
+  fogColor = null,
+  fogStart = 0,
+  fogEnd = 62,
   lightDir = [0.34, 0.88, 0.34],
   ambLow = [0.11, 0.12, 0.19],
   ambHigh = [0.34, 0.38, 0.52],
@@ -521,6 +658,8 @@ export function createStudioRenderer(gl, {
     wLDir: gl.getUniformLocation(worldProg, "uLightDir"),
     wALow: gl.getUniformLocation(worldProg, "uAmbLow"),
     wAHigh: gl.getUniformLocation(worldProg, "uAmbHigh"),
+    wFog: gl.getUniformLocation(worldProg, "uFog"),
+    wFogEnd: gl.getUniformLocation(worldProg, "uFogEnd"),
     mVP: gl.getUniformLocation(meshProg, "uViewProj"),
     mLVP: gl.getUniformLocation(meshProg, "uLightVP"),
     mSh: gl.getUniformLocation(meshProg, "uShadowMap"),
@@ -533,6 +672,8 @@ export function createStudioRenderer(gl, {
     mLDir: gl.getUniformLocation(meshProg, "uLightDir"),
     mALow: gl.getUniformLocation(meshProg, "uAmbLow"),
     mAHigh: gl.getUniformLocation(meshProg, "uAmbHigh"),
+    mFog: gl.getUniformLocation(meshProg, "uFog"),
+    mFogEnd: gl.getUniformLocation(meshProg, "uFogEnd"),
     fVP: gl.getUniformLocation(fxProg, "uViewProj"),
     fTime: gl.getUniformLocation(fxProg, "uTime"),
   };
@@ -641,12 +782,21 @@ export function createStudioRenderer(gl, {
     },
   };
 
-  function drawFrame(w, h, cam, { time = 0, meshes = [], buildFx = null } = {}) {
+  function drawFrame(w, h, cam, { time = 0, meshes = [], buildFx = null, sky = null } = {}) {
     const aspect = w / Math.max(1, h);
     const basis = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist, cam.targetX, cam.targetY, cam.targetZ);
-    const proj = makePerspective((cam.fovDeg * Math.PI) / 180, aspect, 0.2, 130.0);
+    const proj = makePerspective((cam.fovDeg * Math.PI) / 180, aspect, 0.2, 160.0);
     const view = makeLookAt(basis.pos, basis.target, [0, 1, 0]);
     const viewProj = mulMat4(proj, view);
+    const curSkyTop = sky?.top || skyTop;
+    const curSkyMid = sky?.mid || skyMid;
+    const curSkyBot = sky?.bot || skyBot;
+    const curFogCol = sky?.fog || fogColor || curSkyBot;
+    const curFogStart = sky?.fogStart ?? fogStart;
+    const curFogEnd = sky?.fogEnd ?? fogEnd;
+    const curLightDir = sky?.lightDir || lightDir;
+    const curAmbLow = sky?.ambLow || ambLow;
+    const curAmbHigh = sky?.ambHigh || ambHigh;
 
     // 1. Dynamic 1024x1024 PCF Shadow Map Pass
     gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
@@ -679,9 +829,9 @@ export function createStudioRenderer(gl, {
     gl.viewport(0, 0, w, h);
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
     gl.useProgram(skyProg);
-    gl.uniform3fv(U.skyTop, skyTop);
-    gl.uniform3fv(U.skyMid, skyMid);
-    gl.uniform3fv(U.skyBot, skyBot);
+    gl.uniform3fv(U.skyTop, curSkyTop);
+    gl.uniform3fv(U.skyMid, curSkyMid);
+    gl.uniform3fv(U.skyBot, curSkyBot);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
@@ -699,9 +849,11 @@ export function createStudioRenderer(gl, {
       gl.uniform1i(U.wSh, 0);
       gl.uniform3fv(U.wCam, basis.pos);
       gl.uniform1f(U.wTime, time);
-      gl.uniform3fv(U.wLDir, lightDir);
-      gl.uniform3fv(U.wALow, ambLow);
-      gl.uniform3fv(U.wAHigh, ambHigh);
+      gl.uniform3fv(U.wLDir, curLightDir);
+      gl.uniform3fv(U.wALow, curAmbLow);
+      gl.uniform3fv(U.wAHigh, curAmbHigh);
+      gl.uniform4f(U.wFog, curFogCol[0], curFogCol[1], curFogCol[2], curFogStart);
+      gl.uniform1f(U.wFogEnd, curFogEnd);
       gl.bindVertexArray(worldVao);
       gl.drawArrays(gl.TRIANGLES, 0, worldVertCount);
     }
@@ -712,9 +864,11 @@ export function createStudioRenderer(gl, {
     gl.uniformMatrix4fv(U.mLVP, false, lightVP);
     gl.uniform1i(U.mSh, 0);
     gl.uniform3fv(U.mCam, basis.pos);
-    gl.uniform3fv(U.mLDir, lightDir);
-    gl.uniform3fv(U.mALow, ambLow);
-    gl.uniform3fv(U.mAHigh, ambHigh);
+    gl.uniform3fv(U.mLDir, curLightDir);
+    gl.uniform3fv(U.mALow, curAmbLow);
+    gl.uniform3fv(U.mAHigh, curAmbHigh);
+    gl.uniform4f(U.mFog, curFogCol[0], curFogCol[1], curFogCol[2], curFogStart);
+    gl.uniform1f(U.mFogEnd, curFogEnd);
 
     const drawMeshList = (translucent) => {
       if (translucent) {

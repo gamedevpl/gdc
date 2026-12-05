@@ -17,8 +17,8 @@ export const CODEX_ENTRIES = [
     thumb: "thumbs/viscous-mud-island.jpg",
     module: "./entries/viscous-mud-island/index.js",
     title: {
-      en: "Viscous Mud, Lava & Living Deltas (From Dust · WebGPU)",
-      pl: "Lepki muł, lawa i żywe delty (From Dust · WebGPU)",
+      en: "Viscous Mud, Lava & Living Deltas (WebGPU)",
+      pl: "Lepki muł, lawa i żywe delty (WebGPU)",
     },
     kicker: {
       en: "GOD GAME FLUIDS · PLAYABLE MINI-GAME #48",
@@ -26,15 +26,15 @@ export const CODEX_ENTRIES = [
     },
     question: {
       en: "How does one honey-like mud rule turn ugly grid canyons into meandering rivers, basalt dams, and fertile flat deltas where settlers build?",
-      pl: "Jak jedna reguła lepkiego mułu zamienia brzydkie kwadratowe kaniony w meandrujące rzeki, bazaltowe tamy i żyzne delty, na których rosną osady?",
+      pl: "Jak jedna reguła lepkiego mułu zamienia kanciaste kaniony w meandrujące rzeki, bazaltowe tamy i żyzne delty, na których rosną wioski?",
     },
     note: {
-      en: "Drag on the volcanic island to sculpt Earth, Water, or Lava on 65,536 live WebGPU cells. With Viscous Mud ON [T], rivers carve smooth banks and fertile green deltas where villages grow, while lava cools into dark basalt dams. Toggle [T] OFF for sharp square grid canyons; press [C] for a live geological slice.",
-      pl: "Przeciągnij po wulkanicznej wyspie, by rzeźbić Ziemię, Wodę i Lawę na 65 536 żywych komórkach WebGPU. Z Lepkim Mułem [T] rzeki tworzą miękkie zakola i żyzne delty pod wioski, a lawa zastyga w bazalt. Wyłącz [T], by zobaczyć kanciaste kaniony; [C] włącza przekrój geologiczny.",
+      en: "Follow the 3 quick steps on the sunlit volcanic island: dam the lava flow, carve a river down to the bay, then flip [T] to compare living viscous mud against dead rigid stone.",
+      pl: "Przejdź 3 szybkie kroki na wulkanicznej wyspie: zatrzymaj lawę tamą z mułu, wyżłób rzekę do zatoki, a potem przełącz [T], by porównać żywy lepki muł ze sztywną skałą.",
     },
     hint: {
-      en: "Drag = Sculpt · Shift = Erode · 1–4 = Earth/Water/Lava/Flat · T = Mud / Canyons · C = Slice · V = Erupt · E = GPU/CPU",
-      pl: "Przeciągnij = Rzeźb · Shift = Eroduj · 1–4 = Pędzle · T = Muł / Kaniony · C = Przekrój · V = Erupcja · E = GPU/CPU",
+      en: "Drag on Island = Sculpt · Right-Drag = Orbit · T = Mud vs Stone",
+      pl: "Przeciągnij po wyspie = Rzeźb · PPM = Kamera · T = Muł vs Skała",
     },
   },
   {
@@ -57,12 +57,12 @@ export const CODEX_ENTRIES = [
       pl: "Jak bestia może się nauczyć z klapsów, głaskania i podpatrywania twojej ręki, których celów unikać — bez zablokowania się na wszystko?",
     },
     note: {
-      en: "Click to stroke (+) the beast, Shift+click or [H] to slap (−), or drag food and boulders so it watches and imitates your hand. With Decision-Tree AI ON [T], two slaps teach it to skip all friendly towns while still raiding weak enemies. Flip [T] OFF for one Pavlovian weight — two slaps break its will completely.",
-      pl: "Kliknij, by pogłaskać (+) bestię, Shift+klik lub [H] daje klapsa (−), a rzucanie jedzeniem i głazami uczy ją przez naśladowanie. Z Drzewem Decyzji [T] dwa klapsy uczą omijać wszystkie własne wioski przy dalszych atakach na wrogów. Wyłącz [T] na jedną wagę Pawłowa — dwa klapsy paraliżują ją na dobre.",
+      en: "Train a giant guardian beast in 3 quick steps: slap it away from your village, pet it for raiding the enemy fort, then toggle [T] to see why one global penalty breaks its mind.",
+      pl: "Wytrenuj wielką bestię w 3 szybkich krokach: odgoń ją klapsem od swojej wioski, pogłaszcz za najazd na obóz wroga, a potem wyłącz [T], by zobaczyć paraliż bez drzewa decyzji.",
     },
     hint: {
-      en: "Click = Stroke · Shift+Click / H = Slap · Drag Prop = Toss · T = Tree / Pavlov · 1–3 = Attrs · F = Graph · V = Demo",
-      pl: "Klik = Pogłaszcz · Shift+Klik / H = Klaps · Przeciągnij = Rzuć · T = Drzewo / Pawłow · 1–3 = Cechy · F = Graf · V = Demo",
+      en: "Click Beast = Slap / Pet · Right-Drag = Orbit · T = Tree AI ON/OFF",
+      pl: "Kliknij bestię = Klaps / Pogłaszcz · PPM = Kamera · T = Drzewo AI",
     },
   },
   {
@@ -85,12 +85,12 @@ export const CODEX_ENTRIES = [
       pl: "Co się dzieje, gdy dokładnie ta sama ręka boga gra jednocześnie na dwóch identycznych wyspach — zaprojektowanej i popsutej?",
     },
     note: {
-      en: "Click either island and a mirrored ghost hand performs the exact same move on its twin in real time. Compare Settled Mana vs Infinite Volcanoes [T], or flip [T] to race Passive Trickle against Chore Bubbles & Growing Timers.",
-      pl: "Kliknij na dowolnej wyspie, a lustrzana ręka-duch powtórzy ten sam ruch na bliźniaczej wyspie w czasie rzeczywistym. Porównaj Manę od osiadłych z Nieskończonymi Wulkanami [T] albo przełącz [T] na Pasywny Dopływ kontra Bąbelki i Timery.",
+      en: "Your god hand acts on two twin islands at once: smite with lightning to compare mana limits vs infinite spam, then flatten the hills to see why terrain must drive town growth.",
+      pl: "Twoja ręka boga działa jednocześnie na dwóch bliźniaczych wyspach: uderz piorunem (mana vs brak limitu), a potem spłaszcz wzgórza, by zobaczyć, czemu teren musi budować miasta.",
     },
     hint: {
-      en: "Click Island = Mirrored Cast / Pop Bubble · T = Switch Scenario · 1–4 = Powers · V = Sync Wave · X = 2× Speed",
-      pl: "Klik = Lustrzana moc / Bąbelek · T = Zmień scenariusz · 1–4 = Moce · V = Fala · X = Tempo 2×",
+      en: "Click / Drag Either Island = Mirrored God Hand · T = Swap Rules",
+      pl: "Klik / Przeciągnij na dowolnej wyspie = Lustrzana Ręka · T = Zmień zasady",
     },
   },
   {
@@ -101,24 +101,24 @@ export const CODEX_ENTRIES = [
     thumb: "thumbs/god-game-sabotage-lab.jpg",
     module: "./entries/god-game-sabotage-lab/index.js",
     title: {
-      en: "The God-Game Sabotage Console: Break Any of the 4 Pillars Live",
-      pl: "Panel sabotażu god game: zepsuj dowolny z 4 filarów na żywo",
+      en: "God-Game Sabotage Lab: Break the Genre Rule by Rule",
+      pl: "Lab sabotażu god game: psuj gatunek reguła po regule",
     },
     kicker: {
       en: "GENRE ANATOMY · PLAYABLE MINI-GAME #51",
       pl: "ANATOMIA GATUNKU · GRYWALNA MINI-GRA #51",
     },
     question: {
-      en: "Which four interlocking rules keep a god game alive — and how does the genre break the instant you sabotage any one of them?",
-      pl: "Które cztery zazębiające się reguły trzymają god game przy życiu — i jak gatunek rozsypuje się w chwili, gdy wyłączysz choć jedną?",
+      en: "What actually holds a god game together — and how fast does the magic die when you pull out mana limits, terrain economy, or add wait-timers?",
+      pl: "Co naprawdę trzyma god game w całości — i jak szybko magia znika, gdy wyłączysz limity many, ekonomię terenu albo dodasz timery oczekiwania?",
     },
     note: {
-      en: "Shape terrain (drag to raise, right/Shift-drag to lower) on a live mini god-game island while sabotaging any of the 4 core pillars [1–4]: Flatness Economy, Settled Mana, Indirect Will, or Clean Trickle. Press [T] to break all 4 at once.",
-      pl: "Rzeźb teren (przeciągnij = podnieś, PPM/Shift = obniż) na żywej wyspie i psuj dowolny z 4 filarów gatunku [1–4]: Płaskość, Manę, Pośrednią Wolę albo Czysty Dopływ. [T] psuje wszystkie 4 naraz.",
+      en: "First play a healthy god game by flattening a hill to grow your town. Then pull the red sabotage breakers one by one to watch infinite lightning and mobile wait-timers ruin the island.",
+      pl: "Najpierw pobaw się zdrowym god gamem: spłaszcz wzgórze, by wyrosła wioska. Potem przełączaj czerwone bezpieczniki sabotażu i patrz, jak nieskończone pioruny i mobilne timery niszczą grę.",
     },
     hint: {
-      en: "Drag = Raise · Shift/Right-Drag = Lower · 1–4 = Sabotage Pillars · T = Break/Restore All · Q/W/E = Powers · F = Beacon",
-      pl: "Przeciągnij = Podnieś · Shift/PPM = Obniż · 1–4 = Sabotaż filarów · T = Zepsuj/Napraw wszystko · Q/W/E = Moce · F = Latarnia",
+      en: "Drag = Sculpt · Click = Cast · T = Restore / Sabotage All",
+      pl: "Przeciągnij = Rzeźb · Klik = Moc · T = Napraw / Zepsuj wszystko",
     },
   },
   {
