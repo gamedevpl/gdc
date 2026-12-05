@@ -690,6 +690,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "lod-billboards",
+    youtubeUrl: "https://www.youtube.com/shorts/hOUrDx42y3M",
     accent: "#a855f7",
     category: "systems",
     thumb: "thumbs/lod-billboards.jpg",
@@ -744,6 +745,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "ik-foot-placement",
+    youtubeUrl: "https://www.youtube.com/shorts/zf_NC2MWcvc",
     accent: "#2dd4bf",
     category: "feel",
     thumb: "thumbs/ik-foot-placement.jpg",
@@ -879,6 +881,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "frustum-culling",
+    youtubeUrl: "https://www.youtube.com/shorts/l_eRN3RZUNM",
     accent: "#a855f7",
     category: "systems",
     thumb: "thumbs/frustum-culling.jpg",
@@ -1041,6 +1044,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "ai-director",
+    youtubeUrl: "https://www.youtube.com/shorts/67Ys3lmQm24",
     accent: "#ef4444",
     category: "ai",
     thumb: "thumbs/ai-director.jpg",
@@ -1203,6 +1207,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "fake-1hp",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7713169501717531937",
     accent: "#ec4899",
     category: "feel",
     thumb: "thumbs/fake-1hp.jpg",
@@ -1230,6 +1235,8 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "hitstop",
+    youtubeUrl: "https://www.youtube.com/shorts/WS8PTV8YxUg",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7713227660360535329",
     accent: "#f97316",
     category: "feel",
     thumb: "thumbs/hitstop.jpg",
@@ -1257,6 +1264,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "coyote-time",
+    youtubeUrl: "https://www.youtube.com/shorts/RsNwNSZVkN4",
     accent: "#2dd4bf",
     category: "feel",
     thumb: "thumbs/coyote-time.jpg",
@@ -1284,6 +1292,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "rubber-banding",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7712763365185047841",
     accent: "#f59e0b",
     category: "ai",
     thumb: "thumbs/rubber-banding.jpg",
@@ -1311,6 +1320,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "attack-tokens",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7712387575897476385",
     accent: "#10b981",
     category: "ai",
     thumb: "thumbs/attack-tokens.jpg",
@@ -1338,6 +1348,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "astar",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7712035543835479335",
     accent: "#38bdf8",
     category: "crowds",
     thumb: "thumbs/astar.jpg",

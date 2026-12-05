@@ -4,7 +4,7 @@
 
 **Paint & erase 3D maze walls by dragging, move the Goal, or walk the numbers to 0.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/astar/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/astar/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/astar/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/astar/?lang=pl) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7712035543835479335) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

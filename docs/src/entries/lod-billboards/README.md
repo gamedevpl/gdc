@@ -4,7 +4,7 @@
 
 **How open worlds draw vast valleys at 144 FPS: swapping distant 964-tri castles down to 148 tris, 24 tris, and 2-tri billboards.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/lod-billboards/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/lod-billboards/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/lod-billboards/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/lod-billboards/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/hOUrDx42y3M) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

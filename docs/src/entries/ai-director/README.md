@@ -4,7 +4,7 @@
 
 **Why you always barely survive zombie waves: Build-Up → Peak → Relax intensity curves & mercy medkits.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/ai-director/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/ai-director/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/ai-director/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/ai-director/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/67Ys3lmQm24) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

@@ -4,7 +4,7 @@
 
 **How 2-Bone analytical IK raycasts down to every stone stair tread, drops the pelvis, and bends knees so boots never clip or float.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/ik-foot-placement/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/ik-foot-placement/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/ik-foot-placement/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/ik-foot-placement/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/zf_NC2MWcvc) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

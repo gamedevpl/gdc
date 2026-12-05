@@ -1,6 +1,6 @@
 // Game Design Codex (GDC) shared application shell — sibling to FX Lab.
 // Fullscreen WebGL2 + 2D HUD, procedural Web Audio SFX/Music toggles, live keyboard/mouse gameplay, Follow-Cam & Shake!
-import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=30";
+import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=31";
 import { clamp, cameraBasisFromOrbit, screenRayToPlaneY } from "./gl-utils.js";
 import { createAudioEngine } from "./audio.js?v=21";
 import { initSiteMenu } from "./site-menu.js";
@@ -244,6 +244,12 @@ function ensureCardCollapseUi() {
   card.insertBefore(head, kicker);
   actions.append(mPrev, mNext, copyBtn, srcLink, btn);
   head.append(kicker, actions, title);
+  if (!$("filmLine")) {
+    const fl = document.createElement("p");
+    fl.id = "filmLine";
+    fl.className = "film";
+    card.appendChild(fl);
+  }
   syncCardCollapse();
 }
 
@@ -503,6 +509,27 @@ function renderHud() {
   $("entryTitle").textContent = activeMeta.title[lang];
   $("entryNote").textContent = activeMeta.note[lang];
   $("hintLine").textContent = activeMeta.hint[lang];
+  const filmLine = $("filmLine");
+  if (filmLine) {
+    const yt = activeMeta.youtubeUrl;
+    const tt = activeMeta.tiktokUrl;
+    const watchLbl = lang === "pl" ? "Zobacz:" : "Watch:";
+    const moreLbl = lang === "pl" ? `Wszystkie ${CODEX_ENTRIES.length} ↗` : `More tricks (${CODEX_ENTRIES.length}) ↗`;
+    let leftHtml;
+    if (yt && tt) {
+      leftHtml = `<span>${watchLbl} <a href="${yt}" target="_blank" rel="noopener">YouTube Short ↗</a> · <a href="${tt}" target="_blank" rel="noopener">TikTok ↗</a></span>`;
+    } else if (yt) {
+      leftHtml = `<span>${watchLbl} <a href="${yt}" target="_blank" rel="noopener">YouTube Short ↗</a></span>`;
+    } else if (tt) {
+      leftHtml = `<span>${watchLbl} <a href="${tt}" target="_blank" rel="noopener">TikTok ↗</a></span>`;
+    } else {
+      const chPrefix = lang === "pl" ? "Więcej na kanale:" : "More demos:";
+      const chName = lang === "pl" ? "GamedevPL na YouTube ↗" : "GamedevPL on YouTube ↗";
+      leftHtml = `<span>${chPrefix} <a href="https://www.youtube.com/@gamedev_pl" target="_blank" rel="noopener">${chName}</a></span>`;
+    }
+    filmLine.innerHTML = `${leftHtml}<span>·</span><button type="button" class="film-more" id="moreGdcBtn">${moreLbl}</button>`;
+    $("moreGdcBtn")?.addEventListener("click", () => { audio.unlock(); openCatalog(); });
+  }
   $("pauseBtn").textContent = paused
     ? (lang === "pl" ? "Wznów (P)" : "Resume (P)")
     : (lang === "pl" ? "Pauza (P)" : "Pause (P)");

@@ -4,7 +4,7 @@
 
 **Leap floating sky-islands and feel how 115ms invisible ledges & jump buffers make jumps feel fair.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/coyote-time/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/coyote-time/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/coyote-time/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/coyote-time/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/RsNwNSZVkN4) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

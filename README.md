@@ -103,7 +103,7 @@ Click any card to play it in your browser — no login, no install — or open *
       <a href="https://gamedevpl.github.io/gdc/ik-foot-placement/"><img src="./docs/thumbs/ik-foot-placement.jpg" width="260" alt="Inverse Kinematics (IK) Foot Placement"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/ik-foot-placement/">2-Bone Foot IK on Stairs</a></b><br>
       <sub>Analytical Law-of-Cosines IK locks boots flush on steps vs rigid clipping &amp; floating.</sub><br>
-      <sub><a href="./docs/src/entries/ik-foot-placement/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/src/entries/ik-foot-placement/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/zf_NC2MWcvc">Short ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/camera-spring-arm/"><img src="./docs/thumbs/camera-spring-arm.jpg" width="260" alt="Camera Spring Arm & Wall Occlusion"></a><br>
@@ -143,19 +143,19 @@ Click any card to play it in your browser — no login, no install — or open *
       <a href="https://gamedevpl.github.io/gdc/fake-1hp/"><img src="./docs/thumbs/fake-1hp.jpg" width="260" alt="Fake 1 HP & Death's Door"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/fake-1hp/">Fake 1 HP &amp; Death's Door</a></b><br>
       <sub>Hidden bottom-of-bar HP, lethal 1 HP clamps &amp; mercy enemy aim scatter.</sub><br>
-      <sub><a href="./docs/src/entries/fake-1hp/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/src/entries/fake-1hp/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7713169501717531937">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/hitstop/"><img src="./docs/thumbs/hitstop.jpg" width="260" alt="Hitstop & Game Juice"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/hitstop/">Hitstop &amp; Game Juice</a></b><br>
       <sub>Smash golems and feel why a 60 ms freeze makes hits 10× heavier.</sub><br>
-      <sub><a href="./docs/src/entries/hitstop/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/src/entries/hitstop/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/WS8PTV8YxUg">Short ↗</a> · <a href="https://www.tiktok.com/@plgamedev/video/7713227660360535329">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/coyote-time/"><img src="./docs/thumbs/coyote-time.jpg" width="260" alt="Coyote Time & Buffering"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/coyote-time/">Coyote Time &amp; Buffering</a></b><br>
       <sub>Feel why 115 ms invisible ledges &amp; jump buffers make platforming fair.</sub><br>
-      <sub><a href="./docs/src/entries/coyote-time/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/src/entries/coyote-time/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/RsNwNSZVkN4">Short ↗</a></sub>
     </td>
   </tr>
   <tr>
@@ -231,7 +231,7 @@ Click any card to play it in your browser — no login, no install — or open *
       <a href="https://gamedevpl.github.io/gdc/lod-billboards/"><img src="./docs/thumbs/lod-billboards.jpg" width="260" alt="Level of Detail (LOD) & Impostors"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/lod-billboards/">Level of Detail (LOD)</a></b><br>
       <sub>Swap distant castles across 4 real tiers (964 → 148 → 24 → 2-tri billboards).</sub><br>
-      <sub><a href="./docs/src/entries/lod-billboards/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/src/entries/lod-billboards/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/hOUrDx42y3M">Short ↗</a></sub>
     </td>
   </tr>
   <tr>
@@ -245,7 +245,7 @@ Click any card to play it in your browser — no login, no install — or open *
       <a href="https://gamedevpl.github.io/gdc/frustum-culling/"><img src="./docs/thumbs/frustum-culling.jpg" width="260" alt="Frustum & Occlusion Culling"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/frustum-culling/">Frustum &amp; Occlusion Culling</a></b><br>
       <sub>See how your GPU drops everything outside the 62° camera cone &amp; behind walls.</sub><br>
-      <sub><a href="./docs/src/entries/frustum-culling/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/src/entries/frustum-culling/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/l_eRN3RZUNM">Short ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/wfc-island/"><img src="./docs/thumbs/wfc-island.jpg" width="260" alt="Wave Function Collapse (WFC)"></a><br>
@@ -330,7 +330,7 @@ Click any card to play it in your browser — no login, no install — or open *
       <a href="https://gamedevpl.github.io/gdc/ai-director/"><img src="./docs/thumbs/ai-director.jpg" width="260" alt="AI Director (L4D Pacing)"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/ai-director/">AI Director (L4D Pacing)</a></b><br>
       <sub>Build-Up → Peak → Relax intensity curves &amp; mercy medkits vs constant spawns.</sub><br>
-      <sub><a href="./docs/src/entries/ai-director/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/src/entries/ai-director/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/67Ys3lmQm24">Short ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/stealth-cones/"><img src="./docs/thumbs/stealth-cones.jpg" width="260" alt="Stealth Vision Cones"></a><br>
@@ -344,13 +344,13 @@ Click any card to play it in your browser — no login, no install — or open *
       <a href="https://gamedevpl.github.io/gdc/rubber-banding/"><img src="./docs/thumbs/rubber-banding.jpg" width="260" alt="Rubber Banding"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/rubber-banding/">Rubber Banding</a></b><br>
       <sub>Drive the Figure-8 overpass GP track and feel rival speed stretch like a tether.</sub><br>
-      <sub><a href="./docs/src/entries/rubber-banding/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/src/entries/rubber-banding/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7712763365185047841">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/attack-tokens/"><img src="./docs/thumbs/attack-tokens.jpg" width="260" alt="Attack Tokens"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/attack-tokens/">Attack Tokens</a></b><br>
       <sub>Fight 5 skeletons: polite turns with 1 Token vs instant dogpile with Tokens OFF.</sub><br>
-      <sub><a href="./docs/src/entries/attack-tokens/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/src/entries/attack-tokens/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7712387575897476385">TikTok ↗</a></sub>
     </td>
     <td align="center" valign="middle">
       <sub><b>Tip:</b> Press <code>T</code> inside any mini-game to switch between the real game-dev trick and the "honest" naive version — or hit <code>[</code> / <code>]</code> to step through all 51.</sub>
@@ -418,7 +418,7 @@ Click any card to play it in your browser — no login, no install — or open *
       <a href="https://gamedevpl.github.io/gdc/astar/"><img src="./docs/thumbs/astar.jpg" width="260" alt="A* Pathfinding"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/astar/">A* Pathfinding</a></b><br>
       <sub>Drag to paint 3D maze walls live while distance numbers recalculate instantly.</sub><br>
-      <sub><a href="./docs/src/entries/astar/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/src/entries/astar/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7712035543835479335">TikTok ↗</a></sub>
     </td>
   </tr>
 </table>

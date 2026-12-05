@@ -4,7 +4,7 @@
 
 **The #1 trick behind 60+ FPS open worlds: your GPU deletes everything outside the 62° camera cone and behind solid walls.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/frustum-culling/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/frustum-culling/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/frustum-culling/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/frustum-culling/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/l_eRN3RZUNM) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

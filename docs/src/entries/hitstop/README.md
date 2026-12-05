@@ -4,7 +4,7 @@
 
 **Smash stone golems with a giant warhammer and feel why a 60 ms freeze makes hits 10× heavier.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/hitstop/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/hitstop/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/hitstop/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/hitstop/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/WS8PTV8YxUg) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7713227660360535329) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

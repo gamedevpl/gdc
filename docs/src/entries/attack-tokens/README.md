@@ -4,7 +4,7 @@
 
 **Fight 5 skeletons with 3-hit combos, parries & dodge rolls: fair with 1 token, chaos with OFF.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/attack-tokens/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/attack-tokens/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/attack-tokens/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/attack-tokens/?lang=pl) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7712387575897476385) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

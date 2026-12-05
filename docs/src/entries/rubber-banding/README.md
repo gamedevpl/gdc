@@ -4,7 +4,7 @@
 
 **Drive the GP circuit in Follow-Cam and feel AI speed stretch like a rubber band.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/rubber-banding/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/rubber-banding/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/rubber-banding/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/rubber-banding/?lang=pl) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7712763365185047841) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
