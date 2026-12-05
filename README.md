@@ -176,21 +176,21 @@ Click any card to play it in your browser — no login, no install — or open *
 <table>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/viscous-mud-island/"><img src="./docs/thumbs/viscous-mud-island.jpg" width="260" alt="Viscous Mud, Lava & Living Deltas (WebGPU)"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/viscous-mud-island/">Viscous Mud &amp; Living Deltas (WebGPU)</a></b><br>
-      <sub>256×256 WebGPU soil, water, honey-like mud &amp; cooling lava vs sharp square grid canyons.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/viscous-mud-island/"><img src="./docs/thumbs/viscous-mud-island.jpg" width="260" alt="Viscous Mud Sediment: Smooth Rivers and Basalt Dams"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/viscous-mud-island/">Viscous Mud &amp; Basalt Dams</a></b><br>
+      <sub>256×256 WebGPU (+ CPU fallback) soil, water, honey-like mud &amp; cooling lava vs sharp square grid canyons.</sub><br>
       <sub><a href="./docs/src/entries/viscous-mud-island/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/parallel-god-universes/"><img src="./docs/thumbs/parallel-god-universes.jpg" width="260" alt="Parallel God Universes: Twin-Island Mirror Hand"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/parallel-god-universes/">Parallel God Universes</a></b><br>
-      <sub>Mirrored ghost hand on twin islands: Mana Ladder vs Infinite Powers &amp; Trickle vs Chore Timers.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/parallel-god-universes/"><img src="./docs/thumbs/parallel-god-universes.jpg" width="260" alt="Mana Price Ladder vs Free Powers on Twin Islands"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/parallel-god-universes/">Mana Price Ladder (Twin Islands)</a></b><br>
+      <sub>Mirrored God Hand on twin islands: escalating Quake → Swamp → Volcano → Armageddon costs vs free spam.</sub><br>
       <sub><a href="./docs/src/entries/parallel-god-universes/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/god-game-sabotage-lab/"><img src="./docs/thumbs/god-game-sabotage-lab.jpg" width="260" alt="The God-Game Sabotage Console"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/god-game-sabotage-lab/">God-Game Sabotage Console</a></b><br>
-      <sub>Playable mini god-game with 4 live sabotage switches: break Flatness, Mana, Will, or Trickle.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/god-game-sabotage-lab/"><img src="./docs/thumbs/god-game-sabotage-lab.jpg" width="260" alt="God-Game Sabotage Lab: Flatness, Mana & Wait-Timers"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/god-game-sabotage-lab/">God-Game Sabotage Lab</a></b><br>
+      <sub>Playable mini god-game with 3 live sabotage breakers: break Flatness, Mana Scarcity, or add Wait-Timers.</sub><br>
       <sub><a href="./docs/src/entries/god-game-sabotage-lab/">Code &amp; notes</a></sub>
     </td>
   </tr>
@@ -281,9 +281,9 @@ Click any card to play it in your browser — no login, no install — or open *
 <table>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/"><img src="./docs/thumbs/creature-mirror-mind.jpg" width="260" alt="The Mirror Beast: Decision-Tree Opinions & Weighted God Hand"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/">The Mirror Beast (Decision Tree)</a></b><br>
-      <sub>Live Mind Graph + spring God Hand: 2 slaps teach "skip friendly" vs Pavlovian collapse.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/"><img src="./docs/thumbs/creature-mirror-mind.jpg" width="260" alt="Teaching a Creature With Slaps and Strokes"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/">Teaching a Creature (Opinions vs Penalty)</a></b><br>
+      <sub>2-attribute opinion learner (owner &amp; defence) generalizes across unseen towns vs one global penalty.</sub><br>
       <sub><a href="./docs/src/entries/creature-mirror-mind/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
@@ -433,7 +433,7 @@ Click any card to play it in your browser — no login, no install — or open *
 | **`Space` / Left-Click** | Primary action (jump, attack, fire, nitro, paint walls, smash blocks) |
 | **`T`** | Toggle the mechanic ON vs OFF (strict vs fair, raw vs assisted) |
 | **`X`** / **`V`** | X-Ray debug overlay / instant edge-case test |
-| **`[` / `]`** | Previous / next diorama across all 47 |
+| **`[` / `]`** | Previous / next diorama across all 51 |
 | **Right-Drag / Scroll** | Orbit 3D diorama / zoom |
 | **`P`** · **`R`** · **`M`/`B`** | Pause · reset · SFX / ambient audio |
 

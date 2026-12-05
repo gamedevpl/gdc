@@ -9,7 +9,7 @@ import {
   projectToScreen,
   drawWorldPill,
   drawMissionPill,
-} from "../../studio-gl.js?v=28";
+} from "../../studio-gl.js?v=29";
 import {
   buildCottageMesh,
   buildCastleMesh,
@@ -18,7 +18,33 @@ import {
   buildGodHandMesh,
   pushSculptedIsland,
   pushEndlessOcean,
-} from "../../god-diorama.js?v=28";
+} from "../../god-diorama.js?v=29";
+
+// Demo-scaled economy, pacing & sabotage constants (heuristic tunings for a crisp ~2-minute session)
+const MANA_START = 18;                         // [H] Starting mana pool
+const MANA_MAX = 48;                           // [H] Maximum mana capacity
+const MANA_REGEN_BASE = 0.9;                   // [H] Base passive mana trickle/sec when healthy
+const MANA_REGEN_PER_COTTAGE = 0.45;           // [H] Bonus passive mana trickle/sec per Blue cottage
+const MANA_ORB_INTERVAL_SEC = 1.25;            // [H] Golden mana orb launch cadence from cottages to Temple Keep
+const MANA_BONUS_STEP1 = 14;                   // [H] Mana burst awarded upon flattening the Step 1 target hill
+const MANA_BONUS_COTTAGE = 8;                  // [H] Mana burst awarded upon sculpting a bonus Blue cottage
+const COST_BOLT = 12;                          // [H] Mana cost of one healthy Lightning Bolt
+const WAIT_TIMER_ESCALATIONS_SEC = [299, 899, 1799, 3599]; // [H] Parody mobile wait-timers (5m -> 15m -> 30m -> 60m)
+const BLUE_COTTAGE_CAP = 6;                    // [H] Maximum Blue cottages on the West island
+const FLATTEN_BRUSH_RADIUS = 2.05;             // [H] Terrain flatten brush radius in world units
+const BOLT_CLICK_COOLDOWN_SEC = 0.24;          // [H] Click cooldown for zero-cost chain lightning (Infinite Mana)
+const BOLT_DRAG_COOLDOWN_SEC = 0.28;           // [H] Drag repeat interval for zero-cost chain lightning (Infinite Mana)
+const STEP2_AUTO_ADVANCE_SEC = 2.0;            // [H] Dwell time after pulling a breaker before unlocking Step 3 sandbox
+const CRATER_HEAL_RATE = 0.42;                 // [H] Crater terrain recovery rate/sec after restoring Mana Cap
+const SCORCH_HEAL_RATE = 0.48;                 // [H] Scorch fade rate/sec after restoring Mana Cap
+const VILLAGER_SPEED = 1.05;                   // [H] Autonomous villager strolling speed (world units/sec)
+const BONUS_COTTAGE_COOLDOWN_SEC = 1.6;        // [H] Cooldown between bonus sculpted Blue cottages
+const IGNORE_FLATNESS_SPAWN_CD_SEC = 1.4;      // [H] Cooldown between tilted cliff-cottages when Flatness is sabotaged
+const AUTO_VOLLEY_TARGETS = [                  // [H] 3-bolt dramatic lightning volley on Red/central ridge when Mana Cap breaks
+  { x: 2.75, z: 0.25, delay: 0.0, chain: true },
+  { x: 3.65, z: -0.85, delay: 0.14, chain: false },
+  { x: 3.20, z: 1.25, delay: 0.28, chain: false },
+];
 
 // Sculpted twin-lobe island grid (26 x 22 quads, 15.6 x 12.6 world units)
 const NX = 26;
@@ -54,14 +80,14 @@ const SKY_HEALTHY = {
 };
 
 const SKY_STORM = {
-  top: [0.06, 0.05, 0.14],
-  mid: [0.19, 0.11, 0.22],
-  bot: [0.38, 0.18, 0.22],
-  fog: [0.30, 0.17, 0.22],
-  fogStart: 20,
-  fogEnd: 54,
-  ambLow: [0.14, 0.10, 0.16],
-  ambHigh: [0.38, 0.28, 0.36],
+  top: [0.04, 0.05, 0.12],
+  mid: [0.11, 0.10, 0.20],
+  bot: [0.22, 0.15, 0.24],
+  fog: [0.16, 0.14, 0.23],
+  fogStart: 18,
+  fogEnd: 50,
+  ambLow: [0.11, 0.10, 0.17],
+  ambHigh: [0.32, 0.28, 0.38],
   lightDir: [0.28, 0.76, 0.24],
 };
 
@@ -98,16 +124,15 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     maxFxVerts: 16000,
   });
 
-  // Handcrafted storybook diorama meshes
+  // Blender 5.2.3 LTS miniature diorama meshes (instanced via WebGL2 in studio-gl.js)
   const blueCottageGpu = studio.uploadMesh(buildCottageMesh([0.20, 0.56, 0.96]));
   const blueCastleGpu = studio.uploadMesh(buildCastleMesh([0.20, 0.56, 0.96]));
   const redCottageGpu = studio.uploadMesh(buildCottageMesh([0.92, 0.24, 0.28]));
   const redCastleGpu = studio.uploadMesh(buildCastleMesh([0.92, 0.24, 0.28]));
-  const pineLushGpu = studio.uploadMesh(buildPineMesh([0.22, 0.64, 0.34]));
-  const pineHighGpu = studio.uploadMesh(buildPineMesh([0.19, 0.52, 0.30]));
+  const pineGpu = studio.uploadMesh(buildPineMesh());
   const blueVillagerGpu = studio.uploadMesh(buildVillagerMesh([0.22, 0.58, 0.98]));
   const redVillagerGpu = studio.uploadMesh(buildVillagerMesh([0.92, 0.24, 0.28]));
-  const godHandGpu = studio.uploadMesh(buildGodHandMesh([1.0, 0.84, 0.42]));
+  const godHandGpu = studio.uploadMesh(buildGodHandMesh());
 
   const defaultCam = {
     dist: 18.8,
@@ -117,6 +142,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     targetY: 0.4,
     targetZ: 0.4,
     fovDeg: 40,
+    portraitTargetX: 0,
+    portraitScale: 1.12,
+    portraitMaxBoost: 2.20,
   };
 
   // Sculptable heightfield layers
@@ -144,8 +172,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let time = 0;
   let moodT = 0;       // 0 = sunlit golden-hour, 1 = stormy dystopian twilight
   let spikeLerp = 0;   // 0..1 smooth eruption of Ignore-Flatness jagged spikes
-  let mana = 18;
-  const MANA_MAX = 48;
+  let mana = MANA_START;
   let templeManaGlow = 0.25;
   let shakeTimer = 0;
   let shakeMag = 0;
@@ -157,6 +184,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const villagers = []; // { id, team, x, z, yaw, targetX, targetZ, walkPhase, speedNorm, waitT, cheerT }
   const pines = [];     // { x, z, yaw, scale, highland }
   const bolts = [];     // { pts: [[x,y,z],...], t, dur, col }
+  const pendingVolley = []; // { x, z, delay, chain } staggered auto-bolts on Infinite Mana pull
   const shockwaves = [];// { x, y, z, rad, maxRad, col, t, dur }
   const particles = []; // { x, y, z, vx, vy, vz, col, rad, life, maxLife }
   const manaOrbs = [];  // { sx, sy, sz, tx, ty, tz, t, dur }
@@ -422,7 +450,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   }
 
   function addCottage(team, x, z, { instant = true, isTarget = false } = {}) {
-    const escalations = [299, 899, 1799, 3599];
     const teamCount = cottages.filter((c) => c.team === team).length;
     const c = {
       id: nextId++,
@@ -432,7 +459,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       yaw: ((nextId * 1.15) % 1.4) - 0.45,
       scale: 0.88 + (nextId % 3) * 0.04,
       popT: instant ? 1.0 : 0.0,
-      waitSec: escalations[teamCount % escalations.length],
+      waitSec: WAIT_TIMER_ESCALATIONS_SEC[teamCount % WAIT_TIMER_ESCALATIONS_SEC.length],
       tiltDir: (nextId & 1) ? 1 : -1,
       popupShake: 0,
       isTarget,
@@ -616,7 +643,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   }
 
   // ---- Gameplay Mechanics ----
-  function spawnLightningStrike(wx, wz, { chain = false } = {}) {
+  function spawnLightningStrike(wx, wz, { chain = false, fiery = !rules.mana } = {}) {
     const strikes = [{ x: wx, z: wz }];
     if (chain) {
       // Absurd multi-strike chain lightning craters across the island!
@@ -648,8 +675,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       bolts.push({
         pts,
         t: 0,
-        dur: 0.34 + sIdx * 0.06,
-        col: chain ? [1.0, 0.56, 0.18, 0.98] : [0.55, 0.90, 1.0, 0.98],
+        dur: 0.36 + sIdx * 0.06,
+        col: fiery ? [1.0, 0.56, 0.18, 0.98] : [0.55, 0.90, 1.0, 0.98],
       });
 
       // Chain arc jumping from previous impact to this one
@@ -665,14 +692,14 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             [st.x, gy + 0.45, st.z],
           ],
           t: 0,
-          dur: 0.36,
+          dur: 0.38,
           col: [1.0, 0.84, 0.32, 0.96],
         });
       }
 
       // Carve smoking crater into sculpted terrain
-      const rad = chain ? 1.55 : 1.15;
-      const depth = chain ? 0.46 : 0.24;
+      const rad = fiery ? 1.55 : 1.15;
+      const depth = fiery ? 0.46 : 0.24;
       for (let iz = 1; iz < NZ; iz++) {
         for (let ix = 1; ix < NX; ix++) {
           const vx = X0 + ix * DX;
@@ -684,20 +711,31 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           const f = 1.0 - d / rad;
           const smooth = f * f;
           craterH[i] = clamp(craterH[i] - smooth * depth, -0.78, 0);
-          scorchMap[i] = clamp(scorchMap[i] + f * (chain ? 0.95 : 0.65), 0, 1);
+          scorchMap[i] = clamp(scorchMap[i] + f * (fiery ? 0.95 : 0.65), 0, 1);
         }
       }
 
-      addShockwave(st.x, gy + 0.12, st.z, chain ? 2.6 : 1.8, chain ? [1.0, 0.42, 0.16, 0.95] : [0.45, 0.88, 1.0, 0.95], 0.65);
-      spawnParticles(st.x, gy + 0.25, st.z, chain ? 18 : 12, chain ? [1.0, 0.48, 0.14] : [0.55, 0.92, 1.0], 3.8, 4.2, 0.14);
+      addShockwave(st.x, gy + 0.12, st.z, fiery ? 2.6 : 1.8, fiery ? [1.0, 0.42, 0.16, 0.95] : [0.45, 0.88, 1.0, 0.95], 0.68);
+      spawnParticles(st.x, gy + 0.25, st.z, fiery ? 20 : 12, fiery ? [1.0, 0.48, 0.14] : [0.55, 0.92, 1.0], 3.8, 4.2, 0.14);
     }
 
     worldDirty = true;
     handPos.electric = 1.0;
-    triggerShake(chain ? 0.36 : 0.18, chain ? 0.42 : 0.24);
+    triggerShake(fiery ? 0.36 : 0.18, fiery ? 0.42 : 0.24);
     if (userInteracted) {
-      if (chain) audio?.golemShatter?.(true);
+      if (fiery) audio?.golemShatter?.(true);
       else audio?.hammerImpact?.(true, true);
+    }
+  }
+
+  function triggerInfiniteManaVolley() {
+    pendingVolley.length = 0;
+    for (const t of AUTO_VOLLEY_TARGETS) {
+      if (t.delay <= 0) {
+        spawnLightningStrike(t.x, t.z, { chain: t.chain, fiery: true });
+      } else {
+        pendingVolley.push({ x: t.x, z: t.z, delay: t.delay, chain: t.chain });
+      }
     }
   }
 
@@ -742,7 +780,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         dur: 0.85,
       });
     }
-    mana = clamp(mana + 14, 0, MANA_MAX);
+    mana = clamp(mana + MANA_BONUS_STEP1, 0, MANA_MAX);
     templeManaGlow = 1.0;
 
     addVillager(0, cot.x + 0.55, cot.z + 0.45, 2.8);
@@ -764,18 +802,18 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         addToast(wx, gy + 1.15, wz, "FLATNESS IGNORED!", "PŁASKOŚĆ ZIGNOROWANA!", "#f87171", 1.0);
       }
       // Occasionally spawn an absurdly tilted cottage right on a jagged cliff spike!
-      if (ignoreFlatnessSpawnCd <= 0 && wx < 0.0 && cottages.filter((c) => c.team === 0).length < 6) {
+      if (ignoreFlatnessSpawnCd <= 0 && wx < 0.0 && cottages.filter((c) => c.team === 0).length < BLUE_COTTAGE_CAP) {
         const nearAny = cottages.some((c) => Math.hypot(c.x - wx, c.z - wz) < 1.55)
           || Math.hypot(wx - BLUE_KEEP.x, wz - BLUE_KEEP.z) < 1.9;
         if (!nearAny && sampleTerrainY(wx, wz) > 0.45) {
           addCottage(0, wx, wz, { instant: false });
-          ignoreFlatnessSpawnCd = 1.4;
+          ignoreFlatnessSpawnCd = IGNORE_FLATNESS_SPAWN_CD_SEC;
         }
       }
       return;
     }
 
-    const rad = 2.05;
+    const rad = FLATTEN_BRUSH_RADIUS;
     const dTarget = Math.hypot(wx - TARGET_HILL.x, wz - TARGET_HILL.z);
     const onTargetHill = !step1Done && dTarget < 3.1;
 
@@ -834,7 +872,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (step1Progress >= 0.98) {
         completeStep1();
       }
-    } else if (step1Done && bonusCottageCd <= 0 && wx < -0.7 && cottages.filter((c) => c.team === 0).length < 6) {
+    } else if (step1Done && bonusCottageCd <= 0 && wx < -0.7 && cottages.filter((c) => c.team === 0).length < BLUE_COTTAGE_CAP) {
       // Bonus healthy village growth when flattening other sunlit spots on the West island
       const nearAny = cottages.some((c) => Math.hypot(c.x - wx, c.z - wz) < 1.85)
         || Math.hypot(wx - BLUE_KEEP.x, wz - BLUE_KEEP.z) < 2.15;
@@ -844,11 +882,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         spawnParticles(cot.x, ty + 0.35, cot.z, 18, [1.0, 0.86, 0.30], 3.0, 3.6, 0.12);
         addShockwave(cot.x, ty + 0.1, cot.z, 2.2, [1.0, 0.86, 0.30, 0.9], 0.72);
         addVillager(0, cot.x + 0.45, cot.z + 0.35, 2.0);
-        mana = clamp(mana + 8, 0, MANA_MAX);
+        mana = clamp(mana + MANA_BONUS_COTTAGE, 0, MANA_MAX);
         templeManaGlow = Math.max(templeManaGlow, 0.85);
         addToast(cot.x, ty + 1.4, cot.z, "+1 COTTAGE ✦", "+1 CHATA ✦", "#fde047", 1.35);
         if (userInteracted) audio?.coinPickup?.();
-        bonusCottageCd = 1.6;
+        bonusCottageCd = BONUS_COTTAGE_COOLDOWN_SEC;
       }
     }
   }
@@ -869,8 +907,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
     } else if (key === "mana") {
       if (!isNowHealthy) {
-        // Immediate dramatic warning chain-lightning salvo on the eastern ridge so the chaos is unmistakable!
-        spawnLightningStrike(2.95, 0.55, { chain: true });
+        // Immediate unmistakable 3-bolt lightning volley across the Red/central ridge (<0.5s)!
+        triggerInfiniteManaVolley();
+      } else {
+        pendingVolley.length = 0;
       }
     } else if (key === "noTimers") {
       if (!isNowHealthy) {
@@ -909,10 +949,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     rebuildSpikePattern();
 
     if (!nextHealthy) {
-      spawnLightningStrike(2.6, 0.4, { chain: true });
+      triggerInfiniteManaVolley();
       for (const c of cottages) c.popupShake = 1.0;
       triggerShake(0.32, 0.42);
     } else {
+      pendingVolley.length = 0;
       hasRestoredOnce = true;
       templeManaGlow = 1.0;
       const ky = sampleTerrainY(BLUE_KEEP.x, BLUE_KEEP.z);
@@ -940,7 +981,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     time = 0;
     moodT = 0;
     spikeLerp = 0;
-    mana = 18;
+    mana = MANA_START;
     templeManaGlow = 0.28;
     shakeTimer = 0;
     shakeMag = 0;
@@ -955,6 +996,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     cottages.length = 0;
     villagers.length = 0;
     bolts.length = 0;
+    pendingVolley.length = 0;
     shockwaves.length = 0;
     particles.length = 0;
     manaOrbs.length = 0;
@@ -1029,13 +1071,21 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       pointerMovedOnce = true;
     }
 
-    // Check Wait-Timer paywall popup clicks first!
+    // Check Wait-Timer parody paywall popup clicks first!
     if (!rules.noTimers && screen) {
       for (const hit of timerHitRects) {
         if (Math.abs(screen.x - hit.x) <= hit.w * 0.55 && Math.abs(screen.y - hit.y) <= hit.h * 0.65) {
           hit.cottage.popupShake = 1.0;
           const cy = sampleTerrainY(hit.cottage.x, hit.cottage.z);
-          addToast(hit.cottage.x, cy + 2.05, hit.cottage.z, "💎 NEED 500 GEMS!", "💎 BRAK 500 KLEJNOTÓW!", "#f472b6", 1.25);
+          addToast(
+            hit.cottage.x,
+            cy + 2.05,
+            hit.cottage.z,
+            "💎 PARODY: NEED 500 FAKE GEMS!",
+            "💎 PARODIA: BRAK 500 FAŁSZYWYCH KLEJNOTÓW!",
+            "#f472b6",
+            1.45
+          );
           if (userInteracted) audio?.inputIgnored?.();
           if (questStep === 2 && sabotagedCount() > 0) {
             questStep = 3;
@@ -1059,20 +1109,19 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
     // Infinite Mana breaker ON -> clicking ANYWHERE rains absurd zero-cost chain lightning craters!
     if (!rules.mana) {
-      spawnLightningStrike(pos[0], pos[2], { chain: true });
-      dragBoltCooldown = 0.24;
+      spawnLightningStrike(pos[0], pos[2], { chain: true, fiery: true });
+      dragBoltCooldown = BOLT_CLICK_COOLDOWN_SEC;
       return true;
     }
 
     // Healthy Bolt tool
     if (tool === "lightning") {
-      const COST_BOLT = 12;
       if (mana >= COST_BOLT) {
         mana -= COST_BOLT;
-        spawnLightningStrike(pos[0], pos[2], { chain: false });
+        spawnLightningStrike(pos[0], pos[2], { chain: false, fiery: false });
       } else {
         const ky = sampleTerrainY(BLUE_KEEP.x, BLUE_KEEP.z);
-        addToast(BLUE_KEEP.x, ky + 2.6, BLUE_KEEP.z, "NEED 12 MANA ✦", "POTRZEBA 12 MANY ✦", "#f87171", 1.2);
+        addToast(BLUE_KEEP.x, ky + 2.6, BLUE_KEEP.z, `NEED ${COST_BOLT} MANA ✦`, `POTRZEBA ${COST_BOLT} MANY ✦`, "#f87171", 1.2);
         if (userInteracted) audio?.inputIgnored?.();
       }
       return true;
@@ -1094,8 +1143,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     handPos.dip = 1.0;
     if (!rules.mana) {
       if (dragBoltCooldown <= 0) {
-        spawnLightningStrike(pos[0], pos[2], { chain: true });
-        dragBoltCooldown = 0.28;
+        spawnLightningStrike(pos[0], pos[2], { chain: true, fiery: true });
+        dragBoltCooldown = BOLT_DRAG_COOLDOWN_SEC;
       }
       return;
     }
@@ -1215,16 +1264,28 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     spikeLerp += (targetSpike - spikeLerp) * Math.min(1, dt * 6.5);
     if (Math.abs(spikeLerp - prevSpike) > 0.002) worldDirty = true;
 
+    // Process staggered 3-bolt Infinite-Mana auto-volley
+    for (let i = pendingVolley.length - 1; i >= 0; i--) {
+      pendingVolley[i].delay -= dt;
+      if (pendingVolley[i].delay <= 0) {
+        const v = pendingVolley[i];
+        pendingVolley.splice(i, 1);
+        if (!rules.mana) {
+          spawnLightningStrike(v.x, v.z, { chain: v.chain, fiery: true });
+        }
+      }
+    }
+
     // Smoothly heal lightning craters & scorch when Mana Cap is restored!
     if (rules.mana) {
       let healedAny = false;
       for (let i = 0; i < VCOUNT; i++) {
         if (craterH[i] < -0.002) {
-          craterH[i] = Math.min(0, craterH[i] + dt * 0.42);
+          craterH[i] = Math.min(0, craterH[i] + dt * CRATER_HEAL_RATE);
           healedAny = true;
         }
         if (scorchMap[i] > 0.002) {
-          scorchMap[i] = Math.max(0, scorchMap[i] - dt * 0.48);
+          scorchMap[i] = Math.max(0, scorchMap[i] - dt * SCORCH_HEAL_RATE);
           healedAny = true;
         }
       }
@@ -1237,8 +1298,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (dragSculptAcc >= 0.06) {
         dragSculptAcc = 0;
         if (!rules.mana && dragBoltCooldown <= 0) {
-          spawnLightningStrike(hoverPos[0], hoverPos[2], { chain: true });
-          dragBoltCooldown = 0.28;
+          spawnLightningStrike(hoverPos[0], hoverPos[2], { chain: true, fiery: true });
+          dragBoltCooldown = BOLT_DRAG_COOLDOWN_SEC;
         } else if (rules.mana && tool === "flatten") {
           applyFlattenBrush(hoverPos[0], hoverPos[2], 0.24);
         }
@@ -1248,7 +1309,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     // Step 2 -> Step 3 transition (2 seconds after flipping a breaker or clicking once)
     if (questStep === 2 && sb > 0) {
       step2WatchTimer += dt;
-      if (step2WatchTimer >= 2.0) {
+      if (step2WatchTimer >= STEP2_AUTO_ADVANCE_SEC) {
         questStep = 3;
         requestHudRefresh?.();
       }
@@ -1257,13 +1318,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     // Passive mana flow & golden orbs from healthy cottages to the Blue Temple Keep
     const blueCottages = cottages.filter((c) => c.team === 0);
     if (rules.noTimers && rules.mana) {
-      mana = clamp(mana + (0.9 + blueCottages.length * 0.45) * dt, 0, MANA_MAX);
+      mana = clamp(mana + (MANA_REGEN_BASE + blueCottages.length * MANA_REGEN_PER_COTTAGE) * dt, 0, MANA_MAX);
     }
     templeManaGlow = Math.max(0.22 + (mana / MANA_MAX) * 0.35, templeManaGlow - dt * 0.35);
 
     manaOrbTimer -= dt;
     if (manaOrbTimer <= 0 && rules.noTimers && blueCottages.length > 0) {
-      manaOrbTimer = 1.25;
+      manaOrbTimer = MANA_ORB_INTERVAL_SEC;
       const src = blueCottages[Math.floor(Math.random() * blueCottages.length)];
       const sy = sampleTerrainY(src.x, src.z) + 0.95;
       const ky = sampleTerrainY(BLUE_KEEP.x, BLUE_KEEP.z) + 2.25;
@@ -1306,7 +1367,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         v.targetZ = wp.z;
         continue;
       }
-      const speed = 1.05;
+      const speed = VILLAGER_SPEED;
       const nx = v.x + (dx / dist) * speed * dt;
       const nz = v.z + (dz / dist) * speed * dt;
       if (isOnIsland(nx, nz)) {
@@ -1388,7 +1449,41 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     return land > 0 ? Math.round((ruined / land) * 100) : 0;
   }
 
-  // ---- Clean Minimal 2D Overlay (ONLY Mission Pill + Wait-Timer Popups when sabotaged) ----
+  function drawWaitTimerPill(ctx, x, y, mainText, subText, color, cssW, cssH, compact) {
+    const mainPx = compact ? 9.5 : 10.5;
+    const subPx = compact ? 7.2 : 7.8;
+    ctx.save();
+    ctx.font = `800 ${mainPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    const mainW = ctx.measureText(mainText).width;
+    ctx.font = `700 ${subPx}px system-ui, -apple-system, sans-serif`;
+    const subW = ctx.measureText(subText).width;
+    const pw = Math.max(mainW, subW) + 16;
+    const ph = mainPx + subPx + 14;
+    const px = clamp(x - pw * 0.5, 8, cssW - pw - 8);
+    const py = clamp(y - ph * 0.5, 56, cssH - ph - 8);
+
+    ctx.fillStyle = "rgba(10, 13, 26, 0.92)";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `800 ${mainPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.fillStyle = color;
+    ctx.fillText(mainText, px + pw * 0.5, py + 6 + mainPx * 0.5);
+
+    ctx.font = `700 ${subPx}px system-ui, -apple-system, sans-serif`;
+    ctx.fillStyle = "rgba(248, 212, 232, 0.86)";
+    ctx.fillText(subText, px + pw * 0.5, py + ph - 5 - subPx * 0.45);
+    ctx.restore();
+    return { x: px + pw * 0.5, y: py + ph * 0.5, w: pw, h: ph };
+  }
+
+  // ---- Clean Minimal 2D Overlay (ONLY Mission Pill + Wait-Timer Parody Popups when sabotaged) ----
   function drawOverlay(ctx, cssW, cssH, viewProj, lang) {
     ctx.clearRect(0, 0, cssW, cssH);
     timerHitRects.length = 0;
@@ -1396,22 +1491,24 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     const pl = lang === "pl";
     const sb = sabotagedCount();
 
-    // 1. Mobile Wait-Timer Paywall Popups directly over frozen Blue cottages (ONLY when breaker is ON!)
+    // 1. Mobile Wait-Timer Parody Paywall Popups strictly in 2D canvas over frozen Blue cottages (ONLY when breaker is ON!)
     if (viewProj && !rules.noTimers) {
       const placed = [];
+      const compact = cssW < 640;
+      const parodySub = pl ? "PARODIA · BEZ PŁATNOŚCI" : "PARODY · NO REAL PAYMENT";
       for (const c of cottages) {
         if (c.team !== 0) continue;
         const cy = sampleTerrainY(c.x, c.z);
         const bob = Math.sin(time * 3.4 + c.id) * 0.10;
         const sp = projectToScreen(viewProj, c.x, cy + 1.55 + bob, c.z, cssW, cssH);
         if (!sp) continue;
-        if (placed.some((p) => Math.hypot(p.x - sp.x, p.y - sp.y) < 62)) continue;
+        if (placed.some((p) => Math.hypot(p.x - sp.x, p.y - sp.y) < 70)) continue;
         const shakeX = c.popupShake > 0 ? Math.sin(time * 48 + c.id) * 6 * c.popupShake : 0;
         const lbl = pl
           ? `⏱ ${formatClock(c.waitSec)} · PŁAĆ 💎`
           : `⏱ ${formatClock(c.waitSec)} · PAY 💎`;
-        drawWorldPill(ctx, sp.x + shakeX, sp.y, lbl, "#f472b6", cssW, cssH, cssW < 640 ? 9.5 : 10.5);
-        timerHitRects.push({ x: sp.x, y: sp.y, w: 145, h: 28, cottage: c });
+        const box = drawWaitTimerPill(ctx, sp.x + shakeX, sp.y, lbl, parodySub, "#f472b6", cssW, cssH, compact);
+        timerHitRects.push({ x: box.x, y: box.y, w: box.w, h: box.h, cottage: c });
         placed.push(sp);
       }
     }
@@ -1458,12 +1555,12 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         sub = pl
           ? "Kliknij wyspę, by spuścić darmowe pioruny i kratery!"
           : "Click anywhere on the island to rain zero-cost lightning craters!";
-        progress = clamp(0.30 + (step2WatchTimer / 2.0) * 0.70, 0.30, 1.0);
+        progress = clamp(0.30 + (step2WatchTimer / STEP2_AUTO_ADVANCE_SEC) * 0.70, 0.30, 1.0);
       } else {
         sub = pl
-          ? "Wszyscy zamrożeni! Kliknij okienko ⏱ PAY 💎 nad chatą"
-          : "Everyone froze! Watch the ⏱ PAY 💎 mobile curse take over";
-        progress = clamp(0.30 + (step2WatchTimer / 2.0) * 0.70, 0.30, 1.0);
+          ? "Wszyscy zamrożeni! Kliknij parodię ⏱ PŁAĆ 💎 nad chatą"
+          : "Everyone froze! Watch the parody ⏱ PAY 💎 mobile curse take over";
+        progress = clamp(0.30 + (step2WatchTimer / STEP2_AUTO_ADVANCE_SEC) * 0.70, 0.30, 1.0);
       }
       accent = "#f87171";
     } else {
@@ -1653,19 +1750,22 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         });
       }
 
-      // Stylized Pine Groves
+      // Stylized Pine Groves (all batched into 1 WebGL2 instanced draw call)
       for (const p of pines) {
         const py = sampleTerrainY(p.x, p.z);
         if (py < 0.02) continue;
+        const baseTint = moodT > 0.1
+          ? [0.22, 0.28, 0.26, moodT * 0.25]
+          : (p.highland ? [0.18, 0.36, 0.24, 0.16] : [1, 1, 1, 0]);
         meshes.push({
-          gpu: p.highland ? pineHighGpu : pineLushGpu,
+          gpu: pineGpu,
           x: p.x,
           y: py - 0.05,
           z: p.z,
           yaw: p.yaw,
           scale: p.scale,
           animMode: 0,
-          tint: moodT > 0.1 ? [0.22, 0.28, 0.26, moodT * 0.25] : [1, 1, 1, 0],
+          tint: baseTint,
         });
       }
 
@@ -1705,17 +1805,19 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         tint: handTint,
       });
 
-      // Dynamic Sky & Lighting interpolation
+      // Dynamic Sky, Fog & Ocean Mood interpolation (sunlit turquoise <-> stormy slate-indigo)
+      const storm = moodT;
       const sky = {
-        top: lerpVec3(SKY_HEALTHY.top, SKY_STORM.top, moodT),
-        mid: lerpVec3(SKY_HEALTHY.mid, SKY_STORM.mid, moodT),
-        bot: lerpVec3(SKY_HEALTHY.bot, SKY_STORM.bot, moodT),
-        fog: lerpVec3(SKY_HEALTHY.fog, SKY_STORM.fog, moodT),
-        fogStart: lerp(SKY_HEALTHY.fogStart, SKY_STORM.fogStart, moodT),
-        fogEnd: lerp(SKY_HEALTHY.fogEnd, SKY_STORM.fogEnd, moodT),
-        ambLow: lerpVec3(SKY_HEALTHY.ambLow, SKY_STORM.ambLow, moodT),
-        ambHigh: lerpVec3(SKY_HEALTHY.ambHigh, SKY_STORM.ambHigh, moodT),
-        lightDir: lerpVec3(SKY_HEALTHY.lightDir, SKY_STORM.lightDir, moodT),
+        top: lerpVec3(SKY_HEALTHY.top, SKY_STORM.top, storm),
+        mid: lerpVec3(SKY_HEALTHY.mid, SKY_STORM.mid, storm),
+        bot: lerpVec3(SKY_HEALTHY.bot, SKY_STORM.bot, storm),
+        fog: lerpVec3(SKY_HEALTHY.fog, SKY_STORM.fog, storm),
+        fogStart: lerp(SKY_HEALTHY.fogStart, SKY_STORM.fogStart, storm),
+        fogEnd: lerp(SKY_HEALTHY.fogEnd, SKY_STORM.fogEnd, storm),
+        ambLow: lerpVec3(SKY_HEALTHY.ambLow, SKY_STORM.ambLow, storm),
+        ambHigh: lerpVec3(SKY_HEALTHY.ambHigh, SKY_STORM.ambHigh, storm),
+        lightDir: lerpVec3(SKY_HEALTHY.lightDir, SKY_STORM.lightDir, storm),
+        oceanTint: [0.08, 0.12, 0.24, storm * 0.82],
       };
 
       const { viewProj, basis } = studio.drawFrame(w, h, cam, {

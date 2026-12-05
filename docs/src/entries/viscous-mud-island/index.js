@@ -15,7 +15,7 @@ import {
   FULL_VS,
   linkPrograms,
 } from "../../gl-utils.js";
-import { projectToScreen, drawBanner, drawWorldPill, drawMissionPill } from "../../studio-gl.js?v=28";
+import { projectToScreen, drawBanner, drawWorldPill, drawMissionPill } from "../../studio-gl.js?v=29";
 import {
   createWebGpuIslandSim,
   generateInitialIsland,
@@ -25,12 +25,45 @@ import {
   SPRING_POS,
   QUEST1_POS,
   QUEST2_POS,
-} from "./sim-wgpu.js?v=28";
+} from "./sim-wgpu.js?v=29";
 
 const CPU_N = 48; // [H] CPU fallback grid resolution (48x48 = 2,304 cells)
 const BRUSH_NAMES = ["mud", "water", "lava"];
 const BRUSH_RADIUS = [1.38, 1.25, 1.05]; // [H] tuned sculpting brush radii (world units)
+const REPLAY_DUR = 3.5; // [H] automated A/B river carve replay duration (seconds)
 const MAX_PROPS = 1024;
+
+// [H] Outcome-measurement probe coordinates for Step 1 (within r <= 2.0 of QUEST1_POS)
+const QUEST1_PROBES = (() => {
+  const pts = [[QUEST1_POS[0], QUEST1_POS[1]]];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    pts.push([QUEST1_POS[0] + Math.cos(a) * 0.95, QUEST1_POS[1] + Math.sin(a) * 0.95]);
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    pts.push([QUEST1_POS[0] + Math.cos(a) * 1.85, QUEST1_POS[1] + Math.sin(a) * 1.85]);
+  }
+  return pts;
+})();
+
+// [H] Outcome-measurement probes for Step 2: highland source near QUEST2_POS -> downhill valley path
+const QUEST2_SOURCE_PROBES = [
+  [QUEST2_POS[0], QUEST2_POS[1]],
+  [1.80, -1.05],
+  [2.35, -0.80],
+  [1.65, -0.60],
+];
+const QUEST2_VALLEY_PROBES = [
+  [1.40, -0.20],
+  [1.15, 0.15],
+  [0.80, 0.35],
+  [0.45, 0.60],
+  [0.15, 0.95],
+  [-0.10, 1.35],
+  [1.55, 0.45],
+  [1.15, 1.05],
+];
 
 // ============================================================================
 // CPU 48x48 GEOPHYSICAL FALLBACK SIMULATION
@@ -76,6 +109,7 @@ function createCpuIslandSim() {
 
   function updateMetrics() {
     let land = 0, canyonSum = 0, mudCells = 0, flatCells = 0, basaltCells = 0;
+    const invDx = 1 / Math.max(dx, 0.04);
     for (let iz = 1; iz < N - 1; iz++) {
       for (let ix = 1; ix < N - 1; ix++) {
         const o = (iz * N + ix) * 4;
@@ -94,16 +128,27 @@ function createCpuIslandSim() {
         const hB = geo[o + N * 4] + geo[o + N * 4 + 1] + geo[o + N * 4 + 2];
         const gx = Math.abs(hR - hL);
         const gz = Math.abs(hB - hT);
-        const lap = Math.abs(hL + hR + hT + hB - 4 * h);
-        canyonSum += lap * 7.5 + Math.abs(gx - gz) * 1.15;
+        const smC = geo[o + 1] + mud;
+        if (smC > 0.04) {
+          const smL = geo[o - 3] + geo[o - 2];
+          const smR = geo[o + 5] + geo[o + 6];
+          const smT = geo[o - N * 4 + 1] + geo[o - N * 4 + 2];
+          const smB = geo[o + N * 4 + 1] + geo[o + N * 4 + 2];
+          const maxBank = Math.max(Math.abs(smR - smC), Math.abs(smL - smC), Math.abs(smT - smC), Math.abs(smB - smC)) * invDx;
+          const steepExcess = Math.max(0, maxBank - 0.65);
+          const sAniso = Math.abs(Math.abs(smR - smL) - Math.abs(smB - smT)) * invDx * 0.5;
+          const sLap = Math.abs(smL + smR + smT + smB - 4 * smC) * invDx;
+          canyonSum += sAniso * 0.45 + steepExcess * 5.8 + sLap * 0.25;
+        }
         const slope = Math.max(gx, gz) / (2 * dx);
-        if (slope < 0.30 && water < 0.14 && lava < 0.01 && (geo[o + 1] + mud) > 0.12 && h < SEA_LEVEL + 1.55) {
+        if (slope < 0.30 && water < 0.14 && lava < 0.01 && smC > 0.12 && h < SEA_LEVEL + 1.55) {
           flatCells++;
         }
       }
     }
     const denom = Math.max(1, land);
-    metrics.canyonScore = Math.min(100, Math.round((canyonSum / denom) * 28));
+    const meanC = canyonSum / denom;
+    metrics.canyonScore = Math.min(99, Math.max(10, Math.round(11 + meanC * 46)));
     metrics.mudPct = Math.min(100, Math.round((mudCells / denom) * 100));
     metrics.flatDeltaPct = Math.min(100, Math.round((flatCells / denom) * 100));
     metrics.lavaRockPct = Math.min(100, Math.round((basaltCells / denom) * 100));
@@ -233,7 +278,7 @@ function createCpuIslandSim() {
             soil += settle;
           }
 
-          const talus = dx * 0.62;
+          const talus = dx * 0.62; // [H] demo-tuned repose ratio
           const repRate = clamp(dt * 3.4, 0, 0.11);
           const pairSoil = (sN, yN, wFrac, tLim, rate) => {
             const diff = sN - sC;
@@ -257,9 +302,10 @@ function createCpuIslandSim() {
             soil += harden;
             mud -= harden;
           }
+          // [H] Raw grid incision cuts crisp slot canyons & steep banks when viscous mud is OFF
           const axisFlux = Math.max(flux[o], flux[o + 1], flux[o + 2], flux[o + 3]);
-          const carve = Math.min(soil * 0.45, axisFlux * dt * 0.55 * (0.35 + Math.min(3, slope)));
-          const bankDep = Math.max(0, (Math.max(flux[oL + 1], flux[oR], flux[oT + 3], flux[oB + 2]) - axisFlux) * dt * 0.22);
+          const carve = Math.min(soil * 0.55, axisFlux * dt * 0.92 * (0.45 + Math.min(3.2, slope)));
+          const bankDep = Math.max(0, (Math.max(flux[oL + 1], flux[oR], flux[oT + 3], flux[oB + 2]) - axisFlux) * dt * 0.38);
           soil = clamp(soil - carve + (soil > 0.02 ? bankDep : 0), 0, 5.5);
           sedAct += carve * 55;
         }
@@ -1073,12 +1119,18 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let cursor = { active: false, x: 0, z: 0, shift: false };
   let soundCd = 0;
 
-  // 3-Step Guided Playable Progression
+  // 3-Step Guided Playable Progression (outcome-based terrain & flow tracking)
   let questStep = 1;       // 1: Block the Lava, 2: Carve a River, 3: Compare Mud vs Stone / Sandbox
   let questProgress = 0;   // 0..1 live progress for active quest step
-  let quest1BaseH = 0;     // baseline terrain height at QUEST1_POS
+  let quest1BaseHeights = new Float32Array(QUEST1_PROBES.length);
+  let quest2BaseSourceW = new Float32Array(QUEST2_SOURCE_PROBES.length);
+  let quest2BaseValleyW = new Float32Array(QUEST2_VALLEY_PROBES.length);
+  let quest2BaseValleyM = new Float32Array(QUEST2_VALLEY_PROBES.length);
+  let quest2PeakSource = new Float32Array(QUEST2_SOURCE_PROBES.length);
+  let quest2PeakValley = new Float32Array(QUEST2_VALLEY_PROBES.length);
   let step2CottageSpawned = false;
   let toggledAB = false;
+  let replayTimer = 0;     // >0 while 3.5s guided A/B river carve replay is running
 
   let bannerText = "";
   let bannerColor = "#fbbf24";
@@ -1097,7 +1149,28 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let settlerTimer = 0;
 
   function activeSim() {
-    return useGpu && gpuSim ? gpuSim : cpuSim;
+    return useGpu && gpuSim && !gpuSim.isLost ? gpuSim : cpuSim;
+  }
+
+  function snapshotQuest1Baselines() {
+    const sim = activeSim();
+    for (let i = 0; i < QUEST1_PROBES.length; i++) {
+      quest1BaseHeights[i] = sim.sampleAtWorld(QUEST1_PROBES[i][0], QUEST1_PROBES[i][1]).solidH;
+    }
+  }
+
+  function snapshotQuest2Baselines() {
+    const sim = activeSim();
+    for (let i = 0; i < QUEST2_SOURCE_PROBES.length; i++) {
+      quest2BaseSourceW[i] = sim.sampleAtWorld(QUEST2_SOURCE_PROBES[i][0], QUEST2_SOURCE_PROBES[i][1]).water;
+      quest2PeakSource[i] = 0;
+    }
+    for (let i = 0; i < QUEST2_VALLEY_PROBES.length; i++) {
+      const sm = sim.sampleAtWorld(QUEST2_VALLEY_PROBES[i][0], QUEST2_VALLEY_PROBES[i][1]);
+      quest2BaseValleyW[i] = sm.water;
+      quest2BaseValleyM[i] = sm.mud;
+      quest2PeakValley[i] = 0;
+    }
   }
 
   function spawnCelebrationBurst(cx, cz, colA, colB, count = 24) {
@@ -1157,8 +1230,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     ];
     for (const [sx, sz, tier, roofStyle] of starters) {
       const sm = sim.sampleAtWorld(sx, sz);
-      if (sm.solidH > SEA_LEVEL + 0.05 && sm.water < 0.16 && sm.lava < 0.01) {
-        settlements.push({ x: sx, z: sz, tier, roofStyle, growth: 0.25, hp: 1.0, pop: 1.0, yaw: sx * 0.55 + 0.4 });
+      if (sm.solidH > SEA_LEVEL + 0.05 && sm.water < 0.22 && sm.lava < 0.01) {
+        settlements.push({ x: sx, z: sz, tier, roofStyle, isStarter: true, growth: 0.25, hp: 1.0, pop: 1.0, yaw: sx * 0.55 + 0.4 });
       }
     }
 
@@ -1217,12 +1290,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
     }
 
-    quest1BaseH = sim.sampleAtWorld(QUEST1_POS[0], QUEST1_POS[1]).solidH;
+    snapshotQuest1Baselines();
+    snapshotQuest2Baselines();
   }
 
   function reset() {
     cpuSim.reset();
-    if (gpuSim) gpuSim.reset();
+    if (gpuSim && !gpuSim.isLost) gpuSim.reset();
     mudOn = true;
     xray = false;
     sliceMode = false;
@@ -1232,11 +1306,43 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     questProgress = 0;
     step2CottageSpawned = false;
     toggledAB = false;
+    replayTimer = 0;
     eruptTimer = 0;
     monsoonTimer = 0;
     bannerTimer = 0;
     sculpting = false;
     seedSettlers();
+    requestHudRefresh?.();
+  }
+
+  // ---- Graceful WebGPU Loss / Error Recovery -> Instant CPU WebGL2 Fallback ----
+  function fallbackFromGpu(reason, showNotice = true) {
+    if (!useGpu && !gpuAvailable && !gpuSim && !gpuDevice) return;
+    const prevSim = gpuSim;
+    gpuSim = null;
+    gpuDevice = null;
+    useGpu = false;
+    gpuAvailable = false;
+    gpuLoading = false;
+    if (reason) gpuError = String(reason);
+    if (prevSim) {
+      try { prevSim.markLost?.(); } catch {}
+      try { prevSim.setVisible(false); } catch {}
+      try { prevSim.destroy(); } catch {}
+    }
+    try {
+      const parent = gl.canvas?.parentElement;
+      parent?.querySelectorAll?.("canvas.wgpu-overlay")?.forEach((el) => el.remove());
+    } catch {}
+    if (showNotice) {
+      setBanner(
+        lastLang === "pl"
+          ? "WebGPU utracone — przełączono na CPU"
+          : "WebGPU lost — switched to CPU fallback",
+        "#f59e0b",
+        3.2
+      );
+    }
     requestHudRefresh?.();
   }
 
@@ -1250,8 +1356,25 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
       if (!adapter) throw new Error("No WebGPU adapter");
       gpuAdapterLabel = [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(" / ");
-      gpuDevice = await adapter.requestDevice();
-      gpuSim = createWebGpuIslandSim(gpuDevice, gl.canvas);
+      const dev = await adapter.requestDevice();
+      gpuDevice = dev;
+
+      dev.lost.then((info) => {
+        if (gpuDevice !== dev && !gpuSim) return;
+        const msg = info?.message || info?.reason || "device lost";
+        fallbackFromGpu(msg, true);
+      }).catch(() => {});
+
+      dev.addEventListener("uncapturederror", (ev) => {
+        ev?.preventDefault?.();
+        if (gpuDevice !== dev && !gpuSim) return;
+        const msg = ev?.error?.message || "WebGPU uncaptured error";
+        fallbackFromGpu(msg, true);
+      });
+
+      gpuSim = createWebGpuIslandSim(dev, gl.canvas, {
+        onLost: (err) => fallbackFromGpu(err?.message || String(err || "WebGPU error"), true),
+      });
       gpuAvailable = true;
       gpuLoading = false;
       useGpu = true;
@@ -1396,9 +1519,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const b = settlements[i];
       b.pop = Math.min(1, (b.pop ?? 1) + dt * 2.8);
       const sm = sim.sampleAtWorld(b.x, b.z);
-      const lavaHit = sm.lava > 0.018;
-      const floodHit = sm.water > 0.24 || sm.solidH < SEA_LEVEL + 0.01;
-      const canyonUndermined = sm.slope > (mudOn ? 0.58 : 0.34);
+      const lavaHit = sm.lava > 0.022;
+      // Starting coastal villages sit on raised stone plinths so gentle river runoff enriches them instead of drowning them
+      const floodHit = sm.water > (b.isStarter ? 0.56 : 0.34) || sm.solidH < SEA_LEVEL - 0.02;
+      const canyonUndermined = sm.slope > (mudOn ? 0.88 : 0.38);
 
       if (lavaHit || floodHit || canyonUndermined) {
         b.hp -= dt * (lavaHit ? 1.35 : floodHit ? 0.95 : 0.72);
@@ -1647,6 +1771,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       questStep = 2;
       questProgress = 0;
       brushIdx = 1; // Auto-switch to Pour Water!
+      snapshotQuest2Baselines();
       audio?.goalWin?.();
       spawnCelebrationBurst(QUEST1_POS[0], QUEST1_POS[1], [1.0, 0.88, 0.22], [1.0, 0.64, 0.14], 26);
       setBanner(
@@ -1705,11 +1830,15 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     }
     shiftHeld = !!(keys && (keys.has("ShiftLeft") || keys.has("ShiftRight")));
 
-    // Resolve active player sculpting brush (clean, never hijacked by auto-demo!)
+    // Resolve active brush: either manual player sculpt OR 3.5s guided A/B Replay Carve in Step 3
     let brushActive = false;
     let bx = 0, bz = 0, bKind = brushIdx, bStr = 0, bShift = false;
 
     if (sculpting && cursor.active) {
+      if (replayTimer > 0) {
+        replayTimer = 0;
+        requestHudRefresh?.();
+      }
       brushActive = true;
       bx = cursor.x; bz = cursor.z; bKind = brushIdx;
       bShift = cursor.shift || shiftHeld;
@@ -1721,28 +1850,22 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         else if (bKind === 2) { audio?.golemShatter?.(false); soundCd = 0.55; }
         else { audio?.wallClick?.(!bShift); soundCd = 0.24; }
       }
-
-      // Forgiving & responsive 3-step quest progression (~1.6-2.3 s of dragging)
-      if (questStep === 1 && bKind === 0 && !bShift) {
-        const d1 = Math.hypot(bx - QUEST1_POS[0], bz - QUEST1_POS[1]);
-        const rate = d1 < 2.4 ? 0.62 : d1 < 4.0 ? 0.44 : 0.24;
-        questProgress = Math.min(1, questProgress + real * rate);
-        const curH = activeSim().sampleAtWorld(QUEST1_POS[0], QUEST1_POS[1]).solidH;
-        if (curH > quest1BaseH + 0.38 && questProgress > 0.45) {
-          questProgress = Math.min(1, questProgress + real * 0.45);
-        }
-        if (questProgress >= 1) advanceQuestStep(2);
-      } else if (questStep === 2 && bKind === 1 && !bShift) {
-        const d2 = Math.hypot(bx - QUEST2_POS[0], bz - QUEST2_POS[1]);
-        const rate = d2 < 2.8 ? 0.62 : d2 < 4.8 ? 0.48 : 0.32;
-        questProgress = Math.min(1, questProgress + real * rate);
-        if (questProgress >= 0.55 && !step2CottageSpawned) {
-          spawnStep2ValleyCottage();
-        }
-        if (questProgress >= 1) {
-          spawnStep2ValleyCottage();
-          advanceQuestStep(3);
-        }
+    } else if (replayTimer > 0) {
+      const prevReplay = replayTimer;
+      replayTimer = Math.max(0, replayTimer - real);
+      const tNorm = clamp(1 - replayTimer / REPLAY_DUR, 0, 1);
+      // Sweep a strong automated river stream down the exact same NE highland slope for 3.0s, then let it settle 0.5s
+      if (tNorm < 0.86) {
+        const sT = tNorm / 0.86;
+        const wobble = Math.sin(sT * Math.PI * 3.0) * 0.22;
+        brushActive = true;
+        bKind = 1; // Water Spring
+        bx = lerp(2.20, 1.15, sT) + wobble;
+        bz = lerp(-1.55, 0.10, sT) - wobble * 0.4;
+        bStr = 2.65;
+      }
+      if (prevReplay > 0 && replayTimer === 0) {
+        requestHudRefresh?.();
       }
     }
 
@@ -1760,9 +1883,72 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     };
 
     if (useGpu && gpuSim) {
-      gpuSim.step(3, 0.018, simOpts);
+      if (gpuSim.isLost) {
+        fallbackFromGpu("WebGPU device lost", true);
+        cpuSim.step(2, 0.022, simOpts);
+      } else {
+        gpuSim.step(3, 0.018, simOpts);
+        if (gpuSim && gpuSim.isLost) fallbackFromGpu("WebGPU compute failed", true);
+      }
     } else {
       cpuSim.step(2, 0.022, simOpts);
+    }
+
+    // Real outcome-based quest evaluation (measured directly from terrain height / river flow state!)
+    const sim = activeSim();
+    if (questStep === 1) {
+      // Step 1 ("Block the Lava!"): measure actual solidH gain above baseline within r <= 2.0 of QUEST1_POS
+      let sumGain = 0;
+      let raisedProbes = 0;
+      const gains = new Array(QUEST1_PROBES.length);
+      for (let i = 0; i < QUEST1_PROBES.length; i++) {
+        const sm = sim.sampleAtWorld(QUEST1_PROBES[i][0], QUEST1_PROBES[i][1]);
+        const g = Math.max(0, sm.solidH - quest1BaseHeights[i] - 0.04);
+        gains[i] = g;
+        sumGain += g;
+        if (g >= 0.24) raisedProbes++;
+      }
+      gains.sort((a, b) => b - a);
+      const avgGain = sumGain / QUEST1_PROBES.length;
+      const coreAvg = (gains[0] + gains[1] + gains[2] + gains[3] + gains[4]) / 5;
+      // Require real mud barrier raised across the ridge (>= 0.36 avg across ring or >= 0.90 across >= 5 probes)
+      const pAvg = avgGain / 0.36;
+      const pCore = raisedProbes >= 5 ? coreAvg / 0.90 : (coreAvg / 0.90) * (raisedProbes / 5);
+      questProgress = userInteracted ? clamp(Math.max(pAvg, pCore), 0, 1) : 0;
+      if (questProgress >= 1 && userInteracted) advanceQuestStep(2);
+    } else if (questStep === 2) {
+      // Step 2 ("Carve a River!"): measure real water poured near QUEST2_POS & flowing down the valley path
+      const srcVals = new Array(QUEST2_SOURCE_PROBES.length);
+      for (let i = 0; i < QUEST2_SOURCE_PROBES.length; i++) {
+        const sm = sim.sampleAtWorld(QUEST2_SOURCE_PROBES[i][0], QUEST2_SOURCE_PROBES[i][1]);
+        const wGain = Math.max(0, sm.water - quest2BaseSourceW[i] - 0.025);
+        quest2PeakSource[i] = Math.max(quest2PeakSource[i], clamp(wGain / 0.14, 0, 1));
+        srcVals[i] = quest2PeakSource[i];
+      }
+      srcVals.sort((a, b) => b - a);
+      const srcScore = (srcVals[0] + srcVals[1] + srcVals[2]) / 3;
+
+      const valVals = new Array(QUEST2_VALLEY_PROBES.length);
+      for (let i = 0; i < QUEST2_VALLEY_PROBES.length; i++) {
+        const sm = sim.sampleAtWorld(QUEST2_VALLEY_PROBES[i][0], QUEST2_VALLEY_PROBES[i][1]);
+        const wGain = Math.max(0, sm.water - quest2BaseValleyW[i] - 0.030);
+        const mGain = Math.max(0, sm.mud - quest2BaseValleyM[i] - 0.015);
+        if (srcScore > 0.28) {
+          quest2PeakValley[i] = Math.max(quest2PeakValley[i], clamp(wGain / 0.11 + mGain / 0.075, 0, 1));
+        }
+        valVals[i] = quest2PeakValley[i];
+      }
+      valVals.sort((a, b) => b - a);
+      const valScore = (valVals[0] + valVals[1] + valVals[2] + valVals[3] + valVals[4]) / 5;
+      questProgress = userInteracted ? clamp(srcScore * 0.30 + valScore * 0.70, 0, 1) : 0;
+
+      if (questProgress >= 0.55 && !step2CottageSpawned) {
+        spawnStep2ValleyCottage();
+      }
+      if (questProgress >= 1 && userInteracted) {
+        spawnStep2ValleyCottage();
+        advanceQuestStep(3);
+      }
     }
 
     updateSettlersAndSettlements(real);
@@ -1814,18 +2000,53 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           cssW,
         });
       } else {
+        const cs = sim.metrics.canyonScore;
+        const subText = replayTimer > 0
+          ? (mudOn
+            ? (pl ? `Powtórka rzeki (Błoto WŁ) · Kanion ${cs}` : `Replaying carve (Mud ON) · Canyon ${cs}`)
+            : (pl ? `Powtórka rzeki (Skała WYŁ) · Kanion ${cs}` : `Replaying carve (Stone OFF) · Canyon ${cs}`))
+          : (mudOn
+            ? (pl ? `Błoto: Miękka delta · Kanion ${cs} · LPM rzeźb` : `Mud: Soft Delta · Canyon ${cs} · L-drag sculpt`)
+            : (pl ? `Skała: Ostry kanion · ${cs} · [T] porównaj` : `Stone: Sharp Canyon · ${cs} · [T] compare`));
         drawMissionPill(ctx, {
           step: 3,
           total: 3,
           title: pl ? "Porównaj Błoto vs Skałę [T] · Sandbox" : "Compare Mud vs Stone [T] · Free Sandbox",
-          sub: mudOn
-            ? (pl ? "Lepkie błoto WŁ — miękkie delty · LPM rzeźb · PPM obrót" : "Viscous Mud ON — soft valleys & deltas · L-drag sculpt")
-            : (pl ? "Sztywna skała WYŁ — ostre kaniony siatki · [T] przełącz" : "Rigid Stone OFF — sharp grid canyons · [T] compare"),
-          progress: null,
+          sub: subText,
+          progress: replayTimer > 0 ? clamp(1 - replayTimer / REPLAY_DUR, 0, 1) : null,
           accent: mudOn ? "#34d399" : "#fb923c",
-          done: toggledAB,
+          done: toggledAB && replayTimer <= 0,
           cssW,
         });
+
+        // Compact single Canyon Score chip in bottom-right (ONLY in Step 3)
+        const chipLabel = mudOn
+          ? (pl ? `Błoto: Miękka delta · Kanion ${cs}` : `Mud: Soft Delta · Canyon ${cs}`)
+          : (pl ? `Skała: Ostry kanion · ${cs}` : `Stone: Sharp Canyon · ${cs}`);
+        const chipAccent = mudOn ? "#34d399" : "#fb923c";
+        ctx.save();
+        ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const tw = ctx.measureText(chipLabel).width;
+        const cw = Math.ceil(tw + 30);
+        const ch = 26;
+        const cx = Math.max(12, cssW - cw - 16);
+        const cy = cssH - (sliceMode ? 68 : 38);
+        ctx.fillStyle = "rgba(11, 16, 30, 0.84)";
+        ctx.strokeStyle = chipAccent;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(cx, cy, cw, ch, 9);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx + 12, cy + ch * 0.5, 4, 0, Math.PI * 2);
+        ctx.fillStyle = chipAccent;
+        ctx.fill();
+        ctx.fillStyle = "#f8fafc";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(chipLabel, cx + 21, cy + ch * 0.5 + 0.5);
+        ctx.restore();
       }
 
       // Subtle compact strata legend at bottom-center ONLY while Cross-Section Slice [C] is active
@@ -1884,6 +2105,32 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     );
   }
 
+  function startReplayCarve() {
+    userInteracted = true;
+    const nextMudOn = !mudOn;
+    cpuSim.reset();
+    if (gpuSim && !gpuSim.isLost) gpuSim.reset();
+    mudOn = nextMudOn;
+    questStep = 3;
+    questProgress = 1;
+    toggledAB = true;
+    eruptTimer = 0;
+    monsoonTimer = 0;
+    sculpting = false;
+    seedSettlers();
+    replayTimer = REPLAY_DUR;
+    audio?.ruleSwitch?.(mudOn);
+    audio?.waterRipple?.();
+    setBanner(
+      mudOn
+        ? (lastLang === "pl" ? "POWTÓRKA: LEPKIE BŁOTO WŁ — MIĘKKA DELTA" : "REPLAY CARVE · VISCOUS MUD ON (SOFT DELTA)")
+        : (lastLang === "pl" ? "POWTÓRKA: SZTYWNA SKAŁA WYŁ — OSTRY KANION" : "REPLAY CARVE · RIGID STONE OFF (SHARP CANYON)"),
+      mudOn ? "#34d399" : "#fb923c",
+      2.4
+    );
+    requestHudRefresh?.();
+  }
+
   reset();
 
   return {
@@ -1936,7 +2183,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           },
         ];
       }
-      // Step 3 / Free Sandbox: clean 5 controls
+      // Step 3 / Free Sandbox: clean 5 controls (Reset is already provided by the shell card!)
       const brushName = (pl ? ["Błoto", "Woda", "Lawa"] : ["Mud", "Water", "Lava"])[brushIdx] || "Mud";
       return [
         {
@@ -1945,6 +2192,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             ? (pl ? "Lepkie błoto: WŁ [T]" : "Viscous Mud: ON [T]")
             : (pl ? "Sztywna skała: WYŁ [T]" : "Rigid Stone: OFF [T]"),
           pressed: mudOn,
+        },
+        {
+          id: "replay-carve",
+          label: pl ? "Powtórz żłobienie (Błoto vs Skała)" : "Replay Carve (Mud vs Stone)",
+          pressed: replayTimer > 0,
         },
         {
           id: "cycle-brush",
@@ -1962,11 +2214,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           id: "monsoon",
           label: pl ? "Monsun [V]" : "Monsoon [V]",
           pressed: monsoonTimer > 0,
-        },
-        {
-          id: "reset-quest",
-          label: pl ? "Reset" : "Reset",
-          pressed: false,
         },
       ];
     },
@@ -1986,6 +2233,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           mudOn ? "#34d399" : "#fb923c",
           2.0
         );
+      } else if (id === "replay-carve") {
+        startReplayCarve();
       } else if (id === "skip-sandbox") {
         questStep = 3;
         questProgress = 1;
@@ -2091,9 +2340,19 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         propData,
         propCount,
       };
-      const { viewProj } = useGpu && gpuSim
-        ? gpuSim.drawFrame(w, h, cam, scene)
-        : glRenderer.drawFrame(w, h, cam, scene);
+      let viewProj;
+      if (useGpu && gpuSim && !gpuSim.isLost) {
+        const res = gpuSim.drawFrame(w, h, cam, scene);
+        if (gpuSim && gpuSim.isLost) {
+          fallbackFromGpu("WebGPU render failed", true);
+          viewProj = glRenderer.drawFrame(w, h, cam, scene).viewProj;
+        } else {
+          viewProj = res.viewProj;
+        }
+      } else {
+        if (useGpu && (!gpuSim || gpuSim.isLost)) fallbackFromGpu("WebGPU device lost", true);
+        viewProj = glRenderer.drawFrame(w, h, cam, scene).viewProj;
+      }
       drawOverlay(ovCtx, cssW, cssH, viewProj, lang);
     },
     getDebugState() {

@@ -1,6 +1,6 @@
 // Game Design Codex (GDC) shared application shell — sibling to FX Lab.
 // Fullscreen WebGL2 + 2D HUD, procedural Web Audio SFX/Music toggles, live keyboard/mouse gameplay, Follow-Cam & Shake!
-import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=28";
+import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=29";
 import { clamp, cameraBasisFromOrbit, screenRayToPlaneY } from "./gl-utils.js";
 import { createAudioEngine } from "./audio.js?v=21";
 import { initSiteMenu } from "./site-menu.js";
@@ -79,12 +79,20 @@ function resize() {
 window.addEventListener("resize", resize);
 resize();
 
+let baseEntryCam = null;
 function applyEntryCam(base) {
+  baseEntryCam = base;
   const isPortrait = cssH > cssW;
   const aspect = cssW / Math.max(1, cssH);
-  // Tighter portrait zoom eliminates excess empty sky above dioramas on phones while keeping side margins safe!
-  const portraitBoost = isPortrait ? clamp(0.88 / Math.max(0.42, aspect), 1.28, 1.66) : 1.0;
-  defaultCam = { ...base, dist: base.dist * portraitBoost };
+  // Portrait phones collapse the left card to the bottom, so re-center negative desktop targetX offsets
+  // and pull the camera back enough to keep wide twin-island & dual-castle dioramas fully in frame!
+  const portraitBoost = isPortrait
+    ? clamp((base.portraitScale || 1.02) / Math.max(0.42, aspect), 1.32, base.portraitMaxBoost || 2.15)
+    : 1.0;
+  const targetX = isPortrait && base.portraitTargetX != null
+    ? base.portraitTargetX
+    : (isPortrait && base.targetX < -1.1 ? 0 : base.targetX);
+  defaultCam = { ...base, targetX, dist: base.dist * portraitBoost };
   Object.assign(cam, defaultCam);
   Object.assign(renderCam, cam);
 }
@@ -596,7 +604,7 @@ async function loadEntry(id, pushHistory = false) {
     audio.setTheme(meta.id);
     let inst = entryCache.get(meta.id);
     if (!inst) {
-      const mod = await import(`${meta.module}?v=28`);
+      const mod = await import(`${meta.module}?v=29`);
       if (seq !== loadSeq) return;
       inst = mod.createEntry(gl, { requestHudRefresh: renderHud, audio });
       entryCache.set(meta.id, inst);

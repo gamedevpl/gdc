@@ -40,34 +40,34 @@ const SHADOW_MESH_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos;
 layout(location=4) in float aPart;
+layout(location=5) in vec4 aInstOrigin; // xyz: origin, w: unused
+layout(location=6) in vec4 aInstPose;   // x: yaw, y: partAnimA, z: partAnimB, w: scale
+layout(location=7) in vec4 aInstPivot;  // xyz: part1 pivot, w: animMode
 uniform mat4 uLightVP;
-uniform vec3 uOrigin;
-uniform vec4 uPose;   // x: yaw, y: partAnimA, z: partAnimB, w: scale
-uniform vec4 uPivot;  // xyz: part1 pivot, w: animMode (0=none, 1=turretRecoil, 2=walkLegs, 3=swingY, 4=rollX)
 vec3 rotY(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }
 vec3 rotX(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
 void main() {
   vec3 p = aPos;
   int part = int(aPart + 0.5);
-  int mode = int(uPivot.w + 0.5);
-  if (mode == 1 && part == 1) { p.z -= uPose.y; p = rotY(p, uPose.x); }
+  int mode = int(aInstPivot.w + 0.5);
+  if (mode == 1 && part == 1) { p.z -= aInstPose.y; p = rotY(p, aInstPose.x); }
   else {
     if (mode == 2) {
-      float sw = sin(uPose.y) * 0.58 * uPose.z;
+      float sw = sin(aInstPose.y) * 0.58 * aInstPose.z;
       if (part == 1) { vec3 pv = vec3(0.12, 0.54, 0.0); p = rotX(p - pv, sw) + pv; }
       else if (part == 2) { vec3 pv = vec3(-0.12, 0.54, 0.0); p = rotX(p - pv, -sw) + pv; }
-      p.y += abs(sin(uPose.y)) * 0.05 * uPose.z;
+      p.y += abs(sin(aInstPose.y)) * 0.05 * aInstPose.z;
     } else if (mode == 3 && part == 1) {
-      p = rotY(p - uPivot.xyz, uPose.y) + uPivot.xyz;
+      p = rotY(p - aInstPivot.xyz, aInstPose.y) + aInstPivot.xyz;
     } else if (mode == 4) {
       vec3 pv = vec3(0.0, 0.72, 0.0);
-      p = rotX(p - pv, uPose.y) + pv;
+      p = rotX(p - pv, aInstPose.y) + pv;
     } else if (mode == 5) {
-      p = rotX(p - uPivot.xyz, uPose.y) + uPivot.xyz;
+      p = rotX(p - aInstPivot.xyz, aInstPose.y) + aInstPivot.xyz;
     }
-    p = rotY(p, uPose.x);
+    p = rotY(p, aInstPose.x);
   }
-  gl_Position = uLightVP * vec4(p * uPose.w + uOrigin, 1.0);
+  gl_Position = uLightVP * vec4(p * aInstPose.w + aInstOrigin.xyz, 1.0);
 }
 `;
 
@@ -103,6 +103,7 @@ uniform vec3 uAmbLow;
 uniform vec3 uAmbHigh;
 uniform vec4 uFog; // rgb = fog color (sRGB), a = fogStart (>0 enables horizon fog)
 uniform float uFogEnd;
+uniform vec4 uOceanTint; // rgb = ocean mood tint, a = blend strength (0 = default sunlit)
 out vec4 fragColor;
 
 float hash21(vec2 p) {
@@ -203,6 +204,11 @@ void main() {
     // Subtle sun-glitter crests (sharp, never polka dots)
     float crest = smoothstep(0.68, 0.86, nB) * smoothstep(0.50, 0.72, nA);
     emissive = vec3(0.32, 0.46, 0.52) * crest * (0.28 + 0.40 * (1.0 - depthTint));
+    if (uOceanTint.a > 0.001) {
+      vec3 moodCol = pow(max(uOceanTint.rgb, vec3(0.001)), vec3(2.2));
+      albedo = mix(albedo, moodCol * (0.72 + 0.28 * nA), clamp(uOceanTint.a, 0.0, 1.0));
+      emissive *= (1.0 - 0.75 * clamp(uOceanTint.a, 0.0, 1.0));
+    }
     rough = 0.11;
   } else if (vMat < 4.5) {
     // 4: Organic painterly terrain with soft meadow FBM & warm stratified cliff sides
@@ -237,11 +243,13 @@ void main() {
   lit = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
   vec3 srgb = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2));
   if (uFog.a > 0.001) {
+    float camBase = max(uFog.a, length(uCamPos) + 6.0);
+    float camSpan = max(14.0, uFogEnd - uFog.a);
     float camD = length(vPos - uCamPos);
     float radD = length(vPos.xz);
     float fogF = max(
-      smoothstep(uFog.a, uFogEnd, camD),
-      smoothstep(uFog.a * 0.78, uFogEnd * 0.78, radD)
+      smoothstep(camBase, camBase + camSpan, camD),
+      smoothstep(uFog.a * 0.85, uFogEnd * 0.85, radD)
     );
     srgb = mix(srgb, uFog.rgb, clamp(fogF, 0.0, 1.0));
   }
@@ -256,45 +264,45 @@ layout(location=1) in vec3 aNorm;
 layout(location=2) in vec3 aCol;
 layout(location=3) in float aRough;
 layout(location=4) in float aPart;
+layout(location=5) in vec4 aInstOrigin;
+layout(location=6) in vec4 aInstPose;   // x: yaw, y: partAnimA, z: partAnimB, w: scale
+layout(location=7) in vec4 aInstPivot;  // xyz: part1 pivot, w: animMode
+layout(location=8) in vec4 aInstTint;   // rgb + mix strength
 uniform mat4 uViewProj;
 uniform mat4 uLightVP;
-uniform vec3 uOrigin;
-uniform vec4 uPose;   // x: yaw, y: partAnimA, z: partAnimB, w: scale
-uniform vec4 uPivot;  // xyz: part1 pivot, w: animMode
-uniform vec4 uTint;   // rgb + mix strength
 out vec3 vPos; out vec3 vNorm; out vec3 vCol; out float vRough; out vec4 vShadow;
 vec3 rotY(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }
 vec3 rotX(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
 void main() {
   vec3 p = aPos, n = aNorm;
   int part = int(aPart + 0.5);
-  int mode = int(uPivot.w + 0.5);
+  int mode = int(aInstPivot.w + 0.5);
   if (mode == 1 && part == 1) {
-    p.z -= uPose.y; p = rotY(p, uPose.x); n = rotY(n, uPose.x);
+    p.z -= aInstPose.y; p = rotY(p, aInstPose.x); n = rotY(n, aInstPose.x);
   } else {
     if (mode == 2) {
-      float sw = sin(uPose.y) * 0.58 * uPose.z;
+      float sw = sin(aInstPose.y) * 0.58 * aInstPose.z;
       if (part == 1) { vec3 pv = vec3(0.12, 0.54, 0.0); p = rotX(p - pv, sw) + pv; n = rotX(n, sw); }
       else if (part == 2) { vec3 pv = vec3(-0.12, 0.54, 0.0); p = rotX(p - pv, -sw) + pv; n = rotX(n, -sw); }
-      p.y += abs(sin(uPose.y)) * 0.05 * uPose.z;
+      p.y += abs(sin(aInstPose.y)) * 0.05 * aInstPose.z;
     } else if (mode == 3 && part == 1) {
-      p = rotY(p - uPivot.xyz, uPose.y) + uPivot.xyz;
-      n = rotY(n, uPose.y);
+      p = rotY(p - aInstPivot.xyz, aInstPose.y) + aInstPivot.xyz;
+      n = rotY(n, aInstPose.y);
     } else if (mode == 4) {
       vec3 pv = vec3(0.0, 0.72, 0.0);
-      p = rotX(p - pv, uPose.y) + pv;
-      n = rotX(n, uPose.y);
+      p = rotX(p - pv, aInstPose.y) + pv;
+      n = rotX(n, aInstPose.y);
     } else if (mode == 5) {
-      p = rotX(p - uPivot.xyz, uPose.y) + uPivot.xyz;
-      n = rotX(n, uPose.y);
+      p = rotX(p - aInstPivot.xyz, aInstPose.y) + aInstPivot.xyz;
+      n = rotX(n, aInstPose.y);
     }
-    p = rotY(p, uPose.x);
-    n = rotY(n, uPose.x);
+    p = rotY(p, aInstPose.x);
+    n = rotY(n, aInstPose.x);
   }
-  vec3 wp = p * uPose.w + uOrigin;
+  vec3 wp = p * aInstPose.w + aInstOrigin.xyz;
   vPos = wp;
   vNorm = normalize(n);
-  vCol = mix(aCol, uTint.rgb, clamp(uTint.a, 0.0, 1.0));
+  vCol = mix(aCol, aInstTint.rgb, clamp(aInstTint.a, 0.0, 1.0));
   vRough = aRough;
   vShadow = uLightVP * vec4(wp, 1.0);
   gl_Position = uViewProj * vec4(wp, 1.0);
@@ -348,8 +356,10 @@ void main() {
   lit = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
   vec3 srgb = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2));
   if (uFog.a > 0.001) {
-    float fogF = smoothstep(uFog.a, uFogEnd, length(vPos - uCamPos));
-    srgb = mix(srgb, uFog.rgb, clamp(fogF * 0.72, 0.0, 1.0));
+    float camBase = max(uFog.a, length(uCamPos) + 8.0);
+    float camSpan = max(16.0, uFogEnd - uFog.a);
+    float fogF = smoothstep(camBase, camBase + camSpan, length(vPos - uCamPos));
+    srgb = mix(srgb, uFog.rgb, clamp(fogF * 0.65, 0.0, 1.0));
   }
   fragColor = vec4(srgb, uAlpha);
 }
@@ -456,6 +466,9 @@ export function drawWorldPill(ctx, x, y, text, color, cssW, cssH, fontPx = 10.5)
   ctx.restore();
 }
 
+let lastMissionPillBottom = 0;
+let lastMissionPillTime = 0;
+
 export function drawBanner(ctx, text, color, timer, cssW) {
   if (document.body.classList.contains("no-hud") || timer <= 0 || !text) return;
   const a = clamp(timer / 0.35, 0, 1);
@@ -465,7 +478,8 @@ export function drawBanner(ctx, text, color, timer, cssW) {
   const tw = ctx.measureText(text).width;
   const bw = Math.min(cssW - 24, tw + 26);
   const bx = (cssW - bw) * 0.5;
-  const by = cssW < 640 ? 86 : 74;
+  const pillActive = performance.now() - lastMissionPillTime < 120 && lastMissionPillBottom > 0;
+  const by = pillActive ? Math.round(lastMissionPillBottom + 8) : (cssW < 640 ? 86 : 74);
   ctx.fillStyle = "rgba(10, 13, 26, 0.92)";
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.8;
@@ -521,7 +535,9 @@ export function drawMissionPill(ctx, {
   const h = sub ? (progress != null ? 58 : 48) : (progress != null ? 44 : 36);
   const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 54;
   const x = compact ? (cssW - w) * 0.5 : cardRight + (availW - w) * 0.5;
-  const y = Math.max(compact ? 62 : 66, Math.round(hdrBottom) + 12);
+  const y = Math.max(compact ? 62 : 66, Math.round(hdrBottom) + 10);
+  lastMissionPillBottom = y + h;
+  lastMissionPillTime = performance.now();
 
   // Soft translucent obsidian glass pill
   ctx.fillStyle = "rgba(11, 16, 30, 0.84)";
@@ -641,15 +657,18 @@ export function createStudioRenderer(gl, {
   gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 40, 36);
   gl.bindVertexArray(null);
 
+  const MAX_INSTANCES = 512;
+  const instData = new Float32Array(MAX_INSTANCES * 16);
+  const instVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, instData.byteLength, gl.DYNAMIC_DRAW);
+
   const U = {
     skyTop: gl.getUniformLocation(skyProg, "uTop"),
     skyMid: gl.getUniformLocation(skyProg, "uMid"),
     skyBot: gl.getUniformLocation(skyProg, "uBot"),
     shWVP: gl.getUniformLocation(shWorldProg, "uLightVP"),
     shMVP: gl.getUniformLocation(shMeshProg, "uLightVP"),
-    shMOrig: gl.getUniformLocation(shMeshProg, "uOrigin"),
-    shMPose: gl.getUniformLocation(shMeshProg, "uPose"),
-    shMPiv: gl.getUniformLocation(shMeshProg, "uPivot"),
     wVP: gl.getUniformLocation(worldProg, "uViewProj"),
     wLVP: gl.getUniformLocation(worldProg, "uLightVP"),
     wSh: gl.getUniformLocation(worldProg, "uShadowMap"),
@@ -660,13 +679,10 @@ export function createStudioRenderer(gl, {
     wAHigh: gl.getUniformLocation(worldProg, "uAmbHigh"),
     wFog: gl.getUniformLocation(worldProg, "uFog"),
     wFogEnd: gl.getUniformLocation(worldProg, "uFogEnd"),
+    wOceanTint: gl.getUniformLocation(worldProg, "uOceanTint"),
     mVP: gl.getUniformLocation(meshProg, "uViewProj"),
     mLVP: gl.getUniformLocation(meshProg, "uLightVP"),
     mSh: gl.getUniformLocation(meshProg, "uShadowMap"),
-    mOrig: gl.getUniformLocation(meshProg, "uOrigin"),
-    mPose: gl.getUniformLocation(meshProg, "uPose"),
-    mPiv: gl.getUniformLocation(meshProg, "uPivot"),
-    mTint: gl.getUniformLocation(meshProg, "uTint"),
     mAlpha: gl.getUniformLocation(meshProg, "uAlpha"),
     mCam: gl.getUniformLocation(meshProg, "uCamPos"),
     mLDir: gl.getUniformLocation(meshProg, "uLightDir"),
@@ -680,6 +696,8 @@ export function createStudioRenderer(gl, {
 
   let worldVertCount = 0;
   const fxBuf = [];
+  const shadowBatches = new Map();
+  const opaqueBatches = new Map();
 
   function uploadMesh(m) {
     const vao = gl.createVertexArray();
@@ -695,8 +713,43 @@ export function createStudioRenderer(gl, {
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 44, 24);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 44, 36);
     gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 44, 40);
+    // Bind shared per-instance attribute buffer (4 x vec4 = 64 bytes/instance)
+    gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+    gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 64, 0); gl.vertexAttribDivisor(5, 1);
+    gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 4, gl.FLOAT, false, 64, 16); gl.vertexAttribDivisor(6, 1);
+    gl.enableVertexAttribArray(7); gl.vertexAttribPointer(7, 4, gl.FLOAT, false, 64, 32); gl.vertexAttribDivisor(7, 1);
+    gl.enableVertexAttribArray(8); gl.vertexAttribPointer(8, 4, gl.FLOAT, false, 64, 48); gl.vertexAttribDivisor(8, 1);
     gl.bindVertexArray(null);
     return { vao, count: m.indices.length };
+  }
+
+  function packInstances(list) {
+    const n = Math.min(list.length, MAX_INSTANCES);
+    for (let i = 0; i < n; i++) {
+      const it = list[i];
+      const o = i * 16;
+      const pv = it.pivot;
+      const tn = it.tint;
+      instData[o + 0] = it.x;
+      instData[o + 1] = it.y;
+      instData[o + 2] = it.z;
+      instData[o + 3] = 0;
+      instData[o + 4] = it.yaw || 0;
+      instData[o + 5] = it.animA || 0;
+      instData[o + 6] = it.animB || 0;
+      instData[o + 7] = it.scale == null ? 1 : it.scale;
+      instData[o + 8] = pv ? pv[0] : 0;
+      instData[o + 9] = pv ? pv[1] : 0;
+      instData[o + 10] = pv ? pv[2] : 0;
+      instData[o + 11] = it.animMode || 0;
+      instData[o + 12] = tn ? tn[0] : 1;
+      instData[o + 13] = tn ? tn[1] : 1;
+      instData[o + 14] = tn ? tn[2] : 1;
+      instData[o + 15] = tn ? tn[3] : 0;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, instData.subarray(0, n * 16));
+    return n;
   }
 
   function setWorldData(arr) {
@@ -797,8 +850,29 @@ export function createStudioRenderer(gl, {
     const curLightDir = sky?.lightDir || lightDir;
     const curAmbLow = sky?.ambLow || ambLow;
     const curAmbHigh = sky?.ambHigh || ambHigh;
+    const curOceanTint = sky?.oceanTint || [1, 1, 1, 0];
 
-    // 1. Dynamic 1024x1024 PCF Shadow Map Pass
+    // Group opaque meshes by GPU handle for automatic WebGL2 instancing (cuts draw calls 10x!)
+    shadowBatches.clear();
+    opaqueBatches.clear();
+    const translucentList = [];
+    for (const item of meshes) {
+      const a = item.alpha == null ? 1.0 : item.alpha;
+      if (item.castShadow !== false && a >= 0.85) {
+        let sb = shadowBatches.get(item.gpu);
+        if (!sb) { sb = []; shadowBatches.set(item.gpu, sb); }
+        sb.push(item);
+      }
+      if (a >= 0.99) {
+        let ob = opaqueBatches.get(item.gpu);
+        if (!ob) { ob = []; opaqueBatches.set(item.gpu, ob); }
+        ob.push(item);
+      } else {
+        translucentList.push(item);
+      }
+    }
+
+    // 1. Dynamic 1024x1024 PCF Shadow Map Pass (Instanced!)
     gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
     gl.viewport(0, 0, SHADOW_RES, SHADOW_RES);
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND);
@@ -812,16 +886,14 @@ export function createStudioRenderer(gl, {
       gl.drawArrays(gl.TRIANGLES, 0, worldVertCount);
     }
 
-    gl.useProgram(shMeshProg);
-    gl.uniformMatrix4fv(U.shMVP, false, lightVP);
-    for (const item of meshes) {
-      if (item.castShadow === false || (item.alpha != null && item.alpha < 0.85)) continue;
-      gl.bindVertexArray(item.gpu.vao);
-      gl.uniform3f(U.shMOrig, item.x, item.y, item.z);
-      gl.uniform4f(U.shMPose, item.yaw || 0, item.animA || 0, item.animB || 0, item.scale || 1);
-      const pv = item.pivot || [0, 0, 0];
-      gl.uniform4f(U.shMPiv, pv[0], pv[1], pv[2], item.animMode || 0);
-      gl.drawElements(gl.TRIANGLES, item.gpu.count, gl.UNSIGNED_SHORT, 0);
+    if (shadowBatches.size > 0) {
+      gl.useProgram(shMeshProg);
+      gl.uniformMatrix4fv(U.shMVP, false, lightVP);
+      for (const [gpu, list] of shadowBatches) {
+        const n = packInstances(list);
+        gl.bindVertexArray(gpu.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, gpu.count, gl.UNSIGNED_SHORT, 0, n);
+      }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
@@ -854,48 +926,47 @@ export function createStudioRenderer(gl, {
       gl.uniform3fv(U.wAHigh, curAmbHigh);
       gl.uniform4f(U.wFog, curFogCol[0], curFogCol[1], curFogCol[2], curFogStart);
       gl.uniform1f(U.wFogEnd, curFogEnd);
+      gl.uniform4f(U.wOceanTint, curOceanTint[0], curOceanTint[1], curOceanTint[2], curOceanTint[3]);
       gl.bindVertexArray(worldVao);
       gl.drawArrays(gl.TRIANGLES, 0, worldVertCount);
     }
 
-    // 4. Opaque Blender Meshes, then Translucent Ghost Meshes!
-    gl.useProgram(meshProg);
-    gl.uniformMatrix4fv(U.mVP, false, viewProj);
-    gl.uniformMatrix4fv(U.mLVP, false, lightVP);
-    gl.uniform1i(U.mSh, 0);
-    gl.uniform3fv(U.mCam, basis.pos);
-    gl.uniform3fv(U.mLDir, curLightDir);
-    gl.uniform3fv(U.mALow, curAmbLow);
-    gl.uniform3fv(U.mAHigh, curAmbHigh);
-    gl.uniform4f(U.mFog, curFogCol[0], curFogCol[1], curFogCol[2], curFogStart);
-    gl.uniform1f(U.mFogEnd, curFogEnd);
+    // 4. Opaque Blender Meshes (Instanced!), then Translucent Ghost Meshes
+    if (opaqueBatches.size > 0 || translucentList.length > 0) {
+      gl.useProgram(meshProg);
+      gl.uniformMatrix4fv(U.mVP, false, viewProj);
+      gl.uniformMatrix4fv(U.mLVP, false, lightVP);
+      gl.uniform1i(U.mSh, 0);
+      gl.uniform3fv(U.mCam, basis.pos);
+      gl.uniform3fv(U.mLDir, curLightDir);
+      gl.uniform3fv(U.mALow, curAmbLow);
+      gl.uniform3fv(U.mAHigh, curAmbHigh);
+      gl.uniform4f(U.mFog, curFogCol[0], curFogCol[1], curFogCol[2], curFogStart);
+      gl.uniform1f(U.mFogEnd, curFogEnd);
 
-    const drawMeshList = (translucent) => {
-      if (translucent) {
+      gl.uniform1f(U.mAlpha, 1.0);
+      for (const [gpu, list] of opaqueBatches) {
+        const n = packInstances(list);
+        gl.bindVertexArray(gpu.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, gpu.count, gl.UNSIGNED_SHORT, 0, n);
+      }
+
+      if (translucentList.length > 0) {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
-      }
-      for (const item of meshes) {
-        const a = item.alpha == null ? 1.0 : item.alpha;
-        if (translucent ? a >= 0.99 : a < 0.99) continue;
-        gl.bindVertexArray(item.gpu.vao);
-        gl.uniform3f(U.mOrig, item.x, item.y, item.z);
-        gl.uniform4f(U.mPose, item.yaw || 0, item.animA || 0, item.animB || 0, item.scale || 1);
-        const pv = item.pivot || [0, 0, 0];
-        gl.uniform4f(U.mPiv, pv[0], pv[1], pv[2], item.animMode || 0);
-        const tn = item.tint || [1, 1, 1, 0];
-        gl.uniform4f(U.mTint, tn[0], tn[1], tn[2], tn[3]);
-        gl.uniform1f(U.mAlpha, a);
-        gl.drawElements(gl.TRIANGLES, item.gpu.count, gl.UNSIGNED_SHORT, 0);
-      }
-      if (translucent) {
+        const single = [null];
+        for (const item of translucentList) {
+          single[0] = item;
+          packInstances(single);
+          gl.bindVertexArray(item.gpu.vao);
+          gl.uniform1f(U.mAlpha, item.alpha == null ? 1.0 : item.alpha);
+          gl.drawElementsInstanced(gl.TRIANGLES, item.gpu.count, gl.UNSIGNED_SHORT, 0, 1);
+        }
         gl.depthMask(true);
         gl.disable(gl.BLEND);
       }
-    };
-    drawMeshList(false);
-    drawMeshList(true);
+    }
 
     // 5. Dynamic 3D Translucent FX
     fx.clear();

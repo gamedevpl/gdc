@@ -2,7 +2,7 @@
 
 # The Mirror Beast (Decision-Tree Learning + God Hand + Alignment Mirror)
 
-**How a creature learns general rules from 2 slaps instead of breaking like a Pavlovian weight — while a weighted 3D God Hand and living island mirror your habits.**
+**How a creature generalizes rules across attributes (`owner` + `defence`) from 2 slaps instead of breaking like a single global weight — while a weighted 3D God Hand and living island mirror your habits.**
 
 [**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/creature-mirror-mind/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/creature-mirror-mind/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
@@ -12,7 +12,7 @@
   <img src="../../../thumbs/creature-mirror-mind.jpg" alt="The Mirror Beast — playable 3D WebGL2 mini-game" width="760">
 </a>
 
-*Enemy & Race AI · Press `T` while playing to flip **ID3 Opinions ON vs One Global Weight OFF** and watch 2 slaps collapse the beast.*
+*Enemy & Race AI · Press `T` while playing to flip **2-Attribute Tree AI ON vs Single Global Weight OFF** and watch 2 honest slaps collapse the beast.*
 
 </div>
 
@@ -20,48 +20,50 @@
 
 ## The hidden game-design trick
 
-In *Black & White* (2001), Richard Evans famously described the **"Apple Problem"**: when you slap your creature after it attacks a village, *why* did you punish it? Because the village was friendly, because its walls were weak, or because of its tribe?
+In *Black & White* (2001), Richard Evans solved a fundamental creature-training problem: if you punish a creature for attacking your own village, storing a single global penalty teaches it to stop attacking *everything* — including enemy raiders. Instead, the creature induces a small decision tree over object attributes so a handful of lessons generalize cleanly to unseen targets.
 
-1. **ID3-Style Decision-Tree Opinions (`[T]` ON):** Instead of storing one scalar weight for "attack", the beast stores attribute-tagged episodes over `["owner", "defence", "tribe"]` and induces a variance-reduction regression tree with optimistic exploration (`PRIOR = +0.30` plus novelty `0.25 / (1 + visits)`). After slap #1 on `F1 (friendly, weak, A)`, the beast still wonders whether the rule is `friendly` or `weak` — and tries `F2 (friendly, medium, B)`. After slap #2, `owner = friendly` is the only shared attribute, so the tree generalizes `owner=friendly → -1.00`, skipping even unseen `F3` while continuing to raid weak/medium enemies (`E1`, `E2`).
-2. **One Global Weight Failure (`[T]` OFF):** With a single Pavlovian weight (`attackWeight = 1.0`, updated by `fb × 0.60`), two slaps drop it to `-0.20`. The live Mind Graph collapses into one red dead node (`ATTACK: -0.20 (BROKEN)`), and the beast curls up on the grass refusing to attack anything at all.
-3. **Expressivity vs. Feedback Cost (`1` / `2` / `3`):** Restricting the model to 1 attribute (`owner`) generalizes after just 1 slap, but leaves the beast blind to strong enemy battlements (`E3`). Adding `defence` and `tribe` gives sharper distinctions at the cost of extra lessons.
-4. **Physical Weighted God Hand & Imitation:** The floating 3D hand tracks your pointer with critically-damped spring physics (`omega = 16`, `zeta = 0.90`), velocity banking, stroke caresses, sideways slap recoil, and spring-pendulum carry physics when you grab and toss boulders or food crates. Drop food into a friendly village and the beast learns by observation to protect friendly towns; throw a boulder at your own village and the **Alignment Mirror** darkens the sky, island, beast, and hand while the beast mirrors your cruelty.
+1. **2-Attribute Decision-Tree Opinions (`[T]` ON):** The sculpted island holds **4 landmarks** spanning `owner ∈ {friendly, enemy}` and `defence ∈ {weak, strong}`:
+   - **Your Village** (left-front, `friendly`, `weak`) — Blue Cottages & grazing sheep
+   - **Your Outpost** (left-back, `friendly`, `strong`) — an **unseen** Blue Keep that tests generalization
+   - **Raider Camp** (right-front, `enemy`, `weak`) — Crimson cottage camp
+   - **Raider Fort** (right-back, `enemy`, `strong`) — Crimson Castle with craggy rocks
+
+   Each slap or pet logs an attribute-tagged episode `{ owner, defence, score }` and rebuilds a variance-reduction decision tree with an optimistic prior (`PRIOR_OPINION = +0.35`) for unseen classes. After **2 slaps** at **Your Village**, the tree generalizes `owner = friendly → −0.65`, immediately skipping even your **unseen Blue Outpost** while marching to raid the **Weak Raider Camp**. Praise it there with **2 pets** (`+0.85`) to lock in `owner = enemy → +0.85`. In Sandbox, slapping the creature at the **Raider Fort** splits the enemy branch on `defence` so it skips the strong fort while continuing to raid the weak camp.
+2. **Single Global Weight Failure (`[T]` OFF):** Flipping `[T]` OFF switches the creature to one scalar weight starting at `GLOBAL_WEIGHT_INIT = +0.85`. Each slap subtracts `GLOBAL_SLAP_DELTA = 0.50`, so **2 honest slaps** (`+0.85 → +0.35 → −0.15`) drive it below zero: unable to tell friend from foe, the beast curls up on the central stone plaza and refuses to raid even the Raiders.
+3. **Physical Weighted God Hand & Alignment Mirror:** The floating 3D Golden God Hand tracks your cursor via a critically-damped spring (`HAND_OMEGA = 15.5`, `HAND_ZETA = 0.88`), sweeping sideways with hitstop (`0.068 s`) and micro camera-shake on slaps and stroking gently on pets. Repeated praise shifts `alignment` positive, brightening the island and blooming the beast's golden halo; repeated slaps shift `alignment` dark, dimming the sky/meadow and growing crimson horns.
 
 ## Controls & what to try
 
 | Input | Action |
 | --- | --- |
-| `Click` (Beast / Friendly town) | Stroke / Pet (`+0.6`) |
-| `Shift+Click` or `H` | Physical Slap (`-1.0`) |
-| `G` | Stroke Beast (`+0.6`) |
-| `Drag` Boulder or Food Crate | Carry with pendulum lag & toss onto any village (Imitation!) |
-| `T` | Toggle **Opinions (ID3 Tree)** vs **One Global Weight (Broken)** |
-| `V` | Replay 5-lesson Auto-Teacher + 6-village Test Round |
-| `F` | Toggle Live Diegetic Mind Graph overlay |
-| `1` / `2` / `3` | Restrict attributes (`1=Owner`, `2=+Defence`, `3=+Tribe`) |
-| `X` | Toggle Noisy Feedback (~32% sign-flip corruption) |
-| `R` | Reset |
+| `Click` Creature | Slap in Step 1, Pet in Step 2, or apply active `Pet (+)` / `Slap (−)` tool in Step 3 |
+| `Shift+Click` Creature | Slap (`−0.65` in Tree ON, `−0.50` in OFF mode) |
+| `G` / `Pet (+)` | Pet Creature (`+0.85` in Tree ON, `+0.45` in OFF mode) |
+| `H` / `Slap (−)` | Slap Creature |
+| `T` / `Tree AI: ON/OFF [T]` | Toggle **2-Attribute Tree AI** vs **Single Global Weight** |
+| `Click` a Landmark (Step 3) | Beckon the beast — click your unseen **Blue Outpost** to watch it politely refuse, or send it to **Raider Fort** and slap to teach `defence = strong → −0.65` |
+| `R` | Reset (provided by the shared app bar) |
 | `Left-Drag` (open ground) / `Scroll` | Orbit 3D island / zoom |
 
 ## Tuned for the demo
 
-The core architecture follows Richard Evans' symbolic decision-tree induction over object attributes, while the numerical rates are tuned (`[H]` markers in [`index.js`](./index.js)) so every failure mode and generalization is legible within a 45-second loop:
+The attribute-split decision-tree architecture follows Richard Evans' *Black & White* AI design, while the numerical rates are demo-tuned (`[H]` markers in [`index.js`](./index.js)) so every generalization and failure mode plays out cleanly inside a 3-step loop:
 
-- `PRIOR = +0.30` and novelty bonus `0.25 / (1 + visits)`: guarantees deterministic exploration of unseen classes without getting stuck on the first positive raid.
-- `STROKE_FB = +0.60`, `SLAP_FB = -1.00`, `LIGHT_SLAP_FB = -0.40`, `GLOBAL_LR = 0.60`: tuned so two slaps in OFF mode drive `attackWeight` from `1.00 → +0.40 → -0.20`, reproducing the exact Pavlovian refusal state immediately.
-- `NOISE_FLIP_PROB = 0.32`: strong enough to make noisy-teacher instability visible within a few lessons.
-- `HAND_OMEGA = 16.0`, `HAND_ZETA = 0.90`, `PICKUP_RADIUS = 1.35`, `GRAVITY = 15.5`: tuned for snappy, weighted cursor feel and readable pendulum toss arcs across the 18-unit island clearing.
-- `AUTO_START_DELAY = 0.60 s` and ~45 s cycle cadence: gives viewers time to read each tree split, "Apple Problem" thought bubble, and the 6-village Test Round summary.
+- `PRIOR_OPINION = 0.35` — optimistic initial opinion for unseen attribute branches before feedback.
+- `SLAP_SCORE = -0.65`, `PET_SCORE = 0.85` — episode feedback scores in 2-attribute Tree AI mode (`owner = friendly → −0.65`, `owner = enemy → +0.85`).
+- `GLOBAL_WEIGHT_INIT = 0.85`, `GLOBAL_SLAP_DELTA = 0.50`, `GLOBAL_PET_DELTA = 0.45` — unrigged OFF-mode scalar weight so 2 honest slaps drop `+0.85 → +0.35 → −0.15` and paralyze all raiding.
+- `ALIGN_SLAP_DELTA = 0.22`, `ALIGN_PET_DELTA = 0.28` — Alignment Mirror shifts controlling the sky/meadow tint, golden halo, and crimson horns.
+- `CLICK_RADIUS = 2.65`, `CREATURE_SCALE = 1.68`, `CREATURE_SPEED = 3.25` — generous click picking and readable beast silhouette across the island.
+- `HAND_OMEGA = 15.5`, `HAND_ZETA = 0.88`, `HITSTOP_SLAP = 0.068` — weighted critically-damped God Hand spring feel and punchy slap freeze-frame.
+- `SLAPS_FOR_STEP1 = 2`, `PETS_FOR_STEP2 = 2` — 2-lesson cadence for Step 1 (generalize `owner = friendly`) and Step 2 (lock in `owner = enemy` & bloom halo).
 
 ## Sources
 
-- **Richard Evans (2001)**, *"Varieties of Learning"*, in *AI Game Programming Wisdom* / `gameai.com` — original technical write-up of *Black & White*'s attribute-based ID3 decision-tree learning, the "Apple Problem", optimistic exploration, and why single-weight reinforcement fails to generalize across object attributes.
-- **GpGiki / Lionhead AI Interview Excerpts** — Richard Evans' commentary on observation/imitation learning, keeping the attribute space small so players do not need hundreds of lessons, and making creature reasoning legible.
-- **Peter Molyneux, GameSpot Q&A (2000–2001)** — design notes on the physical weighted God Hand as an expressive cursor without traditional UI menus, and the world Alignment Mirror reflecting player cruelty or benevolence.
-- **PC Gamer (2022)**, retrospective on *Black & White*'s Creature AI and tactile God Hand — historical context on why the creature's belief trees and physical gestures remain a landmark in interactive AI design.
+- **Richard Evans (2001)**, *"AI in Games: From Black & White to Infinity and Beyond"*, `gameai.com` — original technical account of *Black & White*'s attribute-based decision-tree learning, generalization from small numbers of player lessons, and why single-weight punishment breaks creature behavior.
+- **PC Gamer (2022)**, retrospective on *Black & White*'s physical God Hand and creature training — design commentary on tactile petting/slapping gestures, alignment feedback, and making creature beliefs readable without heavy UI.
 
 ## Source files
 
-- [`index.js`](./index.js) — ID3 regression-tree learner, Pavlovian `[T]` breaker, critically-damped 3D God Hand, spring-pendulum tossable props, Alignment Mirror lighting/terrain, and live Diegetic Mind Graph overlay.
-- [`utility-mesh.js`](../../utility-mesh.js) — Shared procedural 3D Beast & villager meshes.
-- [`wfc-mesh.js`](../../wfc-mesh.js) — Shared procedural 3D cottage & pine tree meshes.
+- [`index.js`](./index.js) — 2-attribute (`owner` + `defence`) variance-reduction decision tree, unrigged `[T]` global-weight breaker, critically-damped 3D God Hand, Alignment Mirror lighting/terrain, and 3-step training arc.
+- [`god-diorama.js`](../../god-diorama.js) & [`god-mesh.js`](../../god-mesh.js) — Blender 5.2.3 LTS sculpted miniature meshes (`beastBody`, `beastHead`, `beastTail`, `halo`, `horns`, `godHand`, cottages, castles, pines, sheep, villagers) and sculpted island/ocean builders.
+- [`studio-gl.js`](../../studio-gl.js) — Shared WebGL2 PCF-shadow renderer, linear PBR + ACES shading, FX rings/billboards, and HUD mission pill helpers.

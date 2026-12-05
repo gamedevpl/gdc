@@ -123,7 +123,14 @@ export function generateInitialIsland(N) {
       const bayShelf = 0.24 * Math.exp(-(bayD * bayD) / 6.2);
 
       let rock = 0.12 + islandMask * (0.58 + 0.28 * n1) + cone - crater + ridge * 0.78 - lavaChannel * 0.18 + bayShelf;
-      rock = Math.max(0.06, rock);
+      // [H] Gently elevated coastal foundations for starting village huts so rivers enrich rather than drown them
+      const villageSites = [[1.95, 2.25], [0.65, 2.60], [-0.45, 3.05], [3.10, 1.05]];
+      let plinthBoost = 0;
+      for (let v = 0; v < villageSites.length; v++) {
+        const dv2 = Math.hypot(wx - villageSites[v][0], wz - villageSites[v][1]);
+        plinthBoost = Math.max(plinthBoost, 0.22 * Math.exp(-(dv2 * dv2) / 0.52));
+      }
+      rock = Math.max(0.06, rock + plinthBoost);
 
       // Erodible warm terracotta soil blanket on fertile slopes & lowlands; dark basalt on volcano cone
       let soil = islandMask * (0.52 + 0.34 * n2 + plateau * 0.56) + ridge * 0.28 - basin - protoValley * 0.72;
@@ -372,10 +379,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let sTL = solidHeight(gTL); let sTR = solidHeight(gTR);
     let sBL = solidHeight(gBL); let sBR = solidHeight(gBR);
 
-    // Wetness-gated conservative mud flux so mud stays in rivers, wet banks & coastal deltas (never dry hillsides!)
+    // [H] Demo-tuned wetness-gated conservative mud flux so mud stays in rivers, wet banks & coastal deltas
     let mudMob = smoothstep(0.010, 0.055, max(water, adjWaterPre * 0.55) + mud * 0.25);
-    let mudRate = clamp(dt * 3.8, 0.0, 0.13) * mudMob;
-    let mudThresh = 0.014;
+    let mudRate = clamp(dt * 3.8, 0.0, 0.13) * mudMob; // [H] viscous mud diffusion gain
+    let mudThresh = 0.014; // [H] mud yield threshold
     var dMud = 0.0;
     // Cardinal neighbors (weight 1.0)
     let diffL = sL - sC;
@@ -414,7 +421,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       soil += settle;
     }
 
-    // Angle-of-repose soil relaxation (talus ~32 deg -> rounded natural riverbanks!)
+    // [H] Demo-tuned angle-of-repose soil relaxation (talus ratio 0.62*dx -> rounded natural riverbanks)
     let talus = dx * 0.62;
     let repRate = clamp(dt * 3.8, 0.0, 0.11);
     var dSoil = 0.0;
@@ -430,17 +437,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     dSoil += select(-min(soil * 0.07, max(0.0, -diffBR - talusD) * repD), min(gBR.y * 0.07, max(0.0, diffBR - talusD) * repD), diffBR > 0.0);
     soil = max(0.0, soil + dSoil);
   } else {
-    // OFF: Raw Grid Erosion! Zero viscosity, zero repose -> razor-sharp axis-aligned square grid canyons!
+    // OFF: Raw Grid Erosion! [H] Zero viscosity, zero repose -> razor-sharp axis-aligned square grid canyons!
     // Existing mud hardens immediately into spiky dry soil.
     if (mud > 0.0) {
       soil += mud * min(1.0, dt * 6.0);
       mud *= max(0.0, 1.0 - dt * 6.0);
     }
-    // Axis-locked incision (prefers cardinal axis with strongest flow, cuts steep narrow slot canyons!)
+    // [H] Axis-locked incision (prefers cardinal axis with strongest flow, cuts steep narrow slot canyons!)
     let axisFlux = max(max(fC.x, fC.y), max(fC.z, fC.w));
-    let carve = min(soil * 0.45, axisFlux * dt * 0.46 * (0.35 + min(slope, 3.0)));
-    // Neighbouring bank slightly piles up spiky ridge debris while channel cuts down sharply
-    let bankDep = max(0.0, (max(max(fL.y, fR.x), max(fT.w, fB.z)) - axisFlux) * dt * 0.18);
+    let carve = min(soil * 0.55, axisFlux * dt * 0.92 * (0.45 + min(slope, 3.2)));
+    // Neighbouring bank piles up spiky ridge debris while channel cuts down sharply
+    let bankDep = max(0.0, (max(max(fL.y, fR.x), max(fT.w, fB.z)) - axisFlux) * dt * 0.38);
     soil = clamp(soil - carve + bankDep * step(0.02, soil), 0.0, 5.5);
     sedActivity += carve * 55.0;
   }
@@ -663,8 +670,24 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let gx = abs(hR - hL);
         let gz = abs(hB - hT);
         let lap = abs(hL + hR + hT + hB - 4.0 * h);
-        // Canyon/angularity index captures sharp high-curvature slot walls & axis-aligned ridges
-        sumCanyon += lap * 26.0 + abs(gx - gz) * 2.2;
+        // [H] Canyon/angularity index measures erodible soil+mud cliff walls steeper than repose (0.65) + axis anisotropy
+        let smC = g.y + g.z;
+        if (smC > 0.04) {
+          let gL = geoIn[cellIdx(ix - 1, iz, N)];
+          let gR = geoIn[cellIdx(ix + 1, iz, N)];
+          let gT = geoIn[cellIdx(ix, iz - 1, N)];
+          let gB = geoIn[cellIdx(ix, iz + 1, N)];
+          let smL = gL.y + gL.z;
+          let smR = gR.y + gR.z;
+          let smT = gT.y + gT.z;
+          let smB = gB.y + gB.z;
+          let invDx = 1.0 / max(U.grid.y, 0.04);
+          let maxBank = max(max(abs(smR - smC), abs(smL - smC)), max(abs(smT - smC), abs(smB - smC))) * invDx;
+          let steepExcess = max(0.0, maxBank - 0.65);
+          let sAniso = abs(abs(smR - smL) - abs(smB - smT)) * invDx * 0.5;
+          let sLap = abs(smL + smR + smT + smB - 4.0 * smC) * invDx;
+          sumCanyon += sAniso * 0.45 + steepExcess * 5.8 + sLap * 0.25;
+        }
         let slopeLocal = max(gx, gz) / max(U.grid.y * 2.0, 0.05);
         if (slopeLocal < 0.28 && g.w < 0.14 && d.x < 0.01 && (g.y + g.z) > 0.12 && h < sea + 1.55) {
           sumFlat += 1.0;
@@ -1369,7 +1392,7 @@ function unitCubeMesh() {
 // WEBGPU GEOPHYSICAL ENGINE + RENDERER FACTORY
 // ============================================================================
 
-export function createWebGpuIslandSim(device, glCanvas) {
+export function createWebGpuIslandSim(device, glCanvas, { onLost } = {}) {
   const N = GPU_GRID_N;
   const cells = N * N;
 
@@ -1389,6 +1412,10 @@ export function createWebGpuIslandSim(device, glCanvas) {
   glCanvas.insertAdjacentElement("afterend", canvas);
 
   const ctx = canvas.getContext("webgpu");
+  if (!ctx) {
+    canvas.remove();
+    throw new Error("WebGPU canvas context unavailable");
+  }
   const format = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: "opaque" });
 
@@ -1396,11 +1423,12 @@ export function createWebGpuIslandSim(device, glCanvas) {
   let msaaTex = null, depthTex = null, curW = 0, curH = 0;
 
   function ensureTargets(w, h) {
+    if (destroyed || lost) return;
     if (w === curW && h === curH && msaaTex && depthTex) return;
     curW = w; curH = h;
     canvas.width = w; canvas.height = h;
-    msaaTex?.destroy();
-    depthTex?.destroy();
+    try { msaaTex?.destroy(); } catch {}
+    try { depthTex?.destroy(); } catch {}
     msaaTex = device.createTexture({
       size: [w, h], sampleCount: SAMPLE_COUNT, format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT,
@@ -1644,46 +1672,110 @@ export function createWebGpuIslandSim(device, glCanvas) {
   let ping = 0; // active readable state index (0 -> A, 1 -> B)
   let stepCounter = 0;
   let destroyed = false;
+  let lost = false;
+
+  function handleFatal(err) {
+    if (lost) return;
+    lost = true;
+    readbackBusy = false;
+    if (!destroyed) onLost?.(err);
+  }
 
   const metrics = {
-    canyonScore: 14,
+    canyonScore: 16,
     mudPct: 6,
     flatDeltaPct: 24,
     lavaRockPct: 4,
     steamActive: 0,
   };
 
+  // Match DOWNSAMPLE_WGSL 4x4 stride-2 sampling so initial baseline matches first GPU readback
   function seedCpuSamplesFromInitial(init) {
     const stepN = N / SAMPLE_N;
+    const dx = WORLD_SIZE / (N - 1);
+    const invDx = 1 / Math.max(dx, 0.04);
+    const solidAt = (ix, iz) => {
+      const cx = Math.max(0, Math.min(N - 1, ix));
+      const cz = Math.max(0, Math.min(N - 1, iz));
+      const o = (cz * N + cx) * 4;
+      return init.geo[o] + init.geo[o + 1] + init.geo[o + 2];
+    };
+    const soilMudAt = (ix, iz) => {
+      const cx = Math.max(0, Math.min(N - 1, ix));
+      const cz = Math.max(0, Math.min(N - 1, iz));
+      const o = (cz * N + cx) * 4;
+      return init.geo[o + 1] + init.geo[o + 2];
+    };
     for (let sz = 0; sz < SAMPLE_N; sz++) {
+      const z0 = sz * stepN;
       for (let sx = 0; sx < SAMPLE_N; sx++) {
-        const ix = Math.min(N - 1, sz * 0 + sx * stepN + (stepN >> 1));
-        const iz = Math.min(N - 1, sz * stepN + (stepN >> 1));
-        const o = (iz * N + ix) * 4;
+        const x0 = sx * stepN;
+        let sumH = 0, sumW = 0, sumL = 0, sumM = 0, sumV = 0, sumB = 0, sumCanyon = 0, sumFlat = 0, landCount = 0;
+        for (let dz = 1; dz < stepN; dz += 2) {
+          for (let dx2 = 1; dx2 < stepN; dx2 += 2) {
+            const ix = Math.max(1, Math.min(N - 2, x0 + dx2));
+            const iz = Math.max(1, Math.min(N - 2, z0 + dz));
+            const o = (iz * N + ix) * 4;
+            const h = init.geo[o] + init.geo[o + 1] + init.geo[o + 2];
+            sumH += h;
+            sumW += init.geo[o + 3];
+            sumL += init.dyn[o];
+            sumM += init.geo[o + 2];
+            sumV += init.dyn[o + 1];
+            if (init.aux[o + 1] > 0.22 && h > SEA_LEVEL - 0.05) sumB += 1;
+            if (h > SEA_LEVEL + 0.02) {
+              landCount++;
+              const hL = solidAt(ix - 1, iz), hR = solidAt(ix + 1, iz);
+              const hT = solidAt(ix, iz - 1), hB = solidAt(ix, iz + 1);
+              const gx = Math.abs(hR - hL), gz = Math.abs(hB - hT);
+              const smC = init.geo[o + 1] + init.geo[o + 2];
+              if (smC > 0.04) {
+                const smL = soilMudAt(ix - 1, iz), smR = soilMudAt(ix + 1, iz);
+                const smT = soilMudAt(ix, iz - 1), smB = soilMudAt(ix, iz + 1);
+                const maxBank = Math.max(Math.abs(smR - smC), Math.abs(smL - smC), Math.abs(smT - smC), Math.abs(smB - smC)) * invDx;
+                const steepExcess = Math.max(0, maxBank - 0.65);
+                const sAniso = Math.abs(Math.abs(smR - smL) - Math.abs(smB - smT)) * invDx * 0.5;
+                const sLap = Math.abs(smL + smR + smT + smB - 4 * smC) * invDx;
+                sumCanyon += sAniso * 0.45 + steepExcess * 5.8 + sLap * 0.25;
+              }
+              const slopeLocal = Math.max(gx, gz) / Math.max(dx * 2, 0.05);
+              if (slopeLocal < 0.28 && init.geo[o + 3] < 0.14 && init.dyn[o] < 0.01 && (init.geo[o + 1] + init.geo[o + 2]) > 0.12 && h < SEA_LEVEL + 1.55) {
+                sumFlat += 1;
+              }
+            }
+          }
+        }
+        const inv = 1 / 16;
         const k = (sz * SAMPLE_N + sx) * 8;
-        const h = init.geo[o] + init.geo[o + 1] + init.geo[o + 2];
-        sampleCpu[k + 0] = h;
-        sampleCpu[k + 1] = init.geo[o + 3];
-        sampleCpu[k + 2] = init.dyn[o + 0];
-        sampleCpu[k + 3] = init.geo[o + 2];
-        sampleCpu[k + 4] = init.dyn[o + 1];
-        sampleCpu[k + 5] = init.aux[o + 1] > 0.22 ? 1 : 0;
-        sampleCpu[k + 6] = 0.25;
-        sampleCpu[k + 7] = h > SEA_LEVEL + 0.05 && h < SEA_LEVEL + 1.4 ? 0.35 : 0;
+        sampleCpu[k + 0] = sumH * inv;
+        sampleCpu[k + 1] = sumW * inv;
+        sampleCpu[k + 2] = sumL * inv;
+        sampleCpu[k + 3] = sumM * inv;
+        sampleCpu[k + 4] = sumV * inv;
+        sampleCpu[k + 5] = sumB * inv;
+        sampleCpu[k + 6] = sumCanyon / Math.max(1, landCount);
+        sampleCpu[k + 7] = sumFlat * inv;
       }
     }
+    computeMetricsFromSamples();
   }
 
   function reset() {
+    if (destroyed || lost) return;
     const init = generateInitialIsland(N);
     const zeros = new Float32Array(cells * 4);
-    device.queue.writeBuffer(geoA, 0, init.geo);
-    device.queue.writeBuffer(geoB, 0, init.geo);
-    device.queue.writeBuffer(dynA, 0, init.dyn);
-    device.queue.writeBuffer(dynB, 0, init.dyn);
-    device.queue.writeBuffer(fluxA, 0, zeros);
-    device.queue.writeBuffer(fluxB, 0, zeros);
-    device.queue.writeBuffer(auxBuf, 0, init.aux);
+    try {
+      device.queue.writeBuffer(geoA, 0, init.geo);
+      device.queue.writeBuffer(geoB, 0, init.geo);
+      device.queue.writeBuffer(dynA, 0, init.dyn);
+      device.queue.writeBuffer(dynB, 0, init.dyn);
+      device.queue.writeBuffer(fluxA, 0, zeros);
+      device.queue.writeBuffer(fluxB, 0, zeros);
+      device.queue.writeBuffer(auxBuf, 0, init.aux);
+    } catch (err) {
+      handleFatal(err);
+      return;
+    }
     ping = 0;
     stepCounter = 0;
     seedCpuSamplesFromInitial(init);
@@ -1707,14 +1799,15 @@ export function createWebGpuIslandSim(device, glCanvas) {
       }
     }
     const denom = Math.max(1, landTiles);
-    metrics.canyonScore = Math.min(100, Math.round((canyonSum / denom) * 28));
+    const meanC = canyonSum / denom;
+    metrics.canyonScore = Math.min(99, Math.max(10, Math.round(11 + meanC * 46)));
     metrics.mudPct = Math.min(100, Math.round((mudTiles / denom) * 100));
     metrics.flatDeltaPct = Math.min(100, Math.round((flatTiles / denom) * 100));
     metrics.lavaRockPct = Math.min(100, Math.round((basaltTiles / denom) * 100));
   }
 
   function step(substeps, dt, opts) {
-    if (destroyed) return;
+    if (destroyed || lost) return;
     const dx = WORLD_SIZE / (N - 1);
     simUniData[0] = N;
     simUniData[1] = dx;
@@ -1741,57 +1834,76 @@ export function createWebGpuIslandSim(device, glCanvas) {
     simUniData[18] = WORLD_SIZE;
     simUniData[19] = 0;
 
-    device.queue.writeBuffer(simUniBuf, 0, simUniData);
+    let doReadback = false;
+    try {
+      device.queue.writeBuffer(simUniBuf, 0, simUniData);
 
-    const enc = device.createCommandEncoder({ label: "islandSimStep" });
-    const wg = Math.ceil(N / 8);
+      const enc = device.createCommandEncoder({ label: "islandSimStep" });
+      const wg = Math.ceil(N / 8);
 
-    for (let s = 0; s < substeps; s++) {
-      const p1 = enc.beginComputePass();
-      p1.setPipeline(fluxPipe);
-      p1.setBindGroup(0, bgFlux[ping]);
-      p1.dispatchWorkgroups(wg, wg);
-      p1.end();
+      for (let s = 0; s < substeps; s++) {
+        const p1 = enc.beginComputePass();
+        p1.setPipeline(fluxPipe);
+        p1.setBindGroup(0, bgFlux[ping]);
+        p1.dispatchWorkgroups(wg, wg);
+        p1.end();
 
-      const p2 = enc.beginComputePass();
-      p2.setPipeline(geoPipe);
-      p2.setBindGroup(0, bgGeo[ping]);
-      p2.dispatchWorkgroups(wg, wg);
-      p2.end();
+        const p2 = enc.beginComputePass();
+        p2.setPipeline(geoPipe);
+        p2.setBindGroup(0, bgGeo[ping]);
+        p2.dispatchWorkgroups(wg, wg);
+        p2.end();
 
-      ping = 1 - ping;
+        ping = 1 - ping;
+      }
+
+      stepCounter++;
+      doReadback = !readbackBusy && (stepCounter % 4 === 0);
+      if (doReadback) {
+        const p3 = enc.beginComputePass();
+        p3.setPipeline(dsPipe);
+        p3.setBindGroup(0, bgDownsample[ping]);
+        p3.dispatchWorkgroups(4, 4);
+        p3.end();
+        enc.copyBufferToBuffer(sampleGpuBuf, 0, sampleReadBuf, 0, sampleBytes);
+      }
+
+      device.queue.submit([enc.finish()]);
+    } catch (err) {
+      handleFatal(err);
+      return;
     }
 
-    stepCounter++;
-    const doReadback = !readbackBusy && (stepCounter % 4 === 0);
-    if (doReadback) {
-      const p3 = enc.beginComputePass();
-      p3.setPipeline(dsPipe);
-      p3.setBindGroup(0, bgDownsample[ping]);
-      p3.dispatchWorkgroups(4, 4);
-      p3.end();
-      enc.copyBufferToBuffer(sampleGpuBuf, 0, sampleReadBuf, 0, sampleBytes);
-    }
-
-    device.queue.submit([enc.finish()]);
-
-    if (doReadback) {
+    if (doReadback && !destroyed && !lost) {
       readbackBusy = true;
       const mySeq = ++readbackSeq;
-      sampleReadBuf.mapAsync(GPUMapMode.READ).then(() => {
-        if (destroyed) {
-          try { sampleReadBuf.unmap(); } catch {}
+      try {
+        sampleReadBuf.mapAsync(GPUMapMode.READ).then(() => {
+          if (destroyed || lost) {
+            try { sampleReadBuf.unmap(); } catch {}
+            readbackBusy = false;
+            return;
+          }
+          try {
+            const view = new Float32Array(sampleReadBuf.getMappedRange());
+            sampleCpu.set(view);
+            sampleReadBuf.unmap();
+          } catch (err) {
+            try { sampleReadBuf.unmap(); } catch {}
+            handleFatal(err);
+            return;
+          }
           readbackBusy = false;
-          return;
-        }
-        const view = new Float32Array(sampleReadBuf.getMappedRange());
-        sampleCpu.set(view);
-        sampleReadBuf.unmap();
-        readbackBusy = false;
-        if (mySeq === readbackSeq) computeMetricsFromSamples();
-      }).catch(() => {
-        readbackBusy = false;
-      });
+          if (!lost && mySeq === readbackSeq) computeMetricsFromSamples();
+        }).catch((err) => {
+          readbackBusy = false;
+          if (!destroyed && !lost && err && /lost|destroyed|invalid/i.test(String(err.message || err))) {
+            handleFatal(err);
+          }
+        });
+      } catch (err) {
+        handleFatal(err);
+      }
     }
   }
 
@@ -1831,98 +1943,103 @@ export function createWebGpuIslandSim(device, glCanvas) {
   }
 
   function drawFrame(w, h, cam, s) {
-    if (destroyed) return { viewProj: new Float32Array(16), basis: null };
-    ensureTargets(w, h);
-    const aspect = w / Math.max(1, h);
-    const basis = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist, cam.targetX, cam.targetY, cam.targetZ);
-    const proj = makePerspectiveWgpu((cam.fovDeg * Math.PI) / 180, aspect, 0.2, 140.0);
-    const viewProj = mulMat4(proj, makeLookAt(basis.pos, basis.target, [0, 1, 0]));
-    const light = [0.80, 0.54, -0.26];
-    const ll = Math.hypot(...light);
+    if (destroyed || lost) return { viewProj: new Float32Array(16), basis: null };
+    try {
+      ensureTargets(w, h);
+      const aspect = w / Math.max(1, h);
+      const basis = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist, cam.targetX, cam.targetY, cam.targetZ);
+      const proj = makePerspectiveWgpu((cam.fovDeg * Math.PI) / 180, aspect, 0.2, 140.0);
+      const viewProj = mulMat4(proj, makeLookAt(basis.pos, basis.target, [0, 1, 0]));
+      const light = [0.80, 0.54, -0.26];
+      const ll = Math.hypot(...light);
 
-    frameUniData.set(viewProj, 0);
-    frameUniData[16] = basis.pos[0]; frameUniData[17] = basis.pos[1]; frameUniData[18] = basis.pos[2]; frameUniData[19] = s.time || 0;
-    frameUniData[20] = light[0] / ll; frameUniData[21] = light[1] / ll; frameUniData[22] = light[2] / ll; frameUniData[23] = SEA_LEVEL;
-    frameUniData[24] = s.xray ? 1 : 0;
-    frameUniData[25] = s.sliceMode ? 1 : 0;
-    frameUniData[26] = s.sliceZ ?? 0;
-    frameUniData[27] = s.mudOn ? 1 : 0;
-    frameUniData[28] = N;
-    frameUniData[29] = WORLD_SIZE;
-    frameUniData[30] = s.cursorX ?? 0;
-    frameUniData[31] = s.cursorZ ?? 0;
-    frameUniData[32] = s.brushRadius ?? 1.25;
-    frameUniData[33] = s.brushKind ?? 0;
-    frameUniData[34] = s.cursorActive ? 1 : 0;
-    frameUniData[35] = s.cursorShift ? 1 : 0;
-    frameUniData[36] = basis.right[0]; frameUniData[37] = basis.right[1]; frameUniData[38] = basis.right[2]; frameUniData[39] = w;
-    frameUniData[40] = basis.up[0]; frameUniData[41] = basis.up[1]; frameUniData[42] = basis.up[2]; frameUniData[43] = h;
-    frameUniData[44] = s.guideX ?? 0;
-    frameUniData[45] = s.guideZ ?? 0;
-    frameUniData[46] = s.guideRadius ?? 1.5;
-    frameUniData[47] = s.guideKind ?? 0;
-    device.queue.writeBuffer(frameUniBuf, 0, frameUniData);
+      frameUniData.set(viewProj, 0);
+      frameUniData[16] = basis.pos[0]; frameUniData[17] = basis.pos[1]; frameUniData[18] = basis.pos[2]; frameUniData[19] = s.time || 0;
+      frameUniData[20] = light[0] / ll; frameUniData[21] = light[1] / ll; frameUniData[22] = light[2] / ll; frameUniData[23] = SEA_LEVEL;
+      frameUniData[24] = s.xray ? 1 : 0;
+      frameUniData[25] = s.sliceMode ? 1 : 0;
+      frameUniData[26] = s.sliceZ ?? 0;
+      frameUniData[27] = s.mudOn ? 1 : 0;
+      frameUniData[28] = N;
+      frameUniData[29] = WORLD_SIZE;
+      frameUniData[30] = s.cursorX ?? 0;
+      frameUniData[31] = s.cursorZ ?? 0;
+      frameUniData[32] = s.brushRadius ?? 1.25;
+      frameUniData[33] = s.brushKind ?? 0;
+      frameUniData[34] = s.cursorActive ? 1 : 0;
+      frameUniData[35] = s.cursorShift ? 1 : 0;
+      frameUniData[36] = basis.right[0]; frameUniData[37] = basis.right[1]; frameUniData[38] = basis.right[2]; frameUniData[39] = w;
+      frameUniData[40] = basis.up[0]; frameUniData[41] = basis.up[1]; frameUniData[42] = basis.up[2]; frameUniData[43] = h;
+      frameUniData[44] = s.guideX ?? 0;
+      frameUniData[45] = s.guideZ ?? 0;
+      frameUniData[46] = s.guideRadius ?? 1.5;
+      frameUniData[47] = s.guideKind ?? 0;
+      device.queue.writeBuffer(frameUniBuf, 0, frameUniData);
 
-    let propCount = 0;
-    if (s.propData && s.propCount > 0) {
-      propCount = Math.min(MAX_PROPS, s.propCount);
-      device.queue.writeBuffer(propInstBuf, 0, s.propData.subarray(0, propCount * 12));
+      let propCount = 0;
+      if (s.propData && s.propCount > 0) {
+        propCount = Math.min(MAX_PROPS, s.propCount);
+        device.queue.writeBuffer(propInstBuf, 0, s.propData.subarray(0, propCount * 12));
+      }
+
+      const enc = device.createCommandEncoder({ label: "islandRender" });
+      const pass = enc.beginRenderPass({
+        colorAttachments: [{
+          view: msaaTex.createView(),
+          resolveTarget: ctx.getCurrentTexture().createView(),
+          loadOp: "clear",
+          storeOp: "discard",
+          clearValue: { r: 0.08, g: 0.34, b: 0.58, a: 1 },
+        }],
+        depthStencilAttachment: {
+          view: depthTex.createView(),
+          depthLoadOp: "clear",
+          depthStoreOp: "discard",
+          depthClearValue: 1.0,
+        },
+      });
+
+      // 1. Sky backdrop
+      pass.setPipeline(skyPipe);
+      pass.setBindGroup(0, bgSky);
+      pass.draw(4);
+
+      // 2. 256x256 Zero-Copy GPU Terrain Mesh
+      pass.setPipeline(terrainPipe);
+      pass.setBindGroup(0, bgTerrain[ping]);
+      pass.setIndexBuffer(terrainIdxBuf, "uint32");
+      pass.drawIndexed(numIndices);
+
+      // 3. Live Geological Cross-Section Stratigraphy Wall [C]
+      if (s.sliceMode) {
+        pass.setPipeline(slicePipe);
+        pass.setBindGroup(0, bgSlice[ping]);
+        pass.draw((N - 1) * 5 * 6);
+      }
+
+      // 4. Instanced 3D Settlements, Settlers & Steam Puffs
+      if (propCount > 0) {
+        pass.setPipeline(propPipe);
+        pass.setBindGroup(0, bgProps);
+        pass.setVertexBuffer(0, cubeVertBuf);
+        pass.setVertexBuffer(1, propInstBuf);
+        pass.draw(cubeVerts.length / 6, propCount);
+      }
+
+      // 5. Terrain-Hugging Glowing Brush Ring + Pulsing Quest Guide Rings
+      if (s.cursorActive || (s.guideKind ?? 0) > 0) {
+        pass.setPipeline(ringPipe);
+        pass.setBindGroup(0, bgRing[ping]);
+        pass.draw(64 * 6, 3);
+      }
+
+      pass.end();
+      device.queue.submit([enc.finish()]);
+      return { viewProj, basis };
+    } catch (err) {
+      handleFatal(err);
+      return { viewProj: new Float32Array(16), basis: null };
     }
-
-    const enc = device.createCommandEncoder({ label: "islandRender" });
-    const pass = enc.beginRenderPass({
-      colorAttachments: [{
-        view: msaaTex.createView(),
-        resolveTarget: ctx.getCurrentTexture().createView(),
-        loadOp: "clear",
-        storeOp: "discard",
-        clearValue: { r: 0.08, g: 0.34, b: 0.58, a: 1 },
-      }],
-      depthStencilAttachment: {
-        view: depthTex.createView(),
-        depthLoadOp: "clear",
-        depthStoreOp: "discard",
-        depthClearValue: 1.0,
-      },
-    });
-
-    // 1. Sky backdrop
-    pass.setPipeline(skyPipe);
-    pass.setBindGroup(0, bgSky);
-    pass.draw(4);
-
-    // 2. 256x256 Zero-Copy GPU Terrain Mesh
-    pass.setPipeline(terrainPipe);
-    pass.setBindGroup(0, bgTerrain[ping]);
-    pass.setIndexBuffer(terrainIdxBuf, "uint32");
-    pass.drawIndexed(numIndices);
-
-    // 3. Live Geological Cross-Section Stratigraphy Wall [C]
-    if (s.sliceMode) {
-      pass.setPipeline(slicePipe);
-      pass.setBindGroup(0, bgSlice[ping]);
-      pass.draw((N - 1) * 5 * 6);
-    }
-
-    // 4. Instanced 3D Settlements, Settlers & Steam Puffs
-    if (propCount > 0) {
-      pass.setPipeline(propPipe);
-      pass.setBindGroup(0, bgProps);
-      pass.setVertexBuffer(0, cubeVertBuf);
-      pass.setVertexBuffer(1, propInstBuf);
-      pass.draw(cubeVerts.length / 6, propCount);
-    }
-
-    // 5. Terrain-Hugging Glowing Brush Ring + Pulsing Quest Guide Rings
-    if (s.cursorActive || (s.guideKind ?? 0) > 0) {
-      pass.setPipeline(ringPipe);
-      pass.setBindGroup(0, bgRing[ping]);
-      pass.draw(64 * 6, 3);
-    }
-
-    pass.end();
-    device.queue.submit([enc.finish()]);
-    return { viewProj, basis };
   }
 
   reset();
@@ -1931,6 +2048,8 @@ export function createWebGpuIslandSim(device, glCanvas) {
     N,
     cells,
     metrics,
+    get isLost() { return lost; },
+    markLost() { lost = true; readbackBusy = false; },
     sampleAtWorld,
     reset,
     step,
@@ -1938,16 +2057,19 @@ export function createWebGpuIslandSim(device, glCanvas) {
     drawFrame,
     destroy() {
       destroyed = true;
-      msaaTex?.destroy();
-      depthTex?.destroy();
-      geoA.destroy(); geoB.destroy();
-      dynA.destroy(); dynB.destroy();
-      fluxA.destroy(); fluxB.destroy();
-      auxBuf.destroy();
-      sampleGpuBuf.destroy(); sampleReadBuf.destroy();
-      simUniBuf.destroy(); frameUniBuf.destroy();
-      terrainIdxBuf.destroy(); cubeVertBuf.destroy(); propInstBuf.destroy();
-      canvas.remove();
+      lost = true;
+      readbackBusy = false;
+      const safeDestroy = (r) => { try { r?.destroy?.(); } catch {} };
+      safeDestroy(msaaTex);
+      safeDestroy(depthTex);
+      safeDestroy(geoA); safeDestroy(geoB);
+      safeDestroy(dynA); safeDestroy(dynB);
+      safeDestroy(fluxA); safeDestroy(fluxB);
+      safeDestroy(auxBuf);
+      safeDestroy(sampleGpuBuf); safeDestroy(sampleReadBuf);
+      safeDestroy(simUniBuf); safeDestroy(frameUniBuf);
+      safeDestroy(terrainIdxBuf); safeDestroy(cubeVertBuf); safeDestroy(propInstBuf);
+      try { canvas.remove(); } catch {}
     },
   };
 }

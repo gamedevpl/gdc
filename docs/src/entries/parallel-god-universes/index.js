@@ -1,8 +1,8 @@
-// Entry #50: Parallel God Universes — Twin-Island Mirror Hand
+// Entry #50: Parallel God Universes — Mana Price Ladder vs Free Infinite Powers
 // Two sculpted organic islands side by side driven by a single synchronized God Hand:
-// Step 1: Lightning A/B — Mana Limit (Left) vs Infinite Free Powers (Right)
-// Step 2: Flatten Hills A/B — Flatness = Economy (Left) vs Flatness Ignored (Right)
-// Step 3: Free Mirror Sandbox with instant rule toggle [T], Lightning, Flatten & Volcano.
+// Step 1: Cast 3 Powers (Volcano 30) — Mana Limit vs Free Infinite Crater
+// Step 2: Charge Up & Unleash ARMAGEDDON (52 Mana) — Settled-Town Mana Regen & Earned Finale
+// Step 3: Swap Sides [T] · Full Escalating Ladder Sandbox (Quake 10 · Swamp 18 · Volcano 30 · Armageddon 52)
 
 import { clamp, lerp, smoothstep, screenRayToPlaneY } from "../../gl-utils.js";
 import {
@@ -12,7 +12,7 @@ import {
   drawWorldPill,
   drawBanner,
   drawMissionPill,
-} from "../../studio-gl.js?v=28";
+} from "../../studio-gl.js?v=29";
 import {
   buildCottageMesh,
   buildCastleMesh,
@@ -21,7 +21,7 @@ import {
   buildGodHandMesh,
   pushSculptedIsland,
   pushEndlessOcean,
-} from "../../god-diorama.js?v=28";
+} from "../../god-diorama.js?v=29";
 
 const LEFT_CX = -4.2;
 const RIGHT_CX = 4.2;
@@ -33,15 +33,85 @@ const VERTS_SIDE = GRID_N + 1;
 const CELL_STEP = ISLAND_SIZE / GRID_N;
 const OCEAN_Y = -0.04;
 
-// Economy & Progression Tuning
-const MANA_MAX = 100;
-const MANA_START = 42;
-const COST_LIGHTNING = 22;
-const COST_VOLCANO = 36;
-const MANA_REGEN_PER_TOWN = 0.38;
-const SMITE_GOAL = 3;
-const FLATTEN_TARGET_Y = 0.86;
-const FLATTEN_GOAL_FRAC = 0.40;
+// Demo-scaled Mana Economy & Escalating Price Ladder Constants
+const MANA_START = 34;          // [H] Start above Volcano (30) so Click 1 fires on both islands, Clicks 2-3 hit the mana gate
+const MANA_MAX = 60;            // [H] Compact bar cap so Armageddon (52) reads as a dramatic near-full pinnacle
+const MANA_REGEN_PER_TOWN = 0.65; // [H] Passive mana/sec per living settled town (6 towns = 3.9/s -> 34->52 in ~4.6s)
+const TOWN_INSPIRE_BONUS = 5;   // [H] Optional mana surge when clicking a living town while charging Armageddon in Step 2
+const STEP1_CAST_GOAL = 3;      // [H] 3 clicks in Step 1: 1st Volcano fires on both, 2nd & 3rd contrast refusal vs crater
+
+// 4 Escalating Ladder Powers (all demo-scaled [H] costs & radii)
+const COST_QUAKE = 10;          // [H]
+const COST_SWAMP = 18;          // [H]
+const COST_VOLCANO = 30;        // [H]
+const COST_ARMAGEDDON = 52;     // [H]
+
+const POWERS = {
+  quake: {
+    id: "quake",
+    cost: COST_QUAKE,           // [H]
+    en: "Quake",
+    pl: "Trzęsienie",
+    shortEn: "QUAKE",
+    shortPl: "TRZĘS",
+    color: "#f59e0b",
+    fxCol: [0.96, 0.72, 0.26, 0.94],
+    reticleRad: 0.96,
+  },
+  swamp: {
+    id: "swamp",
+    cost: COST_SWAMP,           // [H]
+    en: "Swamp",
+    pl: "Bagno",
+    shortEn: "SWAMP",
+    shortPl: "BAGNO",
+    color: "#a855f7",
+    fxCol: [0.64, 0.36, 0.96, 0.92],
+    reticleRad: 1.18,
+  },
+  volcano: {
+    id: "volcano",
+    cost: COST_VOLCANO,         // [H]
+    en: "Volcano",
+    pl: "Wulkan",
+    shortEn: "VOLC",
+    shortPl: "WULK",
+    color: "#fb923c",
+    fxCol: [1.0, 0.44, 0.14, 0.96],
+    reticleRad: 1.24,
+  },
+  armageddon: {
+    id: "armageddon",
+    cost: COST_ARMAGEDDON,      // [H]
+    en: "Armageddon",
+    pl: "Armagedon",
+    shortEn: "ARMA ★",
+    shortPl: "ARMA ★",
+    color: "#facc15",
+    fxCol: [1.0, 0.86, 0.28, 0.98],
+    reticleRad: 1.68,
+  },
+};
+
+const LADDER_ORDER = [POWERS.quake, POWERS.swamp, POWERS.volcano, POWERS.armageddon];
+
+// Base sunlit sky & incandescent Armageddon sky palette
+const SKY_BASE = {
+  top: [0.20, 0.48, 0.84],
+  mid: [0.46, 0.74, 0.92],
+  bot: [0.76, 0.88, 0.94],
+  fog: [0.75, 0.87, 0.93],
+  ambLow: [0.24, 0.28, 0.38],
+  ambHigh: [0.62, 0.72, 0.84],
+};
+const SKY_ARMA = {
+  top: [0.68, 0.36, 0.10],
+  mid: [0.98, 0.68, 0.22],
+  bot: [1.00, 0.92, 0.58],
+  fog: [0.96, 0.78, 0.42],
+  ambLow: [0.48, 0.34, 0.18],
+  ambHigh: [0.98, 0.86, 0.56],
+};
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -52,6 +122,10 @@ function mulberry32(seed) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+function lerpVec3(a, b, t) {
+  return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 }
 
 function unpackWorld(w) {
@@ -93,13 +167,6 @@ function sampleField(arr, lx, lz) {
   return lerp(lerp(a, b, tx), lerp(c, d, tx), tz);
 }
 
-function sampleSlope(heights, lx, lz) {
-  const eps = 0.36;
-  const hx = (sampleField(heights, lx + eps, lz) - sampleField(heights, lx - eps, lz)) / (2 * eps);
-  const hz = (sampleField(heights, lx, lz + eps) - sampleField(heights, lx, lz - eps)) / (2 * eps);
-  return Math.hypot(hx, hz);
-}
-
 // Organic island silhouette radius modulation (smooth coves & headlands)
 function coastRadiusAt(angle) {
   return (
@@ -110,7 +177,7 @@ function coastRadiusAt(angle) {
   );
 }
 
-// Scenario 0: Lush central plateau town + gentle scenic coastal hills
+// Lush central plateau town + gentle scenic coastal hills
 function generateTownHeight(lx, lz) {
   const r = Math.hypot(lx, lz);
   const ang = Math.atan2(lz, lx);
@@ -120,75 +187,41 @@ function generateTownHeight(lx, lz) {
 
   const baseBowl = smoothstep(1.14, 0.52, norm) * 0.96;
   const beachShelf = smoothstep(1.04, 0.78, norm) * 0.14;
-  // Scenic outer rim hills framing the village valley
   const hillNW = Math.exp(-((lx + 1.55) ** 2 + (lz + 1.35) ** 2) / 1.45) * 0.72;
   const hillNE = Math.exp(-((lx - 1.55) ** 2 + (lz + 1.25) ** 2) / 1.50) * 0.68;
   const hillW = Math.exp(-((lx + 1.85) ** 2 + (lz - 0.65) ** 2) / 1.35) * 0.44;
   const hillE = Math.exp(-((lx - 1.80) ** 2 + (lz - 0.75) ** 2) / 1.35) * 0.42;
   const micro = Math.sin(lx * 1.45 + 0.4) * Math.cos(lz * 1.35 - 0.2) * 0.045;
   const raw = -0.68 + (baseBowl + beachShelf + hillNW + hillNE + hillW + hillE + micro) * 1.52;
-  // Gentle flat terrace in center for the town
   const centerMask = smoothstep(1.55, 0.45, r);
   return lerp(raw, 0.92 + micro * 0.45, centerMask * 0.72);
 }
 
-// Scenario 1: Fresh steep emerald twin-peak hills begging to be flattened!
-function generateHillHeight(lx, lz) {
-  const r = Math.hypot(lx, lz);
-  const ang = Math.atan2(lz, lx);
-  const coastR = coastRadiusAt(ang);
-  const norm = r / coastR;
-  if (norm >= 1.24) return -0.78;
-
-  const baseIsland = smoothstep(1.15, 0.48, norm) * 0.92;
-  const peakA = Math.exp(-((lx + 0.42) ** 2 + (lz + 0.25) ** 2) / 1.55) * 1.18;
-  const peakB = Math.exp(-((lx - 0.78) ** 2 + (lz - 0.22) ** 2) / 1.25) * 0.92;
-  const ridgeN = Math.exp(-((lx - 0.15) ** 2 + (lz + 1.45) ** 2) / 1.55) * 0.58;
-  const micro = Math.sin(lx * 1.8 + 0.7) * Math.cos(lz * 1.7 - 0.4) * 0.06;
-  const h = -0.68 + (baseIsland + peakA + peakB + ridgeN + micro) * 1.44;
-  // Small flat coastal cove at the south for 2 tiny starter cottages
-  const coveMask = Math.exp(-((lx + 0.1) ** 2 + (lz - 2.05) ** 2) / 0.75);
-  return lerp(h, 0.62, coveMask * 0.68);
-}
-
-// Candidate build plots for Flatness = Economy expansion
-const FLAT_PLOTS = [
-  { lx: 0.0, lz: 0.0, isCastle: true, minFlat: 0.20, yaw: 0.0 },
-  { lx: -1.15, lz: -0.45, isCastle: false, minFlat: 0.24, yaw: 0.6 },
-  { lx: 1.18, lz: -0.35, isCastle: false, minFlat: 0.24, yaw: -0.7 },
-  { lx: -0.95, lz: 0.85, isCastle: false, minFlat: 0.24, yaw: 1.1 },
-  { lx: 1.05, lz: 0.82, isCastle: false, minFlat: 0.24, yaw: -1.2 },
-  { lx: 0.05, lz: -1.28, isCastle: false, minFlat: 0.25, yaw: 0.15 },
-  { lx: -1.65, lz: 0.25, isCastle: false, minFlat: 0.25, yaw: 1.5 },
-  { lx: 1.65, lz: 0.22, isCastle: false, minFlat: 0.25, yaw: -1.5 },
-];
-
 export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const studio = createStudioRenderer(gl, {
-    skyTop: [0.20, 0.48, 0.84],
-    skyMid: [0.46, 0.74, 0.92],
-    skyBot: [0.76, 0.88, 0.94],
-    fogColor: [0.75, 0.87, 0.93],
+    skyTop: SKY_BASE.top,
+    skyMid: SKY_BASE.mid,
+    skyBot: SKY_BASE.bot,
+    fogColor: SKY_BASE.fog,
     fogStart: 25,
     fogEnd: 65,
     lightDir: [0.46, 0.84, 0.34],
-    ambLow: [0.24, 0.28, 0.38],
-    ambHigh: [0.62, 0.72, 0.84],
+    ambLow: SKY_BASE.ambLow,
+    ambHigh: SKY_BASE.ambHigh,
     orthoHalf: 15.5,
     lightPos: [7.5, 19.5, 7.2],
     lightTarget: [0, 0, 0.2],
     maxWorldVerts: 42000,
-    maxFxVerts: 22000,
+    maxFxVerts: 24000,
   });
 
-  // Upload handcrafted low-poly meshes from god-diorama.js
+  // Upload Blender 5.2.3 LTS meshes (one handle per mesh for automatic WebGL2 instancing!)
   const cottageGpu = studio.uploadMesh(buildCottageMesh([0.22, 0.56, 0.96]));
   const castleGpu = studio.uploadMesh(buildCastleMesh([0.22, 0.56, 0.96]));
-  const pineDarkGpu = studio.uploadMesh(buildPineMesh([0.18, 0.56, 0.30]));
-  const pineBrightGpu = studio.uploadMesh(buildPineMesh([0.26, 0.68, 0.34]));
-  const villagerGpu = studio.uploadMesh(buildVillagerMesh([0.22, 0.60, 0.98]));
-  const handGoldGpu = studio.uploadMesh(buildGodHandMesh([1.0, 0.84, 0.42]));
-  const handMirrorGpu = studio.uploadMesh(buildGodHandMesh([0.98, 0.78, 0.38]));
+  const pineGpu = studio.uploadMesh(buildPineMesh());
+  const villagerBlueGpu = studio.uploadMesh(buildVillagerMesh([0.22, 0.60, 0.98]));
+  const villagerRedGpu = studio.uploadMesh(buildVillagerMesh([0.92, 0.24, 0.28]));
+  const handGoldGpu = studio.uploadMesh(buildGodHandMesh());
 
   const defaultCam = {
     yaw: 0.0,
@@ -198,14 +231,18 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     targetY: 0.25,
     targetZ: 0.6,
     fovDeg: 40,
+    portraitTargetX: 0,
+    portraitScale: 1.22,
+    portraitMaxBoost: 2.30,
   };
 
-  // State
-  let questStep = 1; // 1 = Smite 3x, 2 = Drag to Flatten Hills, 3 = Free Mirror Sandbox
-  let scenario = 0;  // 0 = Mana Limit vs Infinite, 1 = Flatness Economy vs Ignored
-  let tool = "lightning"; // "lightning" | "flatten" | "volcano"
-  let smiteCount = 0;
-  let flattenProgress = 0;
+  // Core progression & A/B rule state
+  let questStep = 1;           // 1 = Cast 3 Volcanoes, 2 = Charge & Unleash Armageddon (52), 3 = Swap Sides [T] Sandbox
+  let designedSide = "left";   // "left" | "right" — toggled with [T] to prove the rule causes the outcome
+  let tool = "volcano";        // "quake" | "swamp" | "volcano" | "armageddon"
+  let step1Casts = 0;
+  let armageddonTriggered = false;
+  let armageddonReadyAnnounced = false;
   let stepAdvanceTimer = 0;
   let pendingNextStep = 0;
 
@@ -214,12 +251,14 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let lastLang = "en";
   let shakeTimer = 0;
   let shakeMag = 0;
+  let armageddonSky = 0;       // 0..1 incandescent sky flash during Armageddon climax
+  let armageddonClashTimer = 0;
 
   let bannerText = "";
   let bannerColor = "#38bdf8";
   let bannerTimer = 0;
 
-  function setBanner(en, pl, color = "#38bdf8", dur = 2.4) {
+  function setBanner(en, pl, color = "#38bdf8", dur = 2.5) {
     bannerText = lastLang === "pl" ? pl : en;
     bannerColor = color;
     bannerTimer = dur;
@@ -239,9 +278,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     lz: 0.0,
     hovering: false,
     strikeAnim: 0,
-    flattenActive: false,
-    lastDragLx: 0,
-    lastDragLz: 0,
   };
 
   const syncArc = {
@@ -250,84 +286,73 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     lx: 0,
     lz: 0,
     fromSide: "left",
-    col: [0.32, 0.94, 1.0, 0.94],
+    col: [1.0, 0.54, 0.20, 0.94],
   };
 
   // FX queues
-  let bolts = [];     // 3D jagged lightning bolts
-  let effects = [];   // rings, beams, sparks
-  let callouts = [];  // floating 3D-projected pills
-  let delayedStrikes = []; // cascading right-side infinite storm bolts
+  let bolts = [];          // 3D jagged lightning / golden champion bolts
+  let effects = [];        // rings, sparks, sky beams
+  let callouts = [];       // floating 3D-projected pills
+  let delayedEvents = [];  // cascading infinite-power eruptions & Armageddon volleys
 
   let left = null;
   let right = null;
-  let hillInitialExcess = 1.0;
 
-  function createIsland(side, scenMode) {
+  function isDesigned(isl) {
+    return isl.side === designedSide;
+  }
+  function getDesignedIsland() {
+    return designedSide === "left" ? left : right;
+  }
+  function getBrokenIsland() {
+    return designedSide === "left" ? right : left;
+  }
+
+  function createIsland(side) {
     const cx = side === "left" ? LEFT_CX : RIGHT_CX;
     const heights = new Float32Array(VERTS_SIDE * VERTS_SIDE);
     const baseHeights = new Float32Array(VERTS_SIDE * VERTS_SIDE);
     const scorch = new Float32Array(VERTS_SIDE * VERTS_SIDE);
     const lava = new Float32Array(VERTS_SIDE * VERTS_SIDE);
-    const flatTouched = new Float32Array(VERTS_SIDE * VERTS_SIDE);
+    const swamp = new Float32Array(VERTS_SIDE * VERTS_SIDE);
 
     let initialLandVerts = 0;
-    let excessSum = 0;
-
     for (let iz = 0; iz <= GRID_N; iz++) {
       for (let ix = 0; ix <= GRID_N; ix++) {
         const { lx, lz } = gridToLocal(ix, iz);
-        const h = scenMode === 0 ? generateTownHeight(lx, lz) : generateHillHeight(lx, lz);
+        const h = generateTownHeight(lx, lz);
         const k = vIdx(ix, iz);
         heights[k] = h;
         baseHeights[k] = h;
         if (h > 0.08) initialLandVerts++;
-        if (scenMode === 1 && Math.hypot(lx, lz) < 2.25 && h > FLATTEN_TARGET_Y + 0.08) {
-          excessSum += h - FLATTEN_TARGET_Y;
-        }
       }
     }
 
-    if (side === "left" && scenMode === 1) {
-      hillInitialExcess = Math.max(1.0, excessSum);
-    }
+    const rng = mulberry32(7331);
+    // 6 thriving settlements (1 central Castle + 5 surrounding Cottages)
+    const townLayout = [
+      { lx: 0.0, lz: -0.08, isCastle: true, yaw: 0.05 },
+      { lx: -1.12, lz: -0.62, isCastle: false, yaw: 0.55 },
+      { lx: 1.10, lz: -0.56, isCastle: false, yaw: -0.62 },
+      { lx: -1.16, lz: 0.62, isCastle: false, yaw: 1.08 },
+      { lx: 1.14, lz: 0.64, isCastle: false, yaw: -1.12 },
+      { lx: 0.02, lz: 1.24, isCastle: false, yaw: 0.12 },
+    ];
+    const settlements = townLayout.map((spec) => ({
+      lx: spec.lx,
+      lz: spec.lz,
+      isCastle: spec.isCastle,
+      yaw: spec.yaw,
+      popAnim: 1.0,
+      alive: true,
+      inspireFlash: 0,
+    }));
 
-    const rng = mulberry32(scenMode === 0 ? 7331 : 9901);
-    const settlements = [];
-
-    if (scenMode === 0) {
-      // Scenario 0: 6 thriving settlements (1 central Castle + 5 surrounding Cottages)
-      const townLayout = [
-        { lx: 0.0, lz: -0.08, isCastle: true, yaw: 0.05 },
-        { lx: -1.05, lz: -0.58, isCastle: false, yaw: 0.55 },
-        { lx: 1.02, lz: -0.52, isCastle: false, yaw: -0.62 },
-        { lx: -1.10, lz: 0.55, isCastle: false, yaw: 1.08 },
-        { lx: 1.08, lz: 0.58, isCastle: false, yaw: -1.12 },
-        { lx: 0.02, lz: 1.15, isCastle: false, yaw: 0.12 },
-      ];
-      for (const spec of townLayout) {
-        settlements.push({
-          lx: spec.lx,
-          lz: spec.lz,
-          isCastle: spec.isCastle,
-          yaw: spec.yaw,
-          popAnim: 1.0,
-          alive: true,
-        });
-      }
-    } else {
-      // Scenario 1: Only 2 tiny starter cottages in the south cove; rest is steep hilly wilderness
-      settlements.push(
-        { lx: -0.68, lz: 1.92, isCastle: false, yaw: 0.45, popAnim: 1.0, alive: true },
-        { lx: 0.62, lz: 1.98, isCastle: false, yaw: -0.40, popAnim: 1.0, alive: true }
-      );
-    }
-
-    // Lush stylized pine groves on hills & meadows away from settlements
+    // Lush pine groves on surrounding hills
     const trees = [];
     for (let i = 0; i < 64; i++) {
       const ang = rng() * Math.PI * 2;
-      const rad = (scenMode === 0 ? 1.55 : 0.25) + rng() * (scenMode === 0 ? 1.28 : 2.45);
+      const rad = 1.62 + rng() * 1.24;
       const lx = Math.cos(ang) * rad;
       const lz = Math.sin(ang) * rad;
       const h = sampleField(heights, lx, lz);
@@ -342,23 +367,50 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         bright: rng() > 0.45,
         alive: true,
       });
-      if (trees.length >= (scenMode === 0 ? 22 : 28)) break;
+      if (trees.length >= 22) break;
     }
 
-    // Tiny walking villagers strolling between cottages
+    // Blue faithful villagers strolling between settlements
     const villagers = [];
-    const numV = scenMode === 0 ? 8 : 3;
-    for (let i = 0; i < numV; i++) {
+    for (let i = 0; i < 8; i++) {
       const home = settlements[i % settlements.length];
       villagers.push({
-        lx: home.lx + (rng() - 0.5) * 0.5,
-        lz: home.lz + (rng() - 0.5) * 0.5,
+        team: "blue",
+        lx: home.lx + (rng() - 0.5) * 0.48,
+        lz: home.lz + (rng() - 0.5) * 0.48,
         tx: home.lx,
         tz: home.lz,
         yaw: rng() * Math.PI * 2,
         walkPhase: rng() * Math.PI * 2,
         waitCd: rng() * 0.8,
-        speed: 0.52 + rng() * 0.24,
+        speed: 0.52 + rng() * 0.22,
+        champion: false,
+        sink: 0,
+        alive: true,
+      });
+    }
+
+    // 4 Red rival raiders prowling the outer hills (swallowed by Swamp, routed by Armageddon!)
+    const raiderSpawns = [
+      [-1.78, -1.25],
+      [1.76, -1.18],
+      [-1.85, 1.05],
+      [1.82, 1.08],
+    ];
+    for (const [rx, rz] of raiderSpawns) {
+      villagers.push({
+        team: "red",
+        lx: rx,
+        lz: rz,
+        tx: rx * 0.75,
+        tz: rz * 0.75,
+        yaw: Math.atan2(-rx, -rz),
+        walkPhase: rng() * Math.PI * 2,
+        waitCd: 0.4 + rng() * 0.8,
+        speed: 0.56 + rng() * 0.16,
+        champion: false,
+        sink: 0,
+        alive: true,
       });
     }
 
@@ -369,7 +421,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       baseHeights,
       scorch,
       lava,
-      flatTouched,
+      swamp,
       initialLandVerts: Math.max(1, initialLandVerts),
       settlements,
       trees,
@@ -380,15 +432,16 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     };
   }
 
-  function initTwinIslands(scenMode) {
-    left = createIsland("left", scenMode);
-    right = createIsland("right", scenMode);
+  function initTwinIslands() {
+    left = createIsland("left");
+    right = createIsland("right");
     bolts = [];
     effects = [];
     callouts = [];
-    delayedStrikes = [];
+    delayedEvents = [];
     syncArc.timer = 0;
-    flattenProgress = 0;
+    armageddonSky = 0;
+    armageddonClashTimer = 0;
     worldDirty = true;
   }
 
@@ -399,22 +452,26 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   function addCallout(side, lx, lz, en, pl, color) {
     const isl = side === "left" ? left : right;
-    const h = Math.max(0.2, sampleField(isl.heights, lx, lz));
+    const h = Math.max(0.25, sampleField(isl.heights, lx, lz));
     callouts.push({
       x: isl.cx + lx,
-      y: h + 1.15,
+      y: h + 1.18,
       z: ISLAND_CZ + lz,
       en,
       pl,
       color,
-      life: 1.55,
-      maxLife: 1.55,
+      life: 1.65,
+      maxLife: 1.65,
     });
     if (callouts.length > 14) callouts.shift();
   }
 
   function spawnRing(x, y, z, rad0, rad1, col, dur = 0.65) {
     effects.push({ kind: "ring", x, y, z, rad0, rad1, col, life: dur, maxLife: dur });
+  }
+
+  function spawnSkyPillar(x, y, z, col, width = 0.48, height = 7.2, dur = 0.85) {
+    effects.push({ kind: "pillar", x, y, z, col, width, height, life: dur, maxLife: dur });
   }
 
   function spawnSparks(x, y, z, col, count = 12, speed = 2.6, lift = 2.4) {
@@ -431,19 +488,19 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         vz: Math.sin(a) * sp,
         col,
         size: 0.09 + Math.random() * 0.09,
-        life: 0.42 + Math.random() * 0.42,
-        maxLife: 0.84,
+        life: 0.42 + Math.random() * 0.44,
+        maxLife: 0.86,
       });
     }
   }
 
-  function spawnLightningBolt(wx, wz, groundY, intensity = 1.0) {
+  function spawnBolt(wx, wz, groundY, intensity = 1.0, palette = "gold") {
     const pts = [];
     const segs = 8;
-    const topY = groundY + 6.4;
+    const topY = groundY + 6.8;
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
-      const jitter = i === 0 || i === segs ? 0 : (1 - Math.abs(t - 0.5) * 1.4) * 0.55 * intensity;
+      const jitter = i === 0 || i === segs ? 0 : (1 - Math.abs(t - 0.5) * 1.4) * 0.56 * intensity;
       pts.push([
         wx + (Math.random() - 0.5) * jitter * 2,
         lerp(topY, groundY, t),
@@ -459,12 +516,20 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const p2 = [p1[0] + Math.cos(ang + 0.4) * 0.45, p1[1] - 0.75, p1[2] + Math.sin(ang + 0.4) * 0.45];
       forks.push([p0, p1, p2]);
     }
+    const core = palette === "gold"
+      ? [1.0, 0.96, 0.68]
+      : (palette === "crimson" ? [1.0, 0.54, 0.34] : [0.88, 0.98, 1.0]);
+    const glow = palette === "gold"
+      ? [1.0, 0.76, 0.16]
+      : (palette === "crimson" ? [1.0, 0.24, 0.16] : [0.24, 0.78, 1.0]);
     bolts.push({
       pts,
       forks,
-      width: 0.16 * intensity,
-      life: 0.34,
-      maxLife: 0.34,
+      core,
+      glow,
+      width: 0.17 * intensity,
+      life: 0.42,
+      maxLife: 0.42,
     });
   }
 
@@ -472,7 +537,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     let ruined = 0;
     for (let i = 0; i < isl.heights.length; i++) {
       if (isl.baseHeights[i] <= 0.08) continue;
-      if (isl.scorch[i] >= 0.42 || isl.lava[i] >= 0.25 || isl.heights[i] < 0.02) ruined++;
+      if (isl.scorch[i] >= 0.42 || isl.lava[i] >= 0.25 || isl.swamp[i] >= 0.55 || isl.heights[i] < 0.02) ruined++;
     }
     return Math.round((ruined / isl.initialLandVerts) * 100);
   }
@@ -483,8 +548,102 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     return n;
   }
 
-  // Smooth organic crater blast (for Lightning / Volcano)
-  function carveCrater(isl, lx, lz, { radius = 1.25, depth = 0.58, lavaCore = 0.72, volcanoRim = 0.0, killRadius = 0.85 }) {
+  function nextAffordableLabel(mana, pl) {
+    if (mana >= COST_ARMAGEDDON) return pl ? "ARMA ★" : "ARMA ★";
+    if (mana >= COST_VOLCANO) return pl ? "WULK" : "VOLC";
+    if (mana >= COST_SWAMP) return pl ? "BAGNO" : "SWAMP";
+    if (mana >= COST_QUAKE) return pl ? "TRZĘS" : "QUAKE";
+    return pl ? "CZEKAJ" : "WAIT";
+  }
+
+  // Terrain fracture / upheaval for Quake
+  function carveQuake(isl, lx, lz, { radius = 1.15, amp = 0.42, scorchAmt = 0.45, killRadius = 0.42, angle = 0.55 }) {
+    const ca = Math.cos(angle);
+    const sa = Math.sin(angle);
+    for (let iz = 0; iz <= GRID_N; iz++) {
+      for (let ix = 0; ix <= GRID_N; ix++) {
+        const p = gridToLocal(ix, iz);
+        const dx = p.lx - lx;
+        const dz = p.lz - lz;
+        const d = Math.hypot(dx, dz);
+        if (d > radius * 1.35) continue;
+        const k = vIdx(ix, iz);
+        if (isl.heights[k] < 0.02) continue;
+        const along = dx * ca + dz * sa;
+        const perp = -dx * sa + dz * ca;
+        const fall = smoothstep(radius * 1.25, 0.0, d);
+        // Sharp fault fissure trough flanked by jagged uplifted rock ridges
+        const fault = Math.exp(-(perp * perp) / 0.16);
+        const ridge = Math.exp(-((Math.abs(perp) - 0.52) ** 2) / 0.12);
+        const ripple = Math.sin(along * 4.5 + perp * 3.1) * 0.10;
+        isl.heights[k] = clamp(isl.heights[k] + (ridge * 0.65 - fault * 0.95 + ripple) * amp * fall, -0.35, 2.35);
+        isl.scorch[k] = clamp(isl.scorch[k] + fall * scorchAmt * (0.45 + 0.55 * fault), 0, 1);
+      }
+    }
+
+    for (const t of isl.trees) {
+      if (!t.alive) continue;
+      if (Math.hypot(t.lx - lx, t.lz - lz) <= radius * 0.72) {
+        t.alive = false;
+        const ty = Math.max(0.1, sampleField(isl.heights, t.lx, t.lz));
+        spawnSparks(isl.cx + t.lx, ty + 0.25, ISLAND_CZ + t.lz, [0.85, 0.68, 0.36, 0.90], 5, 2.0, 2.0);
+      }
+    }
+    for (const s of isl.settlements) {
+      if (!s.alive) continue;
+      if (Math.hypot(s.lx - lx, s.lz - lz) <= killRadius) {
+        s.alive = false;
+        const sy = Math.max(0.1, sampleField(isl.heights, s.lx, s.lz));
+        spawnSparks(isl.cx + s.lx, sy + 0.42, ISLAND_CZ + s.lz, [0.96, 0.70, 0.28, 0.95], 10, 2.6, 2.4);
+      }
+    }
+    worldDirty = true;
+  }
+
+  // Dark bubbling mire for Swamp
+  function carveSwamp(isl, lx, lz, { radius = 1.25, sinkDepth = 0.26, killRadius = 0.40 }) {
+    for (let iz = 0; iz <= GRID_N; iz++) {
+      for (let ix = 0; ix <= GRID_N; ix++) {
+        const p = gridToLocal(ix, iz);
+        const d = Math.hypot(p.lx - lx, p.lz - lz);
+        if (d > radius * 1.35) continue;
+        const k = vIdx(ix, iz);
+        if (isl.heights[k] < 0.06) continue;
+        const fall = smoothstep(radius * 1.25, 0.0, d);
+        isl.heights[k] = clamp(isl.heights[k] - fall * sinkDepth, 0.14, 2.35);
+        isl.swamp[k] = clamp(isl.swamp[k] + fall * 1.05, 0, 1);
+        isl.lava[k] = Math.max(0, isl.lava[k] - fall * 0.65);
+      }
+    }
+
+    for (const t of isl.trees) {
+      if (!t.alive) continue;
+      if (Math.hypot(t.lx - lx, t.lz - lz) <= radius * 0.85) {
+        t.alive = false;
+        const ty = Math.max(0.1, sampleField(isl.heights, t.lx, t.lz));
+        spawnSparks(isl.cx + t.lx, ty + 0.22, ISLAND_CZ + t.lz, [0.58, 0.34, 0.88, 0.88], 5, 1.8, 1.8);
+      }
+    }
+    for (const s of isl.settlements) {
+      if (!s.alive) continue;
+      if (Math.hypot(s.lx - lx, s.lz - lz) <= killRadius) {
+        s.alive = false;
+        const sy = Math.max(0.1, sampleField(isl.heights, s.lx, s.lz));
+        spawnSparks(isl.cx + s.lx, sy + 0.35, ISLAND_CZ + s.lz, [0.64, 0.38, 0.94, 0.92], 10, 2.2, 2.0);
+      }
+    }
+    // Immediately trap any raiders caught inside the bog
+    for (const v of isl.villagers) {
+      if (!v.alive || v.team !== "red") continue;
+      if (Math.hypot(v.lx - lx, v.lz - lz) <= radius * 0.95) {
+        v.sink = Math.max(v.sink, 0.45);
+      }
+    }
+    worldDirty = true;
+  }
+
+  // Smooth organic crater & molten volcanic cone for Volcano / Armageddon blasts
+  function carveVolcano(isl, lx, lz, { radius = 1.32, depth = 0.50, lavaCore = 0.92, volcanoRim = 0.88, killRadius = 0.68 }) {
     for (let iz = 0; iz <= GRID_N; iz++) {
       for (let ix = 0; ix <= GRID_N; ix++) {
         const p = gridToLocal(ix, iz);
@@ -493,29 +652,27 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         const k = vIdx(ix, iz);
         const fall = smoothstep(radius, 0.0, d);
         if (volcanoRim > 0) {
-          // Raised organic volcanic ridge with sunken molten caldera center!
-          const rimBell = Math.exp(-((d - radius * 0.56) ** 2) / (radius * radius * 0.12));
-          const caldera = smoothstep(radius * 0.52, 0.0, d);
+          const rimBell = Math.exp(-((d - radius * 0.55) ** 2) / (radius * radius * 0.12));
+          const caldera = smoothstep(radius * 0.50, 0.0, d);
           isl.heights[k] = clamp(isl.heights[k] + rimBell * volcanoRim - caldera * depth, -0.55, 2.55);
         } else {
-          // Smooth depressed blast crater with slight scorched lip
-          const lip = Math.exp(-((d - radius * 0.82) ** 2) / (radius * radius * 0.10)) * 0.10;
+          const lip = Math.exp(-((d - radius * 0.80) ** 2) / (radius * radius * 0.10)) * 0.10;
           isl.heights[k] = clamp(isl.heights[k] - fall * depth + lip, -0.45, 2.55);
         }
-        const scFall = smoothstep(radius * 1.38, radius * 0.12, d);
-        isl.scorch[k] = clamp(isl.scorch[k] + scFall * 0.92, 0, 1);
-        const lvFall = smoothstep(radius * 0.68, 0.0, d);
+        const scFall = smoothstep(radius * 1.38, radius * 0.10, d);
+        isl.scorch[k] = clamp(isl.scorch[k] + scFall * 0.94, 0, 1);
+        const lvFall = smoothstep(radius * 0.70, 0.0, d);
         isl.lava[k] = clamp(isl.lava[k] + lvFall * lavaCore, 0, 1);
+        isl.swamp[k] = Math.max(0, isl.swamp[k] - scFall * 0.7);
       }
     }
 
-    // Destroy trees & settlements inside blast radius
     for (const t of isl.trees) {
       if (!t.alive) continue;
       if (Math.hypot(t.lx - lx, t.lz - lz) <= radius * 0.95) {
         t.alive = false;
         const ty = Math.max(0.1, sampleField(isl.heights, t.lx, t.lz));
-        spawnSparks(isl.cx + t.lx, ty + 0.3, ISLAND_CZ + t.lz, [1.0, 0.48, 0.12, 0.92], 5, 2.2, 2.0);
+        spawnSparks(isl.cx + t.lx, ty + 0.30, ISLAND_CZ + t.lz, [1.0, 0.48, 0.12, 0.92], 5, 2.2, 2.0);
       }
     }
     for (const s of isl.settlements) {
@@ -526,399 +683,379 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         spawnSparks(isl.cx + s.lx, sy + 0.45, ISLAND_CZ + s.lz, [1.0, 0.40, 0.12, 0.95], 12, 3.0, 2.8);
       }
     }
-
-    // Remove villagers caught right in the blast center
-    for (let i = isl.villagers.length - 1; i >= 0; i--) {
-      const v = isl.villagers[i];
-      if (Math.hypot(v.lx - lx, v.lz - lz) <= killRadius * 0.85 && isl.villagers.length > 2) {
-        isl.villagers.splice(i, 1);
+    for (const v of isl.villagers) {
+      if (!v.alive) continue;
+      if (Math.hypot(v.lx - lx, v.lz - lz) <= killRadius * 0.9) {
+        if (v.team === "red" || countLivingTowns(isl) <= 2) v.alive = false;
       }
     }
-
     worldDirty = true;
   }
 
-  // Smooth Gaussian terrain flattening brush (Scenario 1 & Sandbox)
-  function applyFlattenBrush(lx, lz, strength = 0.34, fromSide = "left") {
-    const brushR = 1.48;
-    const islands = [left, right];
-
-    for (const isl of islands) {
-      for (let iz = 0; iz <= GRID_N; iz++) {
-        for (let ix = 0; ix <= GRID_N; ix++) {
-          const p = gridToLocal(ix, iz);
-          const d = Math.hypot(p.lx - lx, p.lz - lz);
-          if (d > brushR) continue;
-          const k = vIdx(ix, iz);
-          if (isl.heights[k] < 0.08) continue; // Keep ocean shoreline intact
-          const w = smoothstep(brushR, 0.0, d) * strength;
-          isl.heights[k] = lerp(isl.heights[k], FLATTEN_TARGET_Y, w);
-          isl.scorch[k] = Math.max(0, isl.scorch[k] - w * 0.65);
-          isl.lava[k] = Math.max(0, isl.lava[k] - w * 0.95);
-          isl.flatTouched[k] = Math.min(1, isl.flatTouched[k] + w * 1.6);
-        }
-      }
-
-      // Gently clear trees right under the flattened plateau
-      for (const t of isl.trees) {
-        if (!t.alive) continue;
-        if (Math.hypot(t.lx - lx, t.lz - lz) < brushR * 0.62) {
-          const h = sampleField(isl.heights, t.lx, t.lz);
-          if (Math.abs(h - FLATTEN_TARGET_Y) < 0.22) {
-            t.alive = false;
-            spawnSparks(isl.cx + t.lx, h + 0.25, ISLAND_CZ + t.lz, [0.46, 0.96, 0.56, 0.88], 5, 1.8, 1.6);
-          }
-        }
-      }
-    }
-
-    worldDirty = true;
-
-    // Visual sculpting feedback on both islands
-    const ly = Math.max(0.15, sampleField(left.heights, lx, lz));
-    const ry = Math.max(0.15, sampleField(right.heights, lx, lz));
-    if (Math.random() < 0.45) {
-      spawnSparks(LEFT_CX + lx, ly + 0.12, ISLAND_CZ + lz, [0.44, 0.98, 0.60, 0.86], 3, 1.4, 1.2);
-      spawnSparks(RIGHT_CX + lx, ry + 0.12, ISLAND_CZ + lz, [0.44, 0.98, 0.60, 0.72], 2, 1.2, 1.0);
-    }
-
-    syncArc.timer = Math.max(syncArc.timer, 0.32);
-    syncArc.maxTimer = 0.55;
-    syncArc.lx = lx;
-    syncArc.lz = lz;
-    syncArc.fromSide = fromSide;
-    syncArc.col = [0.32, 0.96, 0.62, 0.88];
-
-    // Check if flat plazas should bloom into brand-new cottages & Castle!
-    checkFlatnessGrowth();
-
-    // Update Step 2 flatten progress
-    if (questStep === 2) {
-      let curExcess = 0;
-      for (let iz = 0; iz <= GRID_N; iz++) {
-        for (let ix = 0; ix <= GRID_N; ix++) {
-          const p = gridToLocal(ix, iz);
-          const k = vIdx(ix, iz);
-          if (Math.hypot(p.lx, p.lz) < 2.25 && left.baseHeights[k] > FLATTEN_TARGET_Y + 0.08) {
-            curExcess += Math.max(0, left.heights[k] - FLATTEN_TARGET_Y);
-          }
-        }
-      }
-      const reducedFrac = clamp(1 - curExcess / hillInitialExcess, 0, 1);
-      flattenProgress = clamp(reducedFrac / FLATTEN_GOAL_FRAC, 0, 1);
-      if (flattenProgress >= 1.0 && pendingNextStep === 0) {
-        // Ensure a triumphant Castle blooms in the center of Left if not already built!
-        ensureCenterCastleOnLeft();
-        pendingNextStep = 3;
-        stepAdvanceTimer = 1.25;
-        audio?.goalWin?.();
-        setBanner(
-          "STEP 2 COMPLETE! FLAT LAND = THRIVING TOWNS ON LEFT · BARREN RIGHT!",
-          "KROK 2 UKOŃCZONY! PŁASKI TEREN BUDUJE MIASTA NA LEWEJ · PRAWA PUSTA!",
-          "#4ade80",
-          2.6
-        );
-      }
-    }
-  }
-
-  function ensureCenterCastleOnLeft() {
-    const hasCastle = left.settlements.some((s) => s.alive && s.isCastle);
-    if (hasCastle) return;
-    const h = sampleField(left.heights, 0, 0);
-    left.settlements.push({
-      lx: 0,
-      lz: 0,
-      isCastle: true,
-      yaw: 0,
-      popAnim: 0.01,
-      alive: true,
-    });
-    spawnRing(LEFT_CX, h + 0.08, ISLAND_CZ, 0.3, 1.85, [1.0, 0.86, 0.28, 0.96], 0.85);
-    spawnSparks(LEFT_CX, h + 0.55, ISLAND_CZ, [1.0, 0.88, 0.36, 0.96], 18, 2.8, 3.0);
-    addCallout("left", 0, 0, "★ CASTLE BUILT!", "★ ZAMEK POWSTAŁ!", "#facc15");
-    for (let i = 0; i < 3; i++) {
-      left.villagers.push({
-        lx: (Math.random() - 0.5) * 0.9,
-        lz: (Math.random() - 0.5) * 0.9,
+  function ensureRaidersForArmageddon(isl) {
+    const aliveRed = isl.villagers.filter((v) => v.alive && v.team === "red").length;
+    if (aliveRed >= 3) return;
+    const spots = [
+      [-1.72, -1.22],
+      [1.70, -1.16],
+      [-1.76, 1.04],
+      [1.74, 1.06],
+    ];
+    for (const [rx, rz] of spots) {
+      if (isl.villagers.filter((v) => v.alive && v.team === "red").length >= 4) break;
+      isl.villagers.push({
+        team: "red",
+        lx: rx,
+        lz: rz,
         tx: 0,
         tz: 0,
-        yaw: Math.random() * Math.PI * 2,
+        yaw: Math.atan2(-rx, -rz),
         walkPhase: Math.random() * Math.PI * 2,
-        waitCd: 0.2,
-        speed: 0.60,
+        waitCd: 0.15,
+        speed: 0.62,
+        champion: false,
+        sink: 0,
+        alive: true,
       });
     }
   }
 
-  function checkFlatnessGrowth() {
-    // In Scenario 1: ONLY Left rewards flat land with towns & Castle; Right ignores flatness completely!
-    // In Scenario 0: Left also rebuilds gently on flattened clean ground!
-    const targets = scenario === 1 ? [left] : [left];
-    for (const isl of targets) {
-      for (const plot of FLAT_PLOTS) {
-        const exists = isl.settlements.some((s) => s.alive && Math.hypot(s.lx - plot.lx, s.lz - plot.lz) < 0.72);
-        if (exists) continue;
-        const h = sampleField(isl.heights, plot.lx, plot.lz);
-        if (h < 0.35 || Math.abs(h - FLATTEN_TARGET_Y) > 0.28) continue;
-        const sc = sampleField(isl.scorch, plot.lx, plot.lz);
-        if (sc > 0.25) continue;
-        const sl = sampleSlope(isl.heights, plot.lx, plot.lz);
-        if (sl > plot.minFlat) continue;
-        // Require that the player actually flattened near this plot in Scenario 1
-        const touched = sampleField(isl.flatTouched, plot.lx, plot.lz);
-        if (scenario === 1 && touched < 0.25) continue;
-        // Castle waits until at least 2 cottages have bloomed (or center is very flat)
-        if (plot.isCastle && countLivingTowns(isl) < 4 && sl > 0.14) continue;
+  function refuseOutOfMana(isl, lx, lz, cost) {
+    isl.outOfManaFlash = 1.0;
+    const gy = Math.max(0.15, sampleField(isl.heights, lx, lz));
+    spawnRing(isl.cx + lx, gy + 0.12, ISLAND_CZ + lz, 0.20, 0.92, [0.98, 0.76, 0.22, 0.94], 0.52);
+    spawnSparks(isl.cx + lx, gy + 1.50, ISLAND_CZ + lz, [0.98, 0.80, 0.28, 0.96], 10, 1.8, 1.4);
+    if (questStep === 1) {
+      addCallout(isl.side, lx, lz, "OUT OF MANA — WAIT FOR TOWNS!", "BRAK MANY — CZEKAJ NA OSADY!", "#fbbf24");
+    } else {
+      addCallout(isl.side, lx, lz, `NEED ${cost} MANA!`, `POTRZEBA ${cost} MANY!`, "#fbbf24");
+    }
+    audio?.inputIgnored?.();
+  }
 
-        // Clear any stray tree right on the plot
-        for (const t of isl.trees) {
-          if (t.alive && Math.hypot(t.lx - plot.lx, t.lz - plot.lz) < 0.65) t.alive = false;
+  // Optional Step 2 town inspiration: clicking a living town while charging Armageddon gives +5 mana!
+  function tryInspireTown(isl, lx, lz) {
+    let best = null;
+    let bestD = 1.15;
+    for (const s of isl.settlements) {
+      if (!s.alive) continue;
+      const d = Math.hypot(s.lx - lx, s.lz - lz);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    if (!best) return false;
+    best.inspireFlash = 1.0;
+    isl.mana = clamp(isl.mana + TOWN_INSPIRE_BONUS, 0, MANA_MAX);
+    const sy = Math.max(0.2, sampleField(isl.heights, best.lx, best.lz));
+    spawnRing(isl.cx + best.lx, sy + 0.10, ISLAND_CZ + best.lz, 0.20, 1.25, [1.0, 0.86, 0.30, 0.95], 0.60);
+    spawnSparks(isl.cx + best.lx, sy + 0.55, ISLAND_CZ + best.lz, [1.0, 0.90, 0.36, 0.96], 14, 2.1, 3.2);
+    addCallout(isl.side, best.lx, best.lz, `+${TOWN_INSPIRE_BONUS} MANA · INSPIRED!`, `+${TOWN_INSPIRE_BONUS} MANY · NATCHNIENIE!`, "#facc15");
+    audio?.coinPickup?.();
+    return true;
+  }
+
+  function firePowerOnIsland(isl, powerId, lx, lz, designed) {
+    const gy = Math.max(0.12, sampleField(isl.heights, lx, lz));
+    const wx = isl.cx + lx;
+    const wz = ISLAND_CZ + lz;
+
+    if (powerId === "quake") {
+      if (designed) {
+        carveQuake(isl, lx, lz, { radius: 1.05, amp: 0.36, scorchAmt: 0.38, killRadius: 0.38, angle: time * 0.7 });
+        spawnRing(wx, gy + 0.10, wz, 0.22, 1.35, [0.96, 0.72, 0.26, 0.92], 0.58);
+        spawnSparks(wx, gy + 0.25, wz, [0.94, 0.74, 0.36, 0.92], 14, 2.6, 2.4);
+        addCallout(isl.side, lx, lz, `-${COST_QUAKE} MANA · QUAKE`, `-${COST_QUAKE} MANY · TRZĘSIENIE`, "#f59e0b");
+        audio?.hammerImpact?.(true, false);
+      } else {
+        carveQuake(isl, lx, lz, { radius: 1.55, amp: 0.62, scorchAmt: 0.72, killRadius: 0.95, angle: 0.4 });
+        spawnRing(wx, gy + 0.10, wz, 0.28, 2.15, [1.0, 0.48, 0.20, 0.94], 0.72);
+        spawnSparks(wx, gy + 0.30, wz, [1.0, 0.56, 0.24, 0.95], 20, 3.4, 3.0);
+        addCallout(isl.side, lx, lz, "∞ FREE QUAKE!", "∞ DARMOWE TRZĘSIENIE!", "#fb7185");
+        triggerShake(0.22, 0.32);
+        audio?.hammerImpact?.(true, true);
+        // Cascading free aftershocks
+        delayedEvents.push(
+          { delay: 0.14, side: isl.side, kind: "quake", lx: clamp(lx + 0.82, -2.2, 2.2), lz: clamp(lz - 0.55, -2.2, 2.2) },
+          { delay: 0.28, side: isl.side, kind: "quake", lx: clamp(lx - 0.78, -2.2, 2.2), lz: clamp(lz + 0.62, -2.2, 2.2) }
+        );
+      }
+      return;
+    }
+
+    if (powerId === "swamp") {
+      if (designed) {
+        carveSwamp(isl, lx, lz, { radius: 1.25, sinkDepth: 0.24, killRadius: 0.36 });
+        spawnRing(wx, gy + 0.10, wz, 0.24, 1.52, [0.64, 0.36, 0.96, 0.92], 0.65);
+        spawnSparks(wx, gy + 0.24, wz, [0.68, 0.42, 0.98, 0.92], 14, 2.0, 2.2);
+        addCallout(isl.side, lx, lz, `-${COST_SWAMP} MANA · SWAMP`, `-${COST_SWAMP} MANY · BAGNO`, "#c084fc");
+        audio?.waterRipple?.();
+      } else {
+        carveSwamp(isl, lx, lz, { radius: 1.88, sinkDepth: 0.40, killRadius: 1.05 });
+        spawnRing(wx, gy + 0.10, wz, 0.30, 2.35, [0.76, 0.28, 0.96, 0.94], 0.78);
+        spawnSparks(wx, gy + 0.28, wz, [0.74, 0.32, 0.98, 0.95], 20, 2.6, 2.5);
+        addCallout(isl.side, lx, lz, "∞ MEGA SWAMP!", "∞ MEGA BAGNO!", "#fb7185");
+        audio?.waterRipple?.();
+        delayedEvents.push(
+          { delay: 0.15, side: isl.side, kind: "swamp", lx: clamp(lx - 0.85, -2.1, 2.1), lz: clamp(lz - 0.65, -2.1, 2.1) },
+          { delay: 0.30, side: isl.side, kind: "swamp", lx: clamp(lx + 0.88, -2.1, 2.1), lz: clamp(lz + 0.60, -2.1, 2.1) }
+        );
+      }
+      return;
+    }
+
+    if (powerId === "volcano") {
+      if (designed) {
+        // Controlled single volcano: keeps surviving towns regenerating mana!
+        carveVolcano(isl, lx, lz, { radius: 1.18, depth: 0.42, volcanoRim: 0.82, lavaCore: 0.88, killRadius: 0.56 });
+        spawnRing(wx, gy + 0.14, wz, 0.28, 1.85, [1.0, 0.44, 0.14, 0.95], 0.76);
+        spawnSparks(wx, gy + 0.42, wz, [1.0, 0.48, 0.12, 0.96], 18, 3.1, 3.2);
+        addCallout(isl.side, lx, lz, `-${COST_VOLCANO} MANA · VOLCANO`, `-${COST_VOLCANO} MANY · WULKAN`, "#fb923c");
+        triggerShake(0.18, 0.26);
+        audio?.golemShatter?.(true);
+      } else {
+        // Reckless infinite-power volcanic chain eruption -> rapid ~70%+ wasteland!
+        carveVolcano(isl, lx, lz, { radius: 1.72, depth: 0.64, volcanoRim: 1.10, lavaCore: 1.0, killRadius: 1.32 });
+        spawnBolt(wx, wz, gy, 1.15, "crimson");
+        spawnRing(wx, gy + 0.14, wz, 0.34, 2.48, [1.0, 0.38, 0.10, 0.96], 0.88);
+        spawnSparks(wx, gy + 0.48, wz, [1.0, 0.44, 0.10, 0.98], 26, 3.8, 3.8);
+        addCallout(isl.side, lx, lz, "∞ FREE VOLCANO!", "∞ DARMOWY WULKAN!", "#fb7185");
+        triggerShake(0.28, 0.38);
+        audio?.golemShatter?.(true);
+        const offsets = [
+          [0.95, -0.68, 0.11],
+          [-0.96, 0.64, 0.23],
+          [0.26, 1.02, 0.35],
+        ];
+        for (const [ox, oz, delay] of offsets) {
+          delayedEvents.push({
+            delay,
+            side: isl.side,
+            kind: "volcano",
+            lx: clamp(lx + ox, -2.25, 2.25),
+            lz: clamp(lz + oz, -2.25, 2.25),
+          });
         }
+      }
+      return;
+    }
 
-        isl.settlements.push({
-          lx: plot.lx,
-          lz: plot.lz,
-          isCastle: plot.isCastle,
-          yaw: plot.yaw,
-          popAnim: 0.01,
-          alive: true,
-        });
+    if (powerId === "armageddon") {
+      if (designed) {
+        // EARNED ARMAGEDDON FINALE! Incandescent golden sky + champion bolts + decisive clash!
+        armageddonSky = 1.0;
+        armageddonClashTimer = 3.2;
+        ensureRaidersForArmageddon(isl);
 
-        const wy = h + 0.08;
-        const wx = isl.cx + plot.lx;
-        const wz = ISLAND_CZ + plot.lz;
-        spawnRing(wx, wy, wz, 0.24, plot.isCastle ? 1.75 : 1.15, plot.isCastle ? [1.0, 0.86, 0.28, 0.96] : [0.34, 0.96, 0.62, 0.92], 0.72);
-        spawnSparks(wx, wy + 0.35, wz, plot.isCastle ? [1.0, 0.88, 0.34, 0.96] : [0.44, 1.0, 0.68, 0.92], plot.isCastle ? 18 : 10, 2.4, 2.4);
-        if (plot.isCastle) {
-          addCallout(isl.side, plot.lx, plot.lz, "★ CASTLE BUILT!", "★ ZAMEK POWSTAŁ!", "#facc15");
-          audio?.coinClink?.();
-        } else {
-          addCallout(isl.side, plot.lx, plot.lz, "+ TOWN!", "+ OSADA!", "#4ade80");
-          audio?.coinPickup?.();
+        spawnBolt(isl.cx, ISLAND_CZ, Math.max(0.2, sampleField(isl.heights, 0, 0)), 1.65, "gold");
+        spawnSkyPillar(isl.cx, Math.max(0.2, sampleField(isl.heights, 0, 0)), ISLAND_CZ, [1.0, 0.88, 0.34, 0.92], 0.72, 8.2, 1.15);
+        spawnRing(isl.cx, Math.max(0.2, sampleField(isl.heights, 0, 0)) + 0.16, ISLAND_CZ, 0.35, 3.15, [1.0, 0.88, 0.30, 0.98], 1.05);
+        spawnSparks(isl.cx, 1.2, ISLAND_CZ, [1.0, 0.92, 0.44, 0.98], 34, 4.2, 4.4);
+        addCallout(isl.side, 0, 0, `★ ARMAGEDDON! (-${COST_ARMAGEDDON})`, `★ ARMAGEDON! (-${COST_ARMAGEDDON})`, "#facc15");
+        triggerShake(0.32, 0.48);
+        audio?.chestLegendary?.();
+
+        // Empower all living blue villagers into golden champions rallying to the decisive center clash!
+        for (const v of isl.villagers) {
+          if (!v.alive) continue;
+          if (v.team === "blue") {
+            v.champion = true;
+            v.speed = 1.18;
+            v.tx = (isl.rng() - 0.5) * 0.7;
+            v.tz = (isl.rng() - 0.5) * 0.7;
+          } else {
+            v.speed = 0.88;
+            v.tx = (isl.rng() - 0.5) * 0.6;
+            v.tz = (isl.rng() - 0.5) * 0.6;
+          }
         }
-        // Spawn a happy villager for the new house
-        if (isl.villagers.length < 11) {
-          isl.villagers.push({
-            lx: plot.lx + 0.2,
-            lz: plot.lz + 0.2,
-            tx: plot.lx,
-            tz: plot.lz,
-            yaw: 0,
-            walkPhase: 0,
-            waitCd: 0.2,
-            speed: 0.58,
+        // Summon 6 cascading golden champion bolts across the sky
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2 + 0.3;
+          const rad = 0.95 + (i % 2) * 0.55;
+          delayedEvents.push({
+            delay: 0.10 + i * 0.13,
+            side: isl.side,
+            kind: "armaGold",
+            lx: Math.cos(ang) * rad,
+            lz: Math.sin(ang) * rad,
+          });
+        }
+      } else {
+        // Broken side free Armageddon: hollow cataclysm spamming crimson bolts into the smoking crater!
+        spawnBolt(wx, wz, gy, 1.45, "crimson");
+        carveVolcano(isl, lx, lz, { radius: 1.65, depth: 0.62, volcanoRim: 0.85, lavaCore: 1.0, killRadius: 1.45 });
+        spawnRing(wx, gy + 0.14, wz, 0.32, 2.55, [1.0, 0.30, 0.18, 0.96], 0.82);
+        spawnSparks(wx, gy + 0.45, wz, [1.0, 0.38, 0.14, 0.96], 24, 3.8, 3.4);
+        addCallout(isl.side, lx, lz, "∞ FREE ARMAGEDDON!", "∞ DARMOWY ARMAGEDON!", "#fb7185");
+        triggerShake(0.26, 0.36);
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2 + 0.5;
+          delayedEvents.push({
+            delay: 0.12 + i * 0.14,
+            side: isl.side,
+            kind: "armaBroken",
+            lx: clamp(Math.cos(ang) * 1.35, -2.2, 2.2),
+            lz: clamp(Math.sin(ang) * 1.35, -2.2, 2.2),
           });
         }
       }
     }
   }
 
-  // Execute Mirrored Lightning Strike on both islands!
-  function castLightning(lx, lz, fromSide = "left") {
+  // Mirrored Power Cast onto BOTH Twin Islands!
+  function castActivePower(lx, lz, fromSide = "left") {
+    const pwr = POWERS[tool] || POWERS.volcano;
     cursor.side = fromSide;
     cursor.lx = lx;
     cursor.lz = lz;
     cursor.strikeAnim = 1.0;
 
-    syncArc.timer = syncArc.maxTimer = 0.72;
+    const designedIsl = getDesignedIsland();
+    const brokenIsl = getBrokenIsland();
+
+    // Special helpful interaction during Step 2 while charging Armageddon (< 52 mana):
+    // Clicking a living town on the Designed island inspires faster mana trickle (+5)!
+    if (questStep === 2 && tool === "armageddon" && designedIsl.mana < COST_ARMAGEDDON) {
+      if (fromSide === designedSide && tryInspireTown(designedIsl, lx, lz)) {
+        syncArc.timer = syncArc.maxTimer = 0.55;
+        syncArc.lx = lx;
+        syncArc.lz = lz;
+        syncArc.fromSide = fromSide;
+        syncArc.col = [1.0, 0.86, 0.30, 0.92];
+        requestHudRefresh?.();
+        return;
+      }
+      // Clicked elsewhere while charging: show remaining mana needed on Designed, reckless free blast on Broken!
+      syncArc.timer = syncArc.maxTimer = 0.68;
+      syncArc.lx = lx;
+      syncArc.lz = lz;
+      syncArc.fromSide = fromSide;
+      syncArc.col = pwr.fxCol;
+      refuseOutOfMana(designedIsl, lx, lz, COST_ARMAGEDDON);
+      firePowerOnIsland(brokenIsl, "armageddon", lx, lz, false);
+      requestHudRefresh?.();
+      return;
+    }
+
+    syncArc.timer = syncArc.maxTimer = 0.76;
     syncArc.lx = lx;
     syncArc.lz = lz;
     syncArc.fromSide = fromSide;
-    syncArc.col = [0.34, 0.92, 1.0, 0.95];
+    syncArc.col = pwr.fxCol;
 
-    // --- LEFT ISLAND ---
-    const leftUsesMana = scenario === 0;
-    const ly = Math.max(0.1, sampleField(left.heights, lx, lz));
-    if (!leftUsesMana || left.mana >= COST_LIGHTNING) {
-      if (leftUsesMana) left.mana = Math.max(0, left.mana - COST_LIGHTNING);
-      spawnLightningBolt(LEFT_CX + lx, ISLAND_CZ + lz, ly, 0.85);
-      // Controlled single bolt: small local singe, town survives!
-      carveCrater(left, lx, lz, { radius: 0.72, depth: 0.22, lavaCore: 0.18, killRadius: 0.34 });
-      spawnRing(LEFT_CX + lx, ly + 0.08, ISLAND_CZ + lz, 0.2, 1.15, [0.36, 0.92, 1.0, 0.92], 0.55);
-      spawnSparks(LEFT_CX + lx, ly + 0.22, ISLAND_CZ + lz, [0.55, 0.95, 1.0, 0.95], 12, 2.5, 2.4);
-      if (leftUsesMana) {
-        addCallout("left", lx, lz, `-${COST_LIGHTNING} MANA`, `-${COST_LIGHTNING} MANY`, "#38bdf8");
-      }
+    // 1. Designed Island obeys the escalating Mana Price Ladder!
+    let designedFired = false;
+    if (designedIsl.mana >= pwr.cost) {
+      designedIsl.mana = Math.max(0, designedIsl.mana - pwr.cost);
+      firePowerOnIsland(designedIsl, pwr.id, lx, lz, true);
+      designedFired = true;
     } else {
-      // OUT OF MANA! Crisp fizzle spark — Left town survives & recovers!
-      left.outOfManaFlash = 1.0;
-      spawnRing(LEFT_CX + lx, ly + 0.12, ISLAND_CZ + lz, 0.18, 0.85, [0.98, 0.76, 0.22, 0.92], 0.50);
-      spawnSparks(LEFT_CX + lx, ly + 1.55, ISLAND_CZ + lz, [0.98, 0.78, 0.26, 0.95], 10, 1.8, 1.4);
-      addCallout("left", lx, lz, "OUT OF MANA!", "BRAK MANY!", "#fbbf24");
-      audio?.inputIgnored?.();
+      refuseOutOfMana(designedIsl, lx, lz, pwr.cost);
     }
 
-    // --- RIGHT ISLAND ---
-    const rightInfinite = scenario === 0;
-    const ry = Math.max(0.1, sampleField(right.heights, lx, lz));
-    if (rightInfinite) {
-      // MASSIVE 4-BOLT INFINITE STORM carving a smoking volcanic crater!
-      spawnLightningBolt(RIGHT_CX + lx, ISLAND_CZ + lz, ry, 1.35);
-      carveCrater(right, lx, lz, { radius: 1.55, depth: 0.68, lavaCore: 0.95, killRadius: 1.18 });
-      spawnRing(RIGHT_CX + lx, ry + 0.08, ISLAND_CZ + lz, 0.3, 2.35, [1.0, 0.44, 0.14, 0.95], 0.78);
-      spawnSparks(RIGHT_CX + lx, ry + 0.3, ISLAND_CZ + lz, [1.0, 0.52, 0.16, 0.96], 22, 3.6, 3.2);
-      addCallout("right", lx, lz, "∞ FREE STORM!", "∞ DARMOWA BURZA!", "#fb7185");
-      triggerShake(0.24, 0.34);
-      audio?.golemShatter?.(true);
+    // 2. Broken Twin Island has 0 mana cost on EVERY power!
+    firePowerOnIsland(brokenIsl, pwr.id, lx, lz, false);
 
-      // 3 rapid cascading storm bolts around the click to rip open the crater
-      const offsets = [
-        [0.75, -0.52, 0.10],
-        [-0.78, 0.48, 0.21],
-        [0.24, 0.82, 0.32],
-      ];
-      for (const [ox, oz, delay] of offsets) {
-        const tx = clamp(lx + ox, -2.2, 2.2);
-        const tz = clamp(lz + oz, -2.2, 2.2);
-        delayedStrikes.push({ delay, lx: tx, lz: tz });
-      }
-    } else {
-      // In Scenario 1 Sandbox, Right also takes a normal single bolt
-      spawnLightningBolt(RIGHT_CX + lx, ISLAND_CZ + lz, ry, 0.95);
-      carveCrater(right, lx, lz, { radius: 0.95, depth: 0.38, lavaCore: 0.50, killRadius: 0.62 });
-      spawnRing(RIGHT_CX + lx, ry + 0.08, ISLAND_CZ + lz, 0.24, 1.5, [0.36, 0.92, 1.0, 0.92], 0.6);
-      spawnSparks(RIGHT_CX + lx, ry + 0.25, ISLAND_CZ + lz, [1.0, 0.62, 0.22, 0.95], 14, 2.8, 2.5);
-      audio?.golemShatter?.(false);
-    }
-
-    // Step 1 Progression
+    // Guided Progression Logic
     if (questStep === 1 && pendingNextStep === 0) {
-      smiteCount = Math.min(SMITE_GOAL, smiteCount + 1);
-      if (smiteCount >= SMITE_GOAL) {
+      step1Casts = Math.min(STEP1_CAST_GOAL, step1Casts + 1);
+      if (step1Casts >= STEP1_CAST_GOAL) {
         pendingNextStep = 2;
         stepAdvanceTimer = 1.65;
         audio?.goalWin?.();
         setBanner(
-          "STEP 1 COMPLETE! MANA SAVED LEFT · INFINITE POWERS RUINED RIGHT!",
-          "KROK 1 UKOŃCZONY! MANA OCALIŁA LEWĄ · BRAK LIMITU ZNISZCZYŁ PRAWĄ!",
-          "#38bdf8",
+          "STEP 1 COMPLETE! MANA SAVED THE TOWNS · FREE ∞ CREATED A WASTELAND!",
+          "KROK 1 UKOŃCZONY! MANA OCALIŁA OSADY · DARMO ∞ STWORZYŁO PUSTKOWIE!",
+          "#fb923c",
           2.6
         );
       }
+    } else if (questStep === 2 && pendingNextStep === 0 && pwr.id === "armageddon" && designedFired) {
+      armageddonTriggered = true;
+      pendingNextStep = 3;
+      stepAdvanceTimer = 2.05;
+      audio?.goalWin?.();
+      setBanner(
+        "ARMAGEDDON UNLEASHED! EARNED FINALE · NOW SWAP SIDES [T] IN SANDBOX!",
+        "ARMAGEDON ODPALONY! ZASŁUŻONY FINAŁ · ZAMIEŃ STRONY [T] W PIASKOWNICY!",
+        "#facc15",
+        2.8
+      );
     }
+    requestHudRefresh?.();
   }
 
-  // Execute Mirrored Volcano Eruption (Sandbox Tool)
-  function castVolcano(lx, lz, fromSide = "left") {
-    cursor.side = fromSide;
-    cursor.lx = lx;
-    cursor.lz = lz;
-    cursor.strikeAnim = 1.0;
-
-    syncArc.timer = syncArc.maxTimer = 0.78;
-    syncArc.lx = lx;
-    syncArc.lz = lz;
-    syncArc.fromSide = fromSide;
-    syncArc.col = [1.0, 0.44, 0.14, 0.96];
-
-    const leftUsesMana = scenario === 0;
-    const ly = Math.max(0.1, sampleField(left.heights, lx, lz));
-    if (!leftUsesMana || left.mana >= COST_VOLCANO) {
-      if (leftUsesMana) left.mana = Math.max(0, left.mana - COST_VOLCANO);
-      carveCrater(left, lx, lz, { radius: 1.45, depth: 0.55, volcanoRim: 0.92, lavaCore: 0.96, killRadius: 1.05 });
-      spawnRing(LEFT_CX + lx, ly + 0.14, ISLAND_CZ + lz, 0.32, 2.15, [1.0, 0.42, 0.12, 0.95], 0.85);
-      spawnSparks(LEFT_CX + lx, ly + 0.45, ISLAND_CZ + lz, [1.0, 0.46, 0.10, 0.96], 20, 3.4, 3.6);
-      if (leftUsesMana) addCallout("left", lx, lz, `-${COST_VOLCANO} MANA`, `-${COST_VOLCANO} MANY`, "#fb923c");
-    } else {
-      left.outOfManaFlash = 1.0;
-      spawnRing(LEFT_CX + lx, ly + 0.12, ISLAND_CZ + lz, 0.2, 0.9, [0.98, 0.76, 0.22, 0.92], 0.52);
-      addCallout("left", lx, lz, `NEED ${COST_VOLCANO} MANA!`, `BRAK ${COST_VOLCANO} MANY!`, "#fbbf24");
-      audio?.inputIgnored?.();
-    }
-
-    const ry = Math.max(0.1, sampleField(right.heights, lx, lz));
-    const rightBig = scenario === 0;
-    carveCrater(right, lx, lz, {
-      radius: rightBig ? 1.85 : 1.45,
-      depth: rightBig ? 0.68 : 0.55,
-      volcanoRim: rightBig ? 1.15 : 0.92,
-      lavaCore: 1.0,
-      killRadius: rightBig ? 1.45 : 1.05,
-    });
-    spawnRing(RIGHT_CX + lx, ry + 0.14, ISLAND_CZ + lz, 0.35, 2.55, [1.0, 0.38, 0.10, 0.96], 0.92);
-    spawnSparks(RIGHT_CX + lx, ry + 0.50, ISLAND_CZ + lz, [1.0, 0.44, 0.10, 0.98], 26, 3.8, 3.8);
-    if (rightBig) addCallout("right", lx, lz, "∞ VOLCANO!", "∞ WULKAN!", "#fb7185");
-    triggerShake(0.30, 0.40);
-    audio?.golemShatter?.(true);
-  }
-
-  // Transition helpers
-  function enterStep(step) {
+  // Transition helpers (NOTE: Step 1 -> Step 2 -> Step 3 preserves the craters & living towns!)
+  function enterStep(step, freshIslands = false) {
     questStep = step;
     pendingNextStep = 0;
     stepAdvanceTimer = 0;
-    cursor.flattenActive = false;
 
     if (step === 1) {
-      scenario = 0;
-      tool = "lightning";
-      smiteCount = 0;
-      initTwinIslands(0);
+      designedSide = "left";
+      tool = "volcano";
+      step1Casts = 0;
+      armageddonTriggered = false;
+      armageddonReadyAnnounced = false;
+      initTwinIslands();
     } else if (step === 2) {
-      scenario = 1;
-      tool = "flatten";
-      flattenProgress = 0;
-      initTwinIslands(1);
+      if (freshIslands) initTwinIslands();
+      tool = "armageddon";
+      armageddonTriggered = false;
+      armageddonReadyAnnounced = false;
+      // Keep the dramatic crater visible! Only give Designed island a clean ~34 starting charge toward 52 (~4.6s)
+      const dIsl = getDesignedIsland();
+      dIsl.mana = Math.max(dIsl.mana, MANA_START);
+      ensureRaidersForArmageddon(dIsl);
       audio?.ruleSwitch?.(true);
     } else {
-      tool = scenario === 1 ? "flatten" : "lightning";
+      if (freshIslands) initTwinIslands();
+      if (!POWERS[tool]) tool = "volcano";
       audio?.ruleSwitch?.(true);
     }
     requestHudRefresh?.();
   }
 
   function reset() {
-    enterStep(1);
+    enterStep(1, true);
     bannerTimer = 0;
   }
 
-  // Painterly organic terrain color by height, slope, flatness, scorch & lava
+  // Painterly organic terrain color by height, slope, swamp, scorch & lava
   function sampleIslandColor(isl, h, slope, ix, iz) {
     const k = vIdx(ix, iz);
     const sc = isl.scorch[k];
     const lv = isl.lava[k];
-    const touched = isl.flatTouched[k];
+    const sw = isl.swamp[k];
 
     let r, g, b;
     if (h < 0.06) {
-      // Shallow sunlit turquoise seabed
       const t = smoothstep(-0.62, 0.06, h);
       r = lerp(0.18, 0.62, t);
       g = lerp(0.50, 0.72, t);
       b = lerp(0.56, 0.56, t);
     } else if (h < 0.24) {
-      // Warm golden wet sand -> dry beach sand
       const t = smoothstep(0.06, 0.24, h);
       r = lerp(0.84, 0.90, t);
       g = lerp(0.74, 0.83, t);
       b = lerp(0.48, 0.58, t);
     } else if (h < 0.72) {
-      // Beach edge -> lush vibrant emerald meadow
       const t = smoothstep(0.24, 0.55, h);
       r = lerp(0.82, 0.26, t);
       g = lerp(0.78, 0.70, t);
       b = lerp(0.48, 0.30, t);
     } else if (h < 1.32) {
-      // Sunlit terraced emerald grass -> highland moss
       const t = smoothstep(0.72, 1.32, h);
       r = lerp(0.26, 0.28, t);
       g = lerp(0.70, 0.58, t);
       b = lerp(0.30, 0.26, t);
     } else {
-      // Highland moss -> warm mossy stone summit
       const t = smoothstep(1.32, 2.05, h);
       r = lerp(0.28, 0.48, t);
       g = lerp(0.58, 0.52, t);
       b = lerp(0.26, 0.40, t);
-    }
-
-    // Freshly sculpted buildable lawn gets a bright golden-emerald highlight!
-    if (touched > 0.15 && h > 0.45 && sc < 0.25) {
-      const ft = clamp(touched * 0.45, 0, 0.45);
-      r = lerp(r, 0.40, ft);
-      g = lerp(g, 0.78, ft);
-      b = lerp(b, 0.34, ft);
     }
 
     // Warm stratified sandstone cliffs on steep slopes
@@ -929,6 +1066,14 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       b = lerp(b, 0.38, cliff * 0.72);
     }
 
+    // Swamp -> dark mossy-violet mire bog
+    if (sw > 0.02) {
+      const swT = smoothstep(0.08, 0.82, sw);
+      r = lerp(r, 0.20, swT);
+      g = lerp(g, 0.16, swT);
+      b = lerp(b, 0.26, swT);
+    }
+
     // Scorched earth -> dramatic dark volcanic charcoal
     if (sc > 0.01) {
       const ashT = smoothstep(0.05, 0.75, sc);
@@ -937,7 +1082,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       b = lerp(b, 0.15, ashT);
     }
 
-    // Glowing molten magma veins in deep craters!
+    // Glowing molten magma veins in deep craters
     if (lv > 0.12) {
       const lvT = smoothstep(0.18, 0.88, lv);
       r = lerp(r, 0.98, lvT);
@@ -948,7 +1093,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     return [r, g, b];
   }
 
-  // Push pulsing emissive lava crack veins hugging crater floor (matId = 2)
+  // Push pulsing emissive lava fissures hugging crater floor (matId = 2)
   function pushMoltenCracks(buf, isl) {
     for (let iz = 0; iz < GRID_N; iz++) {
       for (let ix = 0; ix < GRID_N; ix++) {
@@ -964,7 +1109,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         const p01 = gridToLocal(ix, iz + 1);
         const p11 = gridToLocal(ix + 1, iz + 1);
 
-        // Shrink slightly inward so glowing magma reads as organic fissures inside charcoal rock!
         const cx = (p00.lx + p11.lx) * 0.5;
         const cz = (p00.lz + p11.lz) * 0.5;
         const shrink = lerp(0.32, 0.78, clamp((avgLv - 0.32) / 0.58, 0, 1));
@@ -995,19 +1139,15 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   function pushDividingBuoys(buf) {
     const zStops = [-3.3, -1.65, 0.2, 2.05, 3.7];
     for (const z of zStops) {
-      // Dark bronze buoy base
       pushBox(buf, -0.11, 0.11, -0.06, 0.14, z - 0.11, z + 0.11, [0.22, 0.28, 0.36], 1);
-      // Warm golden lantern cap (emissive matId = 2)
       pushBox(buf, -0.07, 0.07, 0.14, 0.28, z - 0.07, z + 0.07, [1.0, 0.84, 0.36], 2);
     }
   }
 
   function rebuildWorld() {
     const buf = [];
-    // 1. Seamless horizon-fogged sunlit ocean
     pushEndlessOcean(buf, OCEAN_Y, 95, [0.09, 0.46, 0.72]);
 
-    // 2. Two smooth sculpted organic islands (18x18 real-time deformable heightfields!)
     for (const isl of [left, right]) {
       pushSculptedIsland(buf, {
         cx: isl.cx,
@@ -1023,15 +1163,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       pushMoltenCracks(buf, isl);
     }
 
-    // 3. Subtle golden dividing buoys along x = 0
     pushDividingBuoys(buf);
-
     studio.setWorldData(buf);
     worldDirty = false;
   }
 
-  // Height-aware pointer picking onto either island!
-  function pickIslandPoint(worldY0, clampSide = null) {
+  // Height-aware pointer picking onto either island
+  function pickIslandPoint(worldY0) {
     const p0 = unpackWorld(worldY0);
     if (!p0) return null;
 
@@ -1054,7 +1192,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           if (!rayP) break;
           hitX = rayP[0];
           hitZ = rayP[2];
-          const side = clampSide || (hitX < 0 ? "left" : "right");
+          const side = hitX < 0 ? "left" : "right";
           const isl = side === "left" ? left : right;
           const lx = hitX - isl.cx;
           const lz = hitZ - ISLAND_CZ;
@@ -1067,14 +1205,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
     }
 
-    const side = clampSide || (hitX < 0 ? "left" : "right");
+    const side = hitX < 0 ? "left" : "right";
     const isl = side === "left" ? left : right;
     const lx = hitX - isl.cx;
     const lz = hitZ - ISLAND_CZ;
     const dist = Math.hypot(lx, lz);
-    if (!clampSide && dist > ISLAND_RAD + 0.55) return null;
+    if (dist > ISLAND_RAD + 0.55) return null;
 
-    // Clamp cleanly onto land disk if near shore
     const maxR = 2.85;
     const scale = dist > maxR ? maxR / dist : 1.0;
     return { side, lx: lx * scale, lz: lz * scale };
@@ -1088,51 +1225,85 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     if (shakeTimer > 0) shakeTimer = Math.max(0, shakeTimer - dt);
     if (syncArc.timer > 0) syncArc.timer = Math.max(0, syncArc.timer - dt);
     if (cursor.strikeAnim > 0) cursor.strikeAnim = Math.max(0, cursor.strikeAnim - dt * 3.2);
-    if (left.outOfManaFlash > 0) left.outOfManaFlash = Math.max(0, left.outOfManaFlash - dt * 1.8);
+    if (armageddonSky > 0) armageddonSky = Math.max(0, armageddonSky - dt * 0.30);
+    if (armageddonClashTimer > 0) armageddonClashTimer = Math.max(0, armageddonClashTimer - dt);
+
+    for (const isl of [left, right]) {
+      if (isl.outOfManaFlash > 0) isl.outOfManaFlash = Math.max(0, isl.outOfManaFlash - dt * 1.8);
+      for (const s of isl.settlements) {
+        if (s.inspireFlash > 0) s.inspireFlash = Math.max(0, s.inspireFlash - dt * 2.2);
+      }
+    }
 
     // Scheduled step advancement after celebratory beat
     if (pendingNextStep > 0) {
       stepAdvanceTimer -= dt;
       if (stepAdvanceTimer <= 0) {
-        enterStep(pendingNextStep);
+        enterStep(pendingNextStep, false);
       }
     }
 
-    // Delayed cascading storm bolts on Right (Infinite powers)
-    for (let i = delayedStrikes.length - 1; i >= 0; i--) {
-      const ds = delayedStrikes[i];
-      ds.delay -= dt;
-      if (ds.delay <= 0) {
-        delayedStrikes.splice(i, 1);
-        const ry = Math.max(0.1, sampleField(right.heights, ds.lx, ds.lz));
-        spawnLightningBolt(RIGHT_CX + ds.lx, ISLAND_CZ + ds.lz, ry, 1.15);
-        carveCrater(right, ds.lx, ds.lz, { radius: 1.35, depth: 0.56, lavaCore: 0.88, killRadius: 1.02 });
-        spawnRing(RIGHT_CX + ds.lx, ry + 0.08, ISLAND_CZ + ds.lz, 0.25, 1.85, [1.0, 0.46, 0.14, 0.90], 0.65);
-        spawnSparks(RIGHT_CX + ds.lx, ry + 0.25, ISLAND_CZ + ds.lz, [1.0, 0.55, 0.18, 0.95], 12, 3.0, 2.8);
-        triggerShake(0.16, 0.22);
-      }
-    }
-
-    // Left Mana passive trickle in Scenario 0 (surviving towns regenerate mana & slowly recover faint singe)
-    if (scenario === 0) {
-      const livingLeft = countLivingTowns(left);
-      left.mana = clamp(left.mana + livingLeft * MANA_REGEN_PER_TOWN * dt, 0, MANA_MAX);
-      // Gentle healing of lightly singed edges on Left so the contrast with Right's smoking crater shines!
-      let healed = false;
-      for (let i = 0; i < left.scorch.length; i++) {
-        if (left.scorch[i] > 0 && left.scorch[i] < 0.72) {
-          left.scorch[i] = Math.max(0, left.scorch[i] - dt * 0.045);
-          healed = true;
+    // Delayed cascading infinite-power eruptions & Armageddon volleys
+    for (let i = delayedEvents.length - 1; i >= 0; i--) {
+      const ev = delayedEvents[i];
+      ev.delay -= dt;
+      if (ev.delay <= 0) {
+        delayedEvents.splice(i, 1);
+        const isl = ev.side === "left" ? left : right;
+        const gy = Math.max(0.1, sampleField(isl.heights, ev.lx, ev.lz));
+        const wx = isl.cx + ev.lx;
+        const wz = ISLAND_CZ + ev.lz;
+        if (ev.kind === "volcano") {
+          spawnBolt(wx, wz, gy, 1.05, "crimson");
+          carveVolcano(isl, ev.lx, ev.lz, { radius: 1.46, depth: 0.56, volcanoRim: 0.92, lavaCore: 0.96, killRadius: 1.12 });
+          spawnRing(wx, gy + 0.10, wz, 0.25, 2.05, [1.0, 0.44, 0.14, 0.92], 0.68);
+          spawnSparks(wx, gy + 0.30, wz, [1.0, 0.52, 0.16, 0.95], 14, 3.2, 3.0);
+          triggerShake(0.16, 0.22);
+        } else if (ev.kind === "quake") {
+          carveQuake(isl, ev.lx, ev.lz, { radius: 1.32, amp: 0.52, scorchAmt: 0.62, killRadius: 0.85, angle: time });
+          spawnRing(wx, gy + 0.10, wz, 0.24, 1.80, [1.0, 0.54, 0.22, 0.90], 0.62);
+          spawnSparks(wx, gy + 0.26, wz, [0.98, 0.64, 0.28, 0.92], 12, 2.8, 2.5);
+          triggerShake(0.14, 0.20);
+        } else if (ev.kind === "swamp") {
+          carveSwamp(isl, ev.lx, ev.lz, { radius: 1.55, sinkDepth: 0.34, killRadius: 0.85 });
+          spawnRing(wx, gy + 0.10, wz, 0.24, 1.95, [0.72, 0.32, 0.96, 0.90], 0.66);
+          spawnSparks(wx, gy + 0.22, wz, [0.70, 0.36, 0.96, 0.90], 12, 2.2, 2.1);
+        } else if (ev.kind === "armaGold") {
+          spawnBolt(wx, wz, gy, 1.32, "gold");
+          spawnSkyPillar(wx, gy, wz, [1.0, 0.90, 0.38, 0.88], 0.42, 7.6, 0.95);
+          spawnRing(wx, gy + 0.12, wz, 0.22, 1.95, [1.0, 0.86, 0.30, 0.96], 0.78);
+          spawnSparks(wx, gy + 0.35, wz, [1.0, 0.92, 0.42, 0.98], 16, 3.2, 3.4);
+          triggerShake(0.15, 0.22);
+        } else if (ev.kind === "armaBroken") {
+          spawnBolt(wx, wz, gy, 1.22, "crimson");
+          carveVolcano(isl, ev.lx, ev.lz, { radius: 1.38, depth: 0.50, volcanoRim: 0.68, lavaCore: 0.95, killRadius: 1.15 });
+          spawnRing(wx, gy + 0.10, wz, 0.26, 2.05, [1.0, 0.28, 0.16, 0.94], 0.72);
+          spawnSparks(wx, gy + 0.32, wz, [1.0, 0.40, 0.16, 0.95], 14, 3.2, 3.0);
+          triggerShake(0.15, 0.22);
         }
-        if (left.lava[i] > 0 && left.lava[i] < 0.45) {
-          left.lava[i] = Math.max(0, left.lava[i] - dt * 0.12);
-          healed = true;
-        }
       }
-      if (healed && Math.floor(time * 8) !== Math.floor((time - dt) * 8)) worldDirty = true;
     }
 
-    // Animate settlement elastic pop-in & walking villagers on both islands
+    // Designed Island Passive Settled-Follower Mana Regeneration (0.65 * livingTowns per second [H])
+    const dIsl = getDesignedIsland();
+    const livingDesigned = countLivingTowns(dIsl);
+    const prevMana = dIsl.mana;
+    dIsl.mana = clamp(dIsl.mana + livingDesigned * MANA_REGEN_PER_TOWN * dt, 0, MANA_MAX);
+
+    // Announce Armageddon readiness in Step 2 the instant mana crosses 52!
+    if (questStep === 2 && !armageddonReadyAnnounced && prevMana < COST_ARMAGEDDON && dIsl.mana >= COST_ARMAGEDDON) {
+      armageddonReadyAnnounced = true;
+      audio?.coinClink?.();
+      setBanner(
+        "ARMAGEDDON READY (52/60)! CLICK EITHER ISLAND TO UNLEASH!",
+        "ARMAGEDON GOTOWY (52/60)! KLIKNIJ WYSPĘ, ABY ODPALIĆ!",
+        "#facc15",
+        2.8
+      );
+      requestHudRefresh?.();
+    }
+
+    // Animate settlements, villagers, swamp bog slowing/swallowing & Armageddon clash!
     for (const isl of [left, right]) {
       for (const s of isl.settlements) {
         if (s.popAnim < 1.0) s.popAnim = Math.min(1.0, s.popAnim + dt * 2.5);
@@ -1140,33 +1311,78 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
       const livingTowns = isl.settlements.filter((s) => s.alive);
       for (const v of isl.villagers) {
+        if (!v.alive) continue;
+
+        // Swamp bog slows & swallows red raiders!
+        const bog = sampleField(isl.swamp, v.lx, v.lz);
+        let speedMul = 1.0;
+        if (bog > 0.34) {
+          speedMul = v.team === "red" ? 0.22 : 0.48;
+          if (v.team === "red") {
+            v.sink += dt * 0.55;
+            if (v.sink >= 1.0) {
+              v.alive = false;
+              const vy = Math.max(0.1, sampleField(isl.heights, v.lx, v.lz));
+              spawnSparks(isl.cx + v.lx, vy + 0.16, ISLAND_CZ + v.lz, [0.68, 0.38, 0.98, 0.94], 10, 1.8, 1.8);
+              addCallout(isl.side, v.lx, v.lz, "SWALLOWED!", "POCHŁONIĘTY!", "#c084fc");
+              continue;
+            }
+          }
+        } else if (v.sink > 0) {
+          v.sink = Math.max(0, v.sink - dt * 0.8);
+        }
+
+        // During Armageddon clash on Designed island, golden champions rout red raiders on contact!
+        if (isDesigned(isl) && armageddonClashTimer > 0 && v.team === "red") {
+          for (const ch of isl.villagers) {
+            if (!ch.alive || ch.team !== "blue" || !ch.champion) continue;
+            if (Math.hypot(ch.lx - v.lx, ch.lz - v.lz) < 0.65) {
+              v.alive = false;
+              const vy = Math.max(0.15, sampleField(isl.heights, v.lx, v.lz));
+              spawnRing(isl.cx + v.lx, vy + 0.10, ISLAND_CZ + v.lz, 0.15, 0.95, [1.0, 0.88, 0.32, 0.95], 0.50);
+              spawnSparks(isl.cx + v.lx, vy + 0.32, ISLAND_CZ + v.lz, [1.0, 0.90, 0.38, 0.98], 12, 2.8, 2.8);
+              break;
+            }
+          }
+          if (!v.alive) continue;
+        }
+
         const dx = v.tx - v.lx;
         const dz = v.tz - v.lz;
         const dist = Math.hypot(dx, dz);
-        if (dist < 0.14) {
+        if (dist < 0.16) {
           v.waitCd -= dt;
           if (v.waitCd <= 0) {
-            v.waitCd = 0.5 + isl.rng() * 1.4;
-            if (livingTowns.length > 0) {
+            v.waitCd = v.champion ? 0.15 : (0.5 + isl.rng() * 1.3);
+            if (v.team === "blue" && v.champion && armageddonClashTimer > 0) {
+              const targetRed = isl.villagers.find((r) => r.alive && r.team === "red");
+              if (targetRed) {
+                v.tx = targetRed.lx;
+                v.tz = targetRed.lz;
+              } else {
+                v.tx = (isl.rng() - 0.5) * 1.4;
+                v.tz = (isl.rng() - 0.5) * 1.4;
+              }
+            } else if (v.team === "blue" && livingTowns.length > 0) {
               const target = livingTowns[Math.floor(isl.rng() * livingTowns.length)];
               v.tx = clamp(target.lx + (isl.rng() - 0.5) * 0.95, -2.3, 2.3);
               v.tz = clamp(target.lz + (isl.rng() - 0.5) * 0.95, -2.3, 2.3);
             } else {
               const ang = isl.rng() * Math.PI * 2;
-              const rad = 0.5 + isl.rng() * 1.6;
+              const rad = v.team === "red" ? (1.15 + isl.rng() * 1.15) : (0.5 + isl.rng() * 1.5);
               v.tx = Math.cos(ang) * rad;
               v.tz = Math.sin(ang) * rad;
             }
           }
         } else {
-          const step = Math.min(dist, v.speed * dt);
+          const step = Math.min(dist, v.speed * speedMul * dt);
           const nx = v.lx + (dx / dist) * step;
           const nz = v.lz + (dz / dist) * step;
           if (sampleField(isl.heights, nx, nz) > 0.14) {
             v.lx = nx;
             v.lz = nz;
             v.yaw = Math.atan2(dx, dz);
-            v.walkPhase += dt * 9.5;
+            v.walkPhase += dt * (9.5 * speedMul);
           } else {
             v.tx = v.lx * 0.6;
             v.tz = v.lz * 0.6;
@@ -1175,7 +1391,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
     }
 
-    // Update 3D transient effects
+    // Update transient 3D FX
     for (let i = bolts.length - 1; i >= 0; i--) {
       bolts[i].life -= dt;
       if (bolts[i].life <= 0) bolts.splice(i, 1);
@@ -1202,16 +1418,18 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     }
   }
 
-  // Clean pill under each island (with integrated mana bar for Left in Scenario 0!)
-  function drawIslandBadge(ctx, x, y, text, color, manaFrac, cssW, cssH, minBoundX = null, maxBoundX = null) {
+  // Ultra-clean bottom pill under each island (with live mana ladder bar + next rung for Designed side!)
+  function drawIslandBadge(ctx, x, y, text, color, manaVal, rungTag, cssW, cssH, minBoundX, maxBoundX, outFlash) {
     ctx.save();
     const compact = cssW < 760;
     const fontPx = compact ? 9.5 : 11;
     ctx.font = `800 ${fontPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     const tw = ctx.measureText(text).width;
-    const barW = manaFrac != null ? (compact ? 42 : 58) : 0;
-    const gap = manaFrac != null ? 9 : 0;
-    const pw = tw + barW + gap + 20;
+    const hasMana = manaVal != null;
+    const barW = hasMana ? (compact ? 42 : 66) : 0;
+    const rungW = hasMana && rungTag ? ctx.measureText(rungTag).width + 8 : 0;
+    const gap = hasMana ? 8 : 0;
+    const pw = tw + barW + rungW + gap + 20;
     const ph = compact ? 24 : 28;
     const loX = minBoundX != null ? minBoundX : (compact ? 8 : 344);
     const hiX = (maxBoundX != null ? maxBoundX : cssW - 10) - pw;
@@ -1231,20 +1449,34 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     ctx.textBaseline = "middle";
     ctx.fillText(text, px + 10, py + ph * 0.5 + 0.5);
 
-    if (manaFrac != null) {
+    if (hasMana) {
       const bx = px + 10 + tw + gap;
       const by = py + ph * 0.5 - 4;
+      const frac = clamp(manaVal / MANA_MAX, 0, 1);
       ctx.fillStyle = "rgba(30, 41, 59, 0.95)";
       ctx.beginPath();
       ctx.roundRect(bx, by, barW, 8, 4);
       ctx.fill();
-      const fillCol = left.outOfManaFlash > 0.1
+
+      const fillCol = outFlash > 0.1
         ? "#fbbf24"
-        : (manaFrac < COST_LIGHTNING / MANA_MAX ? "#f59e0b" : "#38bdf8");
+        : (manaVal >= COST_ARMAGEDDON ? "#facc15" : (manaVal >= COST_VOLCANO ? "#38bdf8" : "#f59e0b"));
       ctx.fillStyle = fillCol;
       ctx.beginPath();
-      ctx.roundRect(bx, by, Math.max(3, barW * clamp(manaFrac, 0, 1)), 8, 4);
+      ctx.roundRect(bx, by, Math.max(3, barW * frac), 8, 4);
       ctx.fill();
+
+      // Subtle ladder rung tick marks (10, 18, 30, 52)
+      ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+      for (const p of LADDER_ORDER) {
+        const tx = bx + (p.cost / MANA_MAX) * barW;
+        ctx.fillRect(tx - 0.5, by, 1.2, 8);
+      }
+
+      if (rungTag) {
+        ctx.fillStyle = manaVal >= COST_ARMAGEDDON ? "#facc15" : "#e2e8f0";
+        ctx.fillText(rungTag, bx + barW + 7, py + ph * 0.5 + 0.5);
+      }
     }
     ctx.restore();
   }
@@ -1257,113 +1489,114 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     const hideHud = document.body.classList.contains("no-hud");
     if (hideHud) return;
 
-    // 1. Clean Top-Center Mission Pill (3 dots + single crisp action + progress bar)
+    const dIsl = getDesignedIsland();
+
+    // 1. Clean Top-Center Mission Pill (3 steps)
     if (questStep === 1) {
       drawMissionPill(ctx, {
         step: 1,
         total: 3,
-        title: pl ? `Uderz piorunem 3 razy! (${smiteCount}/${SMITE_GOAL})` : `Smite with Lightning 3×! (${smiteCount}/${SMITE_GOAL})`,
-        sub: pl ? "Kliknij dowolną wyspę · Lewa ma limit many, Prawa nie" : "Click either island · Left has a mana limit, Right is infinite",
-        progress: smiteCount / SMITE_GOAL,
-        accent: "#38bdf8",
+        title: pl
+          ? `Rzuć 3 moce — patrz na koszt! (${step1Casts}/${STEP1_CAST_GOAL})`
+          : `Cast 3 Powers (Watch the Cost!) (${step1Casts}/${STEP1_CAST_GOAL})`,
+        sub: pl
+          ? "Wulkan kosztuje 30 many · Lewa się broni, Prawa zamienia w krater"
+          : "Volcano costs 30 mana · Designed island holds, Free ∞ turns to crater",
+        progress: step1Casts / STEP1_CAST_GOAL,
+        accent: "#fb923c",
         cssW,
       });
     } else if (questStep === 2) {
-      const pct = Math.round(flattenProgress * 100);
+      const mInt = Math.floor(dIsl.mana);
+      const ready = dIsl.mana >= COST_ARMAGEDDON;
       drawMissionPill(ctx, {
         step: 2,
         total: 3,
-        title: pl ? `Przeciągnij, aby spłaszczyć wzgórza! (${pct}%)` : `Drag to Flatten the Hills! (${pct}%)`,
-        sub: pl ? "Lewa buduje osady i zamek · Prawa ignoruje płaski teren" : "Left blooms with towns & Castle · Right ignores flat land",
-        progress: flattenProgress,
-        accent: "#4ade80",
+        title: ready
+          ? (pl ? `ARMAGEDON GOTOWY (${mInt}/60) — Kliknij wyspę!` : `ARMAGEDDON READY (${mInt}/60) — Click to Unleash!`)
+          : (pl ? `Naładuj manę i odpal ARMAGEDON (${mInt}/${COST_ARMAGEDDON})!` : `Charge Up & Unleash ARMAGEDDON (${mInt}/${COST_ARMAGEDDON})!`),
+        sub: ready
+          ? (pl ? "Zasłużony finał! Kliknij dowolną wyspę, aby uderzyć złotym gromem" : "Earned finale! Click either island to launch the golden climax")
+          : (pl ? "Żywe osady ładują manę (+0.65/osada) · Kliknij osadę, by przyspieszyć" : "Living towns charge mana (+0.65/town) · Click a town to inspire faster"),
+        progress: clamp(dIsl.mana / COST_ARMAGEDDON, 0, 1),
+        accent: "#facc15",
         cssW,
       });
     } else {
+      const sideTagEn = designedSide === "left" ? "Left: Mana Ladder · Right: Free ∞" : "Left: Free ∞ · Right: Mana Ladder";
+      const sideTagPl = designedSide === "left" ? "Lewa: Drabinka Many · Prawa: Darmo ∞" : "Lewa: Darmo ∞ · Prawa: Drabinka Many";
       drawMissionPill(ctx, {
         step: 3,
         total: 3,
-        title: pl ? "Swobodna piaskownica · Zmień zasady [T]" : "Free Mirror Sandbox · Swap Rules [T]",
-        sub: scenario === 0
-          ? (pl ? "Zasady A/B: Limit Many (Lewa) vs ∞ Moce (Prawa)" : "A/B Rules: Mana Limit (Left) vs Infinite Powers (Right)")
-          : (pl ? "Zasady A/B: Płaski teren = Miasta (Lewa) vs Ignorowany (Prawa)" : "A/B Rules: Flatness = Economy (Left) vs Ignored (Right)"),
+        title: pl ? "Zamień strony [T] · Pełna drabinka" : "Swap Sides [T] · Full Ladder Sandbox",
+        sub: pl ? `${sideTagPl} · [1-4] Moce` : `${sideTagEn} · [1-4] Ladder Powers`,
         accent: "#facc15",
         done: true,
         cssW,
       });
     }
 
-    // 2. Two Crisp Minimal Badges Floating Cleanly Below Both Islands
-    const leftTowns = countLivingTowns(left);
-    const rightTowns = countLivingTowns(right);
-    const rightRuined = calcRuinedPct(right);
-
+    // 2. Ultra-clean bottom island badges (ZERO spreadsheet HUD)
     const lp = projectToScreen(viewProj, LEFT_CX, 0.0, ISLAND_CZ + 3.85, cssW, cssH);
     const mp = projectToScreen(viewProj, 0.0, 0.0, ISLAND_CZ + 3.85, cssW, cssH);
     const rp = projectToScreen(viewProj, RIGHT_CX, 0.0, ISLAND_CZ + 3.85, cssW, cssH);
     const splitX = mp ? mp.x : cssW * 0.62;
+    const compact = cssW < 760;
 
-    if (lp) {
-      const lText = scenario === 0
-        ? (pl ? `LEWA · LIMIT MANY · ${leftTowns} OSAD ✓` : `LEFT · MANA LIMIT · ${leftTowns} TOWNS ✓`)
-        : (pl ? `LEWA · PŁASKIE = MIASTA · ${leftTowns} OSAD ✓` : `LEFT · FLATNESS = ECONOMY · ${leftTowns} TOWNS ✓`);
-      const cardEl = document.querySelector(".card");
-      const cardRight = (!cardEl || cardEl.classList.contains("is-collapsed") || document.body.classList.contains("no-hud") || cssW < 760)
-        ? 10
-        : Math.round(cardEl.getBoundingClientRect().right) + 10;
-      drawIslandBadge(
-        ctx,
-        lp.x,
-        lp.y,
-        lText,
-        "#4ade80",
-        scenario === 0 ? left.mana / MANA_MAX : null,
-        cssW,
-        cssH,
-        cardRight,
-        Math.max(cardRight + 190, splitX - 6)
-      );
-    }
-    if (rp) {
-      const rText = scenario === 0
-        ? (rightRuined >= 15
-            ? (pl ? `PRAWA · ∞ MOCE · KRATER ${rightRuined}% ✗` : `RIGHT · INFINITE · CRATER ✗`)
-            : (pl ? `PRAWA · ∞ MOCE · ${rightTowns} OSAD` : `RIGHT · INFINITE · ${rightTowns} TOWNS`))
-        : (pl ? `PRAWA · IGNOROWANE · ${rightTowns <= 2 ? "PUSTO ✗" : `${rightTowns} OSAD ✗`}` : `RIGHT · IGNORED · ${rightTowns <= 2 ? "BARREN ✗" : `${rightTowns} TOWNS ✗`}`);
-      drawIslandBadge(
-        ctx,
-        rp.x,
-        rp.y,
-        rText,
-        "#fb7185",
-        null,
-        cssW,
-        cssH,
-        splitX + 6,
-        cssW - 10
-      );
+    const cardEl = document.querySelector(".card");
+    const cardRight = (!cardEl || cardEl.classList.contains("is-collapsed") || document.body.classList.contains("no-hud") || compact)
+      ? 8
+      : Math.round(cardEl.getBoundingClientRect().right) + 10;
+
+    function badgeFor(isl, proj, minX, maxX) {
+      if (!proj) return;
+      const towns = countLivingTowns(isl);
+      if (isDesigned(isl)) {
+        const label = compact
+          ? (pl ? `MANA · ${towns} ✓` : `LADDER · ${towns} ✓`)
+          : (pl ? `DRABINKA MANY · ${towns} OSAD ✓` : `MANA LADDER · ${towns} TOWNS ✓`);
+        const rung = compact
+          ? `${Math.floor(isl.mana)}`
+          : `${Math.floor(isl.mana)}/${MANA_MAX} · ${nextAffordableLabel(isl.mana, pl)}`;
+        const col = isl.mana >= COST_ARMAGEDDON ? "#facc15" : "#4ade80";
+        drawIslandBadge(ctx, proj.x, proj.y, label, col, isl.mana, rung, cssW, cssH, minX, maxX, isl.outOfManaFlash);
+      } else {
+        const ruined = calcRuinedPct(isl);
+        const label = ruined >= 15
+          ? (compact
+              ? (pl ? `DARMO ∞ · KRATER ✗` : `FREE ∞ · CRATER ✗`)
+              : (pl ? `DARMO ∞ · KRATER ${ruined}% ✗` : `FREE ∞ · CRATER ${ruined}% ✗`))
+          : (compact
+              ? (pl ? `DARMO ∞ · ${towns}` : `FREE ∞ · ${towns}`)
+              : (pl ? `DARMO ∞ · ${towns} OSAD` : `FREE ∞ · ${towns} TOWNS`));
+        drawIslandBadge(ctx, proj.x, proj.y, label, "#fb7185", null, null, cssW, cssH, minX, maxX, 0);
+      }
     }
 
-    // 3. Transient World Callouts ("OUT OF MANA!", "★ CASTLE BUILT!", etc.)
+    badgeFor(left, lp, cardRight, Math.max(cardRight + 170, splitX - 6));
+    badgeFor(right, rp, splitX + 6, cssW - 8);
+
+    // 3. Transient World Callouts
     for (const c of callouts) {
       const sp = projectToScreen(viewProj, c.x, c.y, c.z, cssW, cssH);
       if (!sp) continue;
       ctx.save();
       ctx.globalAlpha = clamp(c.life / 0.35, 0, 1);
-      drawWorldPill(ctx, sp.x, sp.y, pl ? c.pl : c.en, c.color, cssW, cssH, cssW < 760 ? 9 : 10.5);
+      drawWorldPill(ctx, sp.x, sp.y, pl ? c.pl : c.en, c.color, cssW, cssH, compact ? 9 : 10.5);
       ctx.restore();
     }
 
     drawBanner(ctx, bannerText, bannerColor, bannerTimer, cssW);
   }
 
+  // Left-card controls (NO duplicate Reset button — shell provides Reset [R]!)
   function getControls(lang) {
     const pl = lang === "pl";
     if (questStep === 1) {
       return [
         {
-          id: "tool-lightning",
-          label: pl ? "⚡ Piorun (Kliknij wyspę)" : "⚡ Lightning (Click Island)",
+          id: "tool-volcano",
+          label: pl ? `🌋 Wulkan (${COST_VOLCANO})` : `🌋 Volcano (${COST_VOLCANO})`,
           pressed: true,
         },
         {
@@ -1376,8 +1609,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     if (questStep === 2) {
       return [
         {
-          id: "tool-flatten",
-          label: pl ? "⛰ Spłaszcz wzgórza (Przeciągnij)" : "⛰ Flatten Hills (Drag)",
+          id: "tool-armageddon",
+          label: pl ? `⚡ Armagedon (${COST_ARMAGEDDON})` : `⚡ Armageddon (${COST_ARMAGEDDON})`,
           pressed: true,
         },
         {
@@ -1387,96 +1620,79 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         },
       ];
     }
-    // Step 3 / Sandbox — ONLY 5 crisp buttons!
     return [
       {
-        id: "toggle-scenario",
-        label: scenario === 0
-          ? (pl ? "Zasady: Mana / Płaskie [T]" : "Rules: Mana / Flatness [T]")
-          : (pl ? "Zasady: Płaskie / Mana [T]" : "Rules: Flatness / Mana [T]"),
-        pressed: scenario === 1,
+        id: "swap-sides",
+        label: pl ? "⇄ Zamień strony [T]" : "⇄ Swap Sides [T]",
+        pressed: designedSide === "right",
       },
       {
-        id: "tool-lightning",
-        label: pl ? "⚡ Piorun" : "⚡ Lightning",
-        pressed: tool === "lightning",
+        id: "tool-quake",
+        label: pl ? `⛰ Trzęsienie (${COST_QUAKE})` : `⛰ Quake (${COST_QUAKE})`,
+        pressed: tool === "quake",
       },
       {
-        id: "tool-flatten",
-        label: pl ? "⛰ Spłaszcz" : "⛰ Flatten",
-        pressed: tool === "flatten",
+        id: "tool-swamp",
+        label: pl ? `☠ Bagno (${COST_SWAMP})` : `☠ Swamp (${COST_SWAMP})`,
+        pressed: tool === "swamp",
       },
       {
         id: "tool-volcano",
-        label: pl ? "🌋 Wulkan" : "🌋 Volcano",
+        label: pl ? `🌋 Wulkan (${COST_VOLCANO})` : `🌋 Volcano (${COST_VOLCANO})`,
         pressed: tool === "volcano",
       },
       {
-        id: "reset-sandbox",
-        label: pl ? "↺ Reset" : "↺ Reset",
-        pressed: false,
+        id: "tool-armageddon",
+        label: pl ? `⚡ Armagedon (${COST_ARMAGEDDON})` : `⚡ Armageddon (${COST_ARMAGEDDON})`,
+        pressed: tool === "armageddon",
       },
     ];
   }
 
   function onAction(id) {
     if (id === "skip-sandbox") {
-      enterStep(3);
+      enterStep(3, false);
       setBanner(
-        "SANDBOX UNLOCKED · SWAP RULES [T] OR TRY LIGHTNING, FLATTEN & VOLCANO!",
-        "PIASKOWNICA ODBLOKOWANA · ZMIEŃ ZASADY [T] LUB WYBIERZ MOC!",
+        "SANDBOX UNLOCKED · SWAP SIDES [T] OR TRY ALL 4 LADDER POWERS!",
+        "PIASKOWNICA ODBLOKOWANA · ZAMIEŃ STRONY [T] LUB TESTUJ DRABINKĘ!",
         "#facc15",
-        2.2
+        2.3
       );
       return;
     }
-    if (id === "toggle-scenario") {
+    if (id === "swap-sides") {
       if (questStep < 3) questStep = 3;
-      scenario = scenario === 0 ? 1 : 0;
-      tool = scenario === 1 ? "flatten" : "lightning";
-      initTwinIslands(scenario);
-      audio?.ruleSwitch?.(scenario === 0);
+      designedSide = designedSide === "left" ? "right" : "left";
+      pendingNextStep = 0;
+      stepAdvanceTimer = 0;
+      initTwinIslands();
+      audio?.ruleSwitch?.(designedSide === "left");
       setBanner(
-        scenario === 0
-          ? "RULES: MANA LIMIT (LEFT) vs INFINITE POWERS (RIGHT)"
-          : "RULES: FLATNESS = ECONOMY (LEFT) vs FLATNESS IGNORED (RIGHT)",
-        scenario === 0
-          ? "ZASADY: LIMIT MANY (LEWA) vs ∞ MOCE (PRAWA)"
-          : "ZASADY: PŁASKI TEREN = MIASTA (LEWA) vs IGNOROWANY (PRAWA)",
-        scenario === 0 ? "#38bdf8" : "#4ade80",
-        2.2
+        designedSide === "left"
+          ? "SWAPPED: MANA LADDER (LEFT) vs FREE ∞ POWERS (RIGHT)"
+          : "SWAPPED: FREE ∞ POWERS (LEFT) vs MANA LADDER (RIGHT)",
+        designedSide === "left"
+          ? "ZAMIANA: DRABINKA MANY (LEWA) vs DARMO ∞ (PRAWA)"
+          : "ZAMIANA: DARMO ∞ (LEWA) vs DRABINKA MANY (PRAWA)",
+        "#38bdf8",
+        2.4
       );
       requestHudRefresh?.();
       return;
     }
-    if (id === "tool-lightning") {
-      tool = "lightning";
-      audio?.wallClick?.(false);
-      requestHudRefresh?.();
-      return;
-    }
-    if (id === "tool-flatten") {
-      tool = "flatten";
-      audio?.wallClick?.(false);
-      requestHudRefresh?.();
-      return;
-    }
-    if (id === "tool-volcano") {
-      if (questStep < 3) questStep = 3;
-      tool = "volcano";
-      audio?.wallClick?.(false);
-      requestHudRefresh?.();
-      return;
-    }
-    if (id === "reset-sandbox") {
-      initTwinIslands(scenario);
-      audio?.ruleSwitch?.(true);
-      requestHudRefresh?.();
+    if (id.startsWith("tool-")) {
+      const nextTool = id.slice(5);
+      if (POWERS[nextTool]) {
+        if (questStep < 3 && nextTool !== tool) questStep = 3;
+        tool = nextTool;
+        audio?.wallClick?.(false);
+        requestHudRefresh?.();
+      }
     }
   }
 
   // Boot directly into Step 1
-  initTwinIslands(0);
+  initTwinIslands();
 
   return {
     defaultCam,
@@ -1495,84 +1711,45 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     onKeyDown(code, repeat) {
       if (repeat) return;
       if (code === "KeyT") {
-        onAction("toggle-scenario");
+        onAction("swap-sides");
       } else if (code === "Digit1") {
-        if (questStep === 3) onAction("tool-lightning");
+        onAction("tool-quake");
       } else if (code === "Digit2") {
-        if (questStep === 3) onAction("tool-flatten");
+        onAction("tool-swamp");
       } else if (code === "Digit3") {
-        if (questStep === 3) onAction("tool-volcano");
+        onAction("tool-volcano");
+      } else if (code === "Digit4") {
+        onAction("tool-armageddon");
       } else if (code === "Space") {
-        if (tool === "lightning") castLightning(cursor.lx, cursor.lz, cursor.side);
-        else if (tool === "volcano") castVolcano(cursor.lx, cursor.lz, cursor.side);
-        else if (tool === "flatten") {
-          applyFlattenBrush(cursor.lx, cursor.lz, 0.55, cursor.side);
-          audio?.wallClick?.(true);
-        }
-        requestHudRefresh?.();
+        castActivePower(cursor.lx, cursor.lz, cursor.side);
       }
     },
     onPointerDown({ world, button }) {
       if (button != null && button !== 0) return false;
       const hit = pickIslandPoint(world);
       if (!hit) return false;
-
       cursor.side = hit.side;
       cursor.lx = hit.lx;
       cursor.lz = hit.lz;
       cursor.hovering = true;
-
-      if (tool === "flatten") {
-        cursor.flattenActive = true;
-        cursor.lastDragLx = hit.lx;
-        cursor.lastDragLz = hit.lz;
-        applyFlattenBrush(hit.lx, hit.lz, 0.42, hit.side);
-        audio?.wallClick?.(true);
-        return true; // Claim drag so camera does NOT orbit while flattening hills!
-      }
-      return false;
+      return false; // Keep camera orbit smooth on drag
     },
-    onPointerMove({ world, down, claimed }) {
-      const clampSide = cursor.flattenActive && down && claimed ? cursor.side : null;
-      const hit = pickIslandPoint(world, clampSide);
+    onPointerMove({ world }) {
+      const hit = pickIslandPoint(world);
       if (hit) {
         cursor.side = hit.side;
         cursor.lx = hit.lx;
         cursor.lz = hit.lz;
         cursor.hovering = true;
-
-        if (cursor.flattenActive && down && claimed && tool === "flatten") {
-          const dist = Math.hypot(hit.lx - cursor.lastDragLx, hit.lz - cursor.lastDragLz);
-          const steps = Math.max(1, Math.min(6, Math.ceil(dist / 0.28)));
-          for (let s = 1; s <= steps; s++) {
-            const t = s / steps;
-            const sx = lerp(cursor.lastDragLx, hit.lx, t);
-            const sz = lerp(cursor.lastDragLz, hit.lz, t);
-            applyFlattenBrush(sx, sz, 0.30, hit.side);
-          }
-          cursor.lastDragLx = hit.lx;
-          cursor.lastDragLz = hit.lz;
-        }
       } else {
         cursor.hovering = false;
       }
-    },
-    onPointerUp() {
-      cursor.flattenActive = false;
     },
     onClickWorld(world, { button } = {}) {
       if (button != null && button !== 0) return;
       const hit = pickIslandPoint(world);
       if (!hit) return;
-      if (tool === "lightning") {
-        castLightning(hit.lx, hit.lz, hit.side);
-      } else if (tool === "volcano") {
-        castVolcano(hit.lx, hit.lz, hit.side);
-      } else if (tool === "flatten") {
-        applyFlattenBrush(hit.lx, hit.lz, 0.48, hit.side);
-        audio?.wallClick?.(true);
-      }
-      requestHudRefresh?.();
+      castActivePower(hit.lx, hit.lz, hit.side);
     },
     update,
     render(w, h, cam, ovCtx, cssW, cssH, lang) {
@@ -1584,17 +1761,19 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
       const meshes = [];
 
-      // 1. Populate both islands with handcrafted pines, cottages, castles & walking villagers!
+      // 1. Populate both islands with Blender 5.2.3 LTS cottages, castles, pines & villagers
       for (const isl of [left, right]) {
-        // Pine groves
         for (const t of isl.trees) {
           if (!t.alive) continue;
           const y = sampleField(isl.heights, t.lx, t.lz);
           if (y < 0.14) continue;
           const sc = sampleField(isl.scorch, t.lx, t.lz);
-          const tint = sc > 0.22 ? [0.46, 0.34, 0.18, clamp(sc * 0.7, 0, 0.65)] : [1, 1, 1, 0];
+          const sw = sampleField(isl.swamp, t.lx, t.lz);
+          let tint = t.bright ? [0.42, 0.88, 0.44, 0.14] : [1, 1, 1, 0];
+          if (sw > 0.25) tint = [0.34, 0.22, 0.46, clamp(sw * 0.65, 0, 0.65)];
+          if (sc > 0.22) tint = [0.46, 0.34, 0.18, clamp(sc * 0.72, 0, 0.70)];
           meshes.push({
-            gpu: t.bright ? pineBrightGpu : pineDarkGpu,
+            gpu: pineGpu,
             x: isl.cx + t.lx,
             y: y - 0.04,
             z: ISLAND_CZ + t.lz,
@@ -1605,17 +1784,18 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           });
         }
 
-        // Storybook cottages & soaring Castles (with waving pennant!)
         for (const s of isl.settlements) {
           if (!s.alive) continue;
           const y = sampleField(isl.heights, s.lx, s.lz);
           if (y < 0.06) continue;
-          // Elastic pop-in bounce when newly constructed
           const pop = s.popAnim >= 1.0
             ? 1.0
             : (s.popAnim < 0.72
                 ? lerp(0.05, 1.18, s.popAnim / 0.72)
                 : lerp(1.18, 1.0, (s.popAnim - 0.72) / 0.28));
+          const goldTint = s.inspireFlash > 0.02
+            ? [1.0, 0.90, 0.36, s.inspireFlash * 0.62]
+            : (armageddonSky > 0.05 && isDesigned(isl) ? [1.0, 0.88, 0.38, armageddonSky * 0.35] : [1, 1, 1, 0]);
 
           if (s.isCastle) {
             meshes.push({
@@ -1628,6 +1808,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
               animMode: 3,
               pivot: [0, 2.48, 0],
               animA: Math.sin(time * 3.4 + (isl.side === "left" ? 0 : 1.2)) * 0.30,
+              tint: goldTint,
             });
           } else {
             meshes.push({
@@ -1638,33 +1819,38 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
               yaw: s.yaw,
               scale: 0.62 * pop,
               animMode: 0,
+              tint: goldTint,
             });
           }
         }
 
-        // Articulated tiny worshippers walking between houses (animMode: 2)
         for (const v of isl.villagers) {
+          if (!v.alive) continue;
           const y = sampleField(isl.heights, v.lx, v.lz);
           if (y < 0.08) continue;
+          const isBlue = v.team === "blue";
+          const champTint = isBlue && v.champion
+            ? [1.0, 0.88, 0.30, 0.68]
+            : [1, 1, 1, 0];
           meshes.push({
-            gpu: villagerGpu,
+            gpu: isBlue ? villagerBlueGpu : villagerRedGpu,
             x: isl.cx + v.lx,
-            y: y - 0.01,
+            y: y - 0.01 - v.sink * 0.34,
             z: ISLAND_CZ + v.lz,
             yaw: v.yaw,
-            scale: 0.36,
+            scale: v.champion ? 0.44 : 0.36,
             animMode: 2,
             animA: v.walkPhase,
             animB: 1.0,
+            tint: champTint,
           });
         }
       }
 
-      // 2. TWO Synchronized Golden God Hands hovering symmetrically over BOTH islands!
+      // 2. Twin Synchronized Golden God Hands hovering symmetrically over BOTH islands
       const bob = Math.sin(time * 3.4) * 0.11;
-      const hoverLift = cursor.flattenActive ? 0.92 : (1.82 + bob - cursor.strikeAnim * 0.55);
-      const handPitch = cursor.flattenActive ? 0.06 : (0.28 + cursor.strikeAnim * 0.44);
-
+      const hoverLift = 1.82 + bob - cursor.strikeAnim * 0.56;
+      const handPitch = 0.28 + cursor.strikeAnim * 0.46;
       const lyHand = Math.max(0.4, sampleField(left.heights, cursor.lx, cursor.lz)) + hoverLift;
       const ryHand = Math.max(0.4, sampleField(right.heights, cursor.lx, cursor.lz)) + hoverLift;
 
@@ -1678,10 +1864,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         animMode: 5,
         pivot: [0, 0, -0.35],
         animA: handPitch,
-        alpha: cursor.side === "left" ? 1.0 : 0.88,
+        tint: cursor.side === "left" ? [1, 1, 1, 0] : [0.88, 0.94, 1.0, 0.16],
       });
       meshes.push({
-        gpu: handMirrorGpu,
+        gpu: handGoldGpu,
         x: RIGHT_CX + cursor.lx,
         y: ryHand,
         z: ISLAND_CZ + cursor.lz,
@@ -1690,12 +1876,27 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         animMode: 5,
         pivot: [0, 0, -0.35],
         animA: handPitch,
-        alpha: cursor.side === "right" ? 1.0 : 0.88,
+        tint: cursor.side === "right" ? [1, 1, 1, 0] : [0.88, 0.94, 1.0, 0.16],
       });
+
+      // Incandescent golden sky interpolation during Armageddon climax!
+      const skyF = smoothstep(0.0, 1.0, armageddonSky);
+      const skyOverride = skyF > 0.005
+        ? {
+            top: lerpVec3(SKY_BASE.top, SKY_ARMA.top, skyF),
+            mid: lerpVec3(SKY_BASE.mid, SKY_ARMA.mid, skyF),
+            bot: lerpVec3(SKY_BASE.bot, SKY_ARMA.bot, skyF),
+            fog: lerpVec3(SKY_BASE.fog, SKY_ARMA.fog, skyF),
+            ambLow: lerpVec3(SKY_BASE.ambLow, SKY_ARMA.ambLow, skyF),
+            ambHigh: lerpVec3(SKY_BASE.ambHigh, SKY_ARMA.ambHigh, skyF),
+            oceanTint: [0.95, 0.62, 0.22, skyF * 0.42],
+          }
+        : null;
 
       const { viewProj, basis } = studio.drawFrame(w, h, cam, {
         time,
         meshes,
+        sky: skyOverride,
         buildFx(fx, curBasis) {
           // 1. Subtle shimmering golden water divider line down x = 0
           const zStops = [-3.3, -1.65, 0.2, 2.05, 3.7];
@@ -1705,34 +1906,57 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             fx.ringXZ(0, OCEAN_Y + 0.05, z, p, [1.0, 0.88, 0.46, 0.56]);
           }
 
-          // 2. Pulsing Guided Target Rings for Step 1 (Lightning) and Step 2 (Flatten Hills)
+          // 2. Pulsing Golden Mana Orbs rising from Living Towns on the Designed Island!
+          const dIsl = getDesignedIsland();
+          const chargingStep2 = questStep === 2 && dIsl.mana < COST_ARMAGEDDON;
+          const orbCount = chargingStep2 ? 2 : 1;
+          for (let si = 0; si < dIsl.settlements.length; si++) {
+            const s = dIsl.settlements[si];
+            if (!s.alive) continue;
+            const sy = Math.max(0.2, sampleField(dIsl.heights, s.lx, s.lz));
+            const sx = dIsl.cx + s.lx;
+            const sz = ISLAND_CZ + s.lz;
+            for (let oi = 0; oi < orbCount; oi++) {
+              const phase = (time * (chargingStep2 ? 0.62 : 0.36) + si * 0.19 + oi * 0.5) % 1.0;
+              const fade = smoothstep(0.0, 0.16, phase) * (1 - phase);
+              const swirl = phase * 4.5 + si * 1.4;
+              const ox = sx + Math.cos(swirl) * 0.18 * (1 - phase * 0.5);
+              const oz = sz + Math.sin(swirl) * 0.18 * (1 - phase * 0.5);
+              const oy = sy + 0.45 + phase * (chargingStep2 ? 2.45 : 1.75);
+              const rad = (chargingStep2 ? 0.17 : 0.12) * (0.75 + 0.45 * (1 - phase));
+              fx.billboard(ox, oy, oz, rad, curBasis.right, curBasis.up, [1.0, 0.88, 0.34, fade * 0.92], 2);
+            }
+            if (chargingStep2) {
+              const pulse = 0.55 + Math.sin(time * 4.5 + si) * 0.08;
+              fx.ringXZ(sx, sy + 0.06, sz, pulse, [1.0, 0.86, 0.30, 0.52]);
+            }
+          }
+
+          // 3. Guided Target Rings for Step 1 & Ready Armageddon in Step 2
           if (questStep === 1 && pendingNextStep === 0) {
             const pulse = 1.0 + Math.sin(time * 4.8) * 0.12;
             for (const isl of [left, right]) {
               const gy = Math.max(0.2, sampleField(isl.heights, 0, 0)) + 0.12;
-              fx.ringXZ(isl.cx, gy, ISLAND_CZ, 1.38 * pulse, [0.30, 0.92, 1.0, 0.85]);
-              fx.ringXZ(isl.cx, gy + 0.02, ISLAND_CZ, 0.86 * (2.05 - pulse), [0.65, 0.98, 1.0, 0.58]);
+              fx.ringXZ(isl.cx, gy, ISLAND_CZ, 1.42 * pulse, [1.0, 0.48, 0.18, 0.84]);
+              fx.ringXZ(isl.cx, gy + 0.02, ISLAND_CZ, 0.88 * (2.05 - pulse), [1.0, 0.82, 0.34, 0.56]);
             }
-          } else if (questStep === 2 && pendingNextStep === 0) {
-            const pulse = 1.0 + Math.sin(time * 4.2) * 0.10;
+          } else if (questStep === 2 && pendingNextStep === 0 && dIsl.mana >= COST_ARMAGEDDON) {
+            const pulse = 1.0 + Math.sin(time * 5.6) * 0.14;
             for (const isl of [left, right]) {
-              const gy = Math.max(0.4, sampleField(isl.heights, 0, 0)) + 0.10;
-              fx.ringXZ(isl.cx, gy, ISLAND_CZ, 1.55 * pulse, [0.34, 0.96, 0.56, 0.86]);
-              fx.ringXZ(isl.cx, gy + 0.02, ISLAND_CZ, 0.95, [1.0, 0.86, 0.34, 0.62]);
+              const gy = Math.max(0.2, sampleField(isl.heights, 0, 0)) + 0.14;
+              fx.ringXZ(isl.cx, gy, ISLAND_CZ, 1.72 * pulse, [1.0, 0.88, 0.28, 0.94]);
+              fx.ringXZ(isl.cx, gy + 0.02, ISLAND_CZ, 1.08 * (2.08 - pulse), [1.0, 0.96, 0.62, 0.70]);
             }
           }
 
-          // 3. Mirrored Ground Reticle Rings under BOTH God Hands
-          const reticleCol = tool === "lightning"
-            ? [0.32, 0.92, 1.0, 0.85]
-            : (tool === "flatten" ? [0.36, 0.96, 0.58, 0.88] : [1.0, 0.44, 0.14, 0.88]);
-          const reticleRad = tool === "flatten" ? 1.38 : 0.72;
+          // 4. Mirrored Ground Reticle Rings under BOTH God Hands
+          const pwr = POWERS[tool] || POWERS.volcano;
           for (const isl of [left, right]) {
             const gy = Math.max(0.12, sampleField(isl.heights, cursor.lx, cursor.lz)) + 0.08;
-            fx.ringXZ(isl.cx + cursor.lx, gy, ISLAND_CZ + cursor.lz, reticleRad, reticleCol);
+            fx.ringXZ(isl.cx + cursor.lx, gy, ISLAND_CZ + cursor.lz, pwr.reticleRad, pwr.fxCol);
           }
 
-          // 4. Shimmering Parabolic Mirror Sync Arc bridging both God Hands
+          // 5. Shimmering Parabolic Mirror Sync Arc bridging both God Hands
           if (syncArc.timer > 0) {
             const frac = clamp(syncArc.timer / syncArc.maxTimer, 0, 1);
             const ly = Math.max(0.4, sampleField(left.heights, syncArc.lx, syncArc.lz)) + 1.85;
@@ -1770,58 +1994,72 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             );
           }
 
-          // 5. Jagged 3D Forked Lightning Bolts (camera-proof crossed ribbon + electric joint glow!)
+          // 6. Jagged 3D Forked Lightning & Golden Champion Bolts
           for (const b of bolts) {
             const a = clamp(b.life / b.maxLife, 0, 1);
             for (let i = 0; i < b.pts.length - 1; i++) {
               const p0 = b.pts[i];
               const p1 = b.pts[i + 1];
-              fx.beam(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], b.width * (0.65 + 0.5 * a), [0.88, 0.98, 1.0, a * 0.98], 0);
-              fx.beam(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], b.width * 2.2, [0.24, 0.78, 1.0, a * 0.44], 0);
-              // Volumetric electric node + midpoint orb guarantees vivid thickness from every yaw
+              fx.beam(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], b.width * (0.65 + 0.5 * a), [b.core[0], b.core[1], b.core[2], a * 0.98], 0);
+              fx.beam(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], b.width * 2.3, [b.glow[0], b.glow[1], b.glow[2], a * 0.48], 0);
               const mx = (p0[0] + p1[0]) * 0.5;
               const my = (p0[1] + p1[1]) * 0.5;
               const mz = (p0[2] + p1[2]) * 0.5;
-              fx.billboard(mx, my, mz, b.width * 1.45, curBasis.right, curBasis.up, [0.58, 0.94, 1.0, a * 0.75], 2);
-              fx.billboard(p1[0], p1[1], p1[2], b.width * 1.35, curBasis.right, curBasis.up, [0.90, 0.99, 1.0, a * 0.85], 2);
+              fx.billboard(mx, my, mz, b.width * 1.45, curBasis.right, curBasis.up, [b.glow[0], b.glow[1], b.glow[2], a * 0.78], 2);
+              fx.billboard(p1[0], p1[1], p1[2], b.width * 1.35, curBasis.right, curBasis.up, [b.core[0], b.core[1], b.core[2], a * 0.88], 2);
             }
             for (const fk of b.forks) {
               for (let i = 0; i < fk.length - 1; i++) {
-                fx.beam(fk[i][0], fk[i][1], fk[i][2], fk[i + 1][0], fk[i + 1][1], fk[i + 1][2], b.width * 0.70, [0.55, 0.92, 1.0, a * 0.80], 0);
-                fx.billboard(fk[i + 1][0], fk[i + 1][1], fk[i + 1][2], b.width * 0.95, curBasis.right, curBasis.up, [0.65, 0.95, 1.0, a * 0.65], 2);
+                fx.beam(fk[i][0], fk[i][1], fk[i][2], fk[i + 1][0], fk[i + 1][1], fk[i + 1][2], b.width * 0.70, [b.glow[0], b.glow[1], b.glow[2], a * 0.82], 0);
+                fx.billboard(fk[i + 1][0], fk[i + 1][1], fk[i + 1][2], b.width * 0.95, curBasis.right, curBasis.up, [b.core[0], b.core[1], b.core[2], a * 0.68], 2);
               }
             }
             const gnd = b.pts[b.pts.length - 1];
-            fx.billboard(gnd[0], gnd[1] + 0.16, gnd[2], 0.92 * a, curBasis.right, curBasis.up, [0.85, 0.97, 1.0, a * 0.95], 2);
+            fx.billboard(gnd[0], gnd[1] + 0.18, gnd[2], 0.96 * a, curBasis.right, curBasis.up, [b.core[0], b.core[1], b.core[2], a * 0.96], 2);
           }
 
-          // 6. Rising Volcanic Smoke & Glowing Ember Plumes from Molten Craters!
+          // 7. Rising Volcanic Plumes & Bubbling Swamp Spores
           for (const isl of [left, right]) {
             for (let iz = 2; iz < GRID_N - 1; iz += 2) {
               for (let ix = 2; ix < GRID_N - 1; ix += 2) {
                 const k = vIdx(ix, iz);
-                if (isl.lava[k] < 0.42) continue;
                 const p = gridToLocal(ix, iz);
                 const wx = isl.cx + p.lx;
                 const wz = ISLAND_CZ + p.lz;
                 const wy = isl.heights[k];
-                for (let m = 0; m < 2; m++) {
-                  const phase = (time * 0.52 + m * 0.5 + ix * 0.17 + iz * 0.29) % 1.0;
-                  const driftX = Math.sin(phase * 4.0 + ix) * 0.20 * phase;
-                  const driftZ = Math.cos(phase * 3.4 + iz) * 0.18 * phase;
-                  const fade = (1 - phase) * smoothstep(0.0, 0.16, phase);
-                  const isEmber = phase < 0.34;
-                  const col = isEmber
-                    ? [1.0, 0.46, 0.10, fade * 0.82]
-                    : [0.22, 0.19, 0.20, fade * 0.46];
+
+                if (isl.lava[k] >= 0.42) {
+                  for (let m = 0; m < 2; m++) {
+                    const phase = (time * 0.52 + m * 0.5 + ix * 0.17 + iz * 0.29) % 1.0;
+                    const driftX = Math.sin(phase * 4.0 + ix) * 0.20 * phase;
+                    const driftZ = Math.cos(phase * 3.4 + iz) * 0.18 * phase;
+                    const fade = (1 - phase) * smoothstep(0.0, 0.16, phase);
+                    const isEmber = phase < 0.34;
+                    const col = isEmber
+                      ? [1.0, 0.46, 0.10, fade * 0.82]
+                      : [0.22, 0.19, 0.20, fade * 0.46];
+                    fx.billboard(
+                      wx + driftX,
+                      wy + 0.22 + phase * 1.95,
+                      wz + driftZ,
+                      isEmber ? 0.16 + phase * 0.18 : 0.22 + phase * 0.34,
+                      curBasis.right,
+                      curBasis.up,
+                      col,
+                      2
+                    );
+                  }
+                } else if (isl.swamp[k] >= 0.46) {
+                  const phase = (time * 0.44 + ix * 0.23 + iz * 0.31) % 1.0;
+                  const fade = (1 - phase) * smoothstep(0.0, 0.20, phase);
                   fx.billboard(
-                    wx + driftX,
-                    wy + 0.22 + phase * 1.95,
-                    wz + driftZ,
-                    isEmber ? 0.16 + phase * 0.18 : 0.22 + phase * 0.34,
+                    wx + Math.sin(phase * 3.2 + ix) * 0.12,
+                    wy + 0.14 + phase * 0.92,
+                    wz + Math.cos(phase * 2.8 + iz) * 0.12,
+                    0.12 + phase * 0.14,
                     curBasis.right,
                     curBasis.up,
-                    col,
+                    [0.64, 0.36, 0.94, fade * 0.66],
                     2
                   );
                 }
@@ -1829,7 +2067,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             }
           }
 
-          // 7. Transient Rings & Sparks
+          // 8. Transient Rings, Sparks & Golden Armageddon Sky Pillars
           for (const e of effects) {
             const t = 1 - clamp(e.life / e.maxLife, 0, 1);
             const alpha = (1 - t) * e.col[3];
@@ -1837,6 +2075,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
               fx.ringXZ(e.x, e.y, e.z, lerp(e.rad0, e.rad1, t), [e.col[0], e.col[1], e.col[2], alpha]);
             } else if (e.kind === "spark") {
               fx.billboard(e.x, e.y, e.z, e.size * (1 - t * 0.35), curBasis.right, curBasis.up, [e.col[0], e.col[1], e.col[2], alpha], 2);
+            } else if (e.kind === "pillar") {
+              const wCur = e.width * (1.0 - t * 0.45);
+              fx.beam(e.x, e.y, e.z, e.x, e.y + e.height, e.z, wCur, [e.col[0], e.col[1], e.col[2], alpha * 0.72], 0);
+              fx.billboard(e.x, e.y + 0.3, e.z, wCur * 2.2, curBasis.right, curBasis.up, [1.0, 0.95, 0.62, alpha * 0.85], 2);
             }
           }
         },
@@ -1849,14 +2091,16 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     },
     getDebugState() {
       return {
-        scenario,
+        designedSide,
         tool,
+        questStep,
+        step1Casts,
+        armageddonTriggered,
+        designedMana: Number(getDesignedIsland().mana.toFixed(1)),
         leftRuinedPct: calcRuinedPct(left),
         rightRuinedPct: calcRuinedPct(right),
         leftSettlements: countLivingTowns(left),
         rightSettlements: countLivingTowns(right),
-        leftMana: Number(left.mana.toFixed(1)),
-        questStep,
       };
     },
   };

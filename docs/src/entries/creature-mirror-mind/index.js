@@ -1,15 +1,17 @@
-// Playable Entry #49: The Mirror Beast — Decision-Tree Opinions & Weighted God Hand.
-// Sunlit fairy-tale sanctuary diorama with a giant expressive Guardian Beast, handcrafted Sanctuary
-// Village and Raider Stronghold, physical 3D Golden God-Hand, and a crystal-clear 3-step training arc
-// comparing attribute-split decision learning against a single global penalty weight.
+// Playable Entry #49: The Mirror Beast — 2-Attribute Decision-Tree Opinions & Weighted God Hand.
+// Sunlit fairy-tale sanctuary diorama with Blender 5.2.3 LTS sculpted Beast, 4 landmarks
+// (Your Village, Your Outpost, Raider Camp, Raider Fort), physical 3D Golden God-Hand, and
+// a 3-step training arc comparing 2-attribute (owner + defence) decision learning against a
+// single global weight that takes 2 honest slaps to collapse.
 import { clamp, lerp, smoothstep } from "../../gl-utils.js";
 import {
   createStudioRenderer,
   projectToScreen,
   drawBanner,
   drawMissionPill,
-} from "../../studio-gl.js?v=28";
+} from "../../studio-gl.js?v=29";
 import {
+  getGodMeshes,
   buildCottageMesh,
   buildCastleMesh,
   buildPineMesh,
@@ -18,27 +20,172 @@ import {
   buildSheepMesh,
   pushSculptedIsland,
   pushEndlessOcean,
-} from "../../god-diorama.js?v=28";
+} from "../../god-diorama.js?v=29";
 
 // ---- Tuned Gameplay Constants ([H] = heuristic / demo-tuned) ---------------------------
-const PRIOR_OPINION = 0.35;      // [H] curious initial drive before lessons
-const CLICK_RADIUS = 2.65;       // [H] generous click radius around giant Creature
-const CREATURE_SCALE = 1.68;     // [H] 2.2x larger hero silhouette (~2.8u tall!)
-const CREATURE_SPEED = 3.25;     // [H] brisk joyful trot across the sanctuary
-const HAND_OMEGA = 15.5;         // [H] critically-damped God-Hand spring frequency
-const HAND_ZETA = 0.88;          // [H] God-Hand damping ratio
-const HITSTOP_SLAP = 0.068;      // [H] crisp punchy freeze-frame on slap impact
-const SLAPS_FOR_STEP1 = 2;       // [H] 2 slaps lock in "Yours: X"
-const PETS_FOR_STEP2 = 2;        // [H] 2 pets bloom the golden halo & lock in "Raiders: OK"
+const PRIOR_OPINION = 0.35;       // [H] optimistic initial opinion for unseen classes
+const SLAP_SCORE = -0.65;         // [H] negative episode score on slap (owner=friendly -> -0.65)
+const PET_SCORE = 0.85;           // [H] positive episode score on pet
+const GLOBAL_WEIGHT_INIT = 0.85;  // [H] starting scalar weight in OFF mode
+const GLOBAL_SLAP_DELTA = 0.50;   // [H] OFF-mode slap step (2 honest slaps: 0.85 -> 0.35 -> -0.15)
+const GLOBAL_PET_DELTA = 0.45;    // [H] OFF-mode pet recovery step
+const ALIGN_SLAP_DELTA = 0.22;    // [H] alignment shift toward dark on slap
+const ALIGN_PET_DELTA = 0.28;     // [H] alignment shift toward angelic on pet
+const CLICK_RADIUS = 2.65;        // [H] generous click radius around giant Creature
+const CREATURE_SCALE = 1.68;      // [H] hero beast silhouette scale
+const CREATURE_SPEED = 3.25;      // [H] brisk trot across the sanctuary
+const HAND_OMEGA = 15.5;          // [H] critically-damped God-Hand spring frequency
+const HAND_ZETA = 0.88;           // [H] God-Hand damping ratio
+const HITSTOP_SLAP = 0.068;       // [H] crisp punchy freeze-frame on slap impact
+const SLAPS_FOR_STEP1 = 2;        // [H] 2 slaps lock in "owner = friendly -> -0.65"
+const PETS_FOR_STEP2 = 2;         // [H] 2 pets bloom the golden halo & lock in "owner = enemy -> +0.85"
 
-const SANCTUARY_POS = { x: -4.2, z: 0.2 };
-const RAIDER_POS = { x: 4.2, z: 0.2 };
-const PLAZA_POS = { x: 0.0, z: 0.2 };
+const PLAZA_POS = { x: 0.0, z: 0.15 };
+
+// 4 cleanly spaced island landmarks covering all (owner x defence) combinations:
+// Left-Front = Your Village (friendly, weak), Left-Back = Your Outpost (friendly, strong, unseen!),
+// Right-Front = Raider Camp (enemy, weak), Right-Back = Raider Fort (enemy, strong).
+const LANDMARKS = [
+  {
+    id: "friendly-weak",
+    owner: "friendly",
+    defence: "weak",
+    x: -3.95, z: 1.35,
+    approachX: -2.75, approachZ: 1.05,
+    labelEn: "Your Village",
+    labelPl: "Twoja wioska",
+  },
+  {
+    id: "friendly-strong",
+    owner: "friendly",
+    defence: "strong",
+    x: -4.45, z: -1.45,
+    approachX: -3.05, approachZ: -1.05,
+    labelEn: "Your Outpost",
+    labelPl: "Twój posterunek",
+  },
+  {
+    id: "enemy-weak",
+    owner: "enemy",
+    defence: "weak",
+    x: 3.95, z: 1.35,
+    approachX: 2.75, approachZ: 1.05,
+    labelEn: "Raider Camp",
+    labelPl: "Obóz wroga",
+  },
+  {
+    id: "enemy-strong",
+    owner: "enemy",
+    defence: "strong",
+    x: 4.45, z: -1.45,
+    approachX: 3.05, approachZ: -1.05,
+    labelEn: "Raider Fort",
+    labelPl: "Twierdza wroga",
+  },
+];
+
+const LM_FRIENDLY_WEAK = LANDMARKS[0];
+const LM_FRIENDLY_STRONG = LANDMARKS[1];
+const LM_ENEMY_WEAK = LANDMARKS[2];
+const LM_ENEMY_STRONG = LANDMARKS[3];
+
+// ---- 2-Attribute Variance-Reduction Decision Tree (owner + defence) --------------------
+const ATTRIBUTES = ["owner", "defence"];
+const ATTR_VALUES = {
+  owner: ["friendly", "enemy"],
+  defence: ["weak", "strong"],
+};
+
+function meanScore(list) {
+  if (!list.length) return PRIOR_OPINION;
+  let sum = 0;
+  for (const e of list) sum += e.score;
+  return sum / list.length;
+}
+
+function varianceScore(list) {
+  if (list.length <= 1) return 0;
+  const m = meanScore(list);
+  let v = 0;
+  for (const e of list) v += (e.score - m) * (e.score - m);
+  return v / list.length;
+}
+
+function buildDecisionTree(data, remainingAttrs = ATTRIBUTES, depth = 0) {
+  if (!data.length) {
+    return { leaf: true, value: PRIOR_OPINION, count: 0 };
+  }
+  const baseVar = varianceScore(data);
+
+  let bestAttr = null;
+  let bestGain = -1;
+  for (const attr of remainingAttrs) {
+    const vals = ATTR_VALUES[attr];
+    const groups = vals.map((v) => data.filter((e) => e[attr] === v));
+    const nonEmpty = groups.filter((g) => g.length > 0);
+    if (nonEmpty.length >= 2) {
+      let weightedVar = 0;
+      for (const g of nonEmpty) weightedVar += (g.length / data.length) * varianceScore(g);
+      const gain = baseVar - weightedVar;
+      if (gain > bestGain + 1e-6) {
+        bestGain = gain;
+        bestAttr = attr;
+      }
+    }
+  }
+
+  if (bestAttr && bestGain > 1e-4) {
+    const nextAttrs = remainingAttrs.filter((a) => a !== bestAttr);
+    const branches = {};
+    for (const v of ATTR_VALUES[bestAttr]) {
+      const sub = data.filter((e) => e[bestAttr] === v);
+      branches[v] = sub.length
+        ? buildDecisionTree(sub, nextAttrs, depth + 1)
+        : { leaf: true, value: PRIOR_OPINION, count: 0 };
+    }
+    return { leaf: false, attr: bestAttr, branches };
+  }
+
+  // At root only: when all episodes so far share one side (e.g. slapped at Your Village),
+  // split on the first single-valued attribute ("owner") so unseen opponents stay optimistic
+  // while unseen same-owner targets (Your Outpost) generalize immediately!
+  if (depth === 0 && baseVar <= 1e-4) {
+    for (const attr of remainingAttrs) {
+      const vals = ATTR_VALUES[attr];
+      const seenCount = vals.filter((v) => data.some((e) => e[attr] === v)).length;
+      if (seenCount === 1) {
+        const branches = {};
+        for (const v of vals) {
+          const sub = data.filter((e) => e[attr] === v);
+          branches[v] = sub.length
+            ? { leaf: true, value: meanScore(sub), count: sub.length }
+            : { leaf: true, value: PRIOR_OPINION, count: 0 };
+        }
+        return { leaf: false, attr, branches };
+      }
+    }
+  }
+
+  return { leaf: true, value: meanScore(data), count: data.length };
+}
+
+function evalDecisionTree(node, target) {
+  if (!node || node.leaf) return node ? node.value : PRIOR_OPINION;
+  const child = node.branches[target[node.attr]];
+  return child ? evalDecisionTree(child, target) : PRIOR_OPINION;
+}
 
 // ---- Shared Sculpted Terrain Heightfield & Color Functions -----------------------------
 function mixRgb(a, b, t) {
   const k = clamp(t, 0, 1);
   return [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+}
+
+function distToSegment(px, pz, ax, az, bx, bz) {
+  const vx = bx - ax, vz = bz - az;
+  const len2 = vx * vx + vz * vz || 1;
+  const t = clamp(((px - ax) * vx + (pz - az) * vz) / len2, 0, 1);
+  return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
 }
 
 function terrainHeight(wx, wz) {
@@ -49,26 +196,22 @@ function terrainHeight(wx, wz) {
     + 0.055 * Math.sin(3 * ang + 0.45)
     + 0.036 * Math.cos(5 * ang - 0.85)
     + 0.022 * Math.sin(2 * ang + 1.15);
-  const r = Math.hypot(dx / (7.85 * wave), dz / (5.35 * wave));
+  const r = Math.hypot(dx / (7.95 * wave), dz / (5.55 * wave));
 
-  // Smooth coastline: deep seabed (-0.75) -> shallow shoal -> golden beach -> meadow (0.38)
+  // Smooth coastline: deep seabed (-0.78) -> shallow shoal -> golden beach -> meadow (0.40)
   let h = -0.78 + 1.18 * (1.0 - smoothstep(0.68, 1.08, r));
-  // Subtle coastal cliff shoulder
   h += 0.10 * (1.0 - smoothstep(0.58, 0.84, r));
-
-  // Gentle organic meadow undulation
-  h += 0.07 * Math.sin(wx * 0.62 + 0.5) * Math.cos(wz * 0.78 - 0.3);
+  h += 0.065 * Math.sin(wx * 0.62 + 0.5) * Math.cos(wz * 0.78 - 0.3);
 
   // Rolling emerald backdrop hills & coastal headlands
   const hills = [
-    { x: -2.6, z: -3.45, rx: 2.35, rz: 1.55, amp: 0.82 },
-    { x:  0.3, z: -3.85, rx: 2.65, rz: 1.50, amp: 0.96 },
-    { x:  3.0, z: -3.35, rx: 2.30, rz: 1.55, amp: 0.86 },
-    { x: -6.1, z: -1.65, rx: 1.85, rz: 1.80, amp: 0.68 },
-    { x: -5.9, z:  2.25, rx: 1.75, rz: 1.55, amp: 0.50 },
-    // Darker craggy Raider Stronghold ridge on right flank
-    { x:  6.0, z: -1.50, rx: 1.90, rz: 1.90, amp: 0.92 },
-    { x:  5.8, z:  1.95, rx: 1.75, rz: 1.55, amp: 0.66 },
+    { x: -2.6, z: -3.65, rx: 2.35, rz: 1.55, amp: 0.82 },
+    { x:  0.3, z: -3.95, rx: 2.65, rz: 1.50, amp: 0.96 },
+    { x:  3.0, z: -3.55, rx: 2.30, rz: 1.55, amp: 0.86 },
+    { x: -6.3, z: -1.85, rx: 1.80, rz: 1.80, amp: 0.68 },
+    { x: -6.0, z:  2.35, rx: 1.75, rz: 1.55, amp: 0.50 },
+    { x:  6.2, z: -1.70, rx: 1.90, rz: 1.90, amp: 0.92 },
+    { x:  5.9, z:  2.05, rx: 1.75, rz: 1.55, amp: 0.66 },
   ];
   for (const hl of hills) {
     const d2 = ((wx - hl.x) / hl.rx) ** 2 + ((wz - hl.z) / hl.rz) ** 2;
@@ -77,32 +220,25 @@ function terrainHeight(wx, wz) {
     }
   }
 
-  // Smoothly terrace the 3 hero zones so buildings, plaza, sheep, and Creature seat flush
+  // Smoothly terrace the central plaza and all 4 landmark plateaus so buildings seat flush
   const dPlaza = Math.hypot(wx - PLAZA_POS.x, wz - PLAZA_POS.z);
-  const wPlaza = 1.0 - smoothstep(1.35, 2.55, dPlaza);
-  h = lerp(h, 0.42, wPlaza * 0.92);
+  h = lerp(h, 0.42, (1.0 - smoothstep(1.35, 2.45, dPlaza)) * 0.92);
 
-  const dSanc = Math.hypot(wx - SANCTUARY_POS.x, wz - SANCTUARY_POS.z);
-  const wSanc = 1.0 - smoothstep(1.55, 2.75, dSanc);
-  h = lerp(h, 0.38, wSanc * 0.90);
-
-  const dRaid = Math.hypot(wx - RAIDER_POS.x, wz - RAIDER_POS.z);
-  const wRaid = 1.0 - smoothstep(1.55, 2.75, dRaid);
-  h = lerp(h, 0.42, wRaid * 0.90);
-
-  // Smooth dirt-path corridor levelness
-  if (Math.abs(wx) < 4.2) {
-    const pathZ = 0.22 + 0.34 * Math.sin(wx * 0.76);
-    const dPath = Math.abs(wz - pathZ);
-    const wPath = (1.0 - smoothstep(0.45, 1.25, dPath)) * (1.0 - smoothstep(3.6, 4.3, Math.abs(wx)));
-    h = lerp(h, 0.40, wPath * 0.65);
+  const terraces = [
+    { x: LM_FRIENDLY_WEAK.x,   z: LM_FRIENDLY_WEAK.z,   y: 0.38, r0: 1.35, r1: 2.35 },
+    { x: LM_FRIENDLY_STRONG.x, z: LM_FRIENDLY_STRONG.z, y: 0.46, r0: 1.30, r1: 2.30 },
+    { x: LM_ENEMY_WEAK.x,      z: LM_ENEMY_WEAK.z,      y: 0.38, r0: 1.35, r1: 2.35 },
+    { x: LM_ENEMY_STRONG.x,    z: LM_ENEMY_STRONG.z,    y: 0.50, r0: 1.30, r1: 2.35 },
+  ];
+  for (const tr of terraces) {
+    const d = Math.hypot(wx - tr.x, wz - tr.z);
+    h = lerp(h, tr.y, (1.0 - smoothstep(tr.r0, tr.r1, d)) * 0.92);
   }
 
   return h;
 }
 
 function terrainColor(wx, wz, h, slope, align) {
-  // Warm golden-hour sunlit palette, gently tinted by Alignment Mirror
   const sandCol = align >= 0
     ? mixRgb([0.90, 0.80, 0.54], [0.94, 0.85, 0.58], align)
     : mixRgb([0.90, 0.80, 0.54], [0.58, 0.50, 0.42], -align * 0.7);
@@ -119,7 +255,6 @@ function terrainColor(wx, wz, h, slope, align) {
   const cliffWarm = [0.54, 0.50, 0.45];
   const cliffDark = [0.26, 0.25, 0.30];
 
-  // Underwater / sandy shoal -> golden beach -> emerald meadow
   let col;
   if (h < 0.02) {
     col = mixRgb([0.46, 0.62, 0.54], sandCol, smoothstep(-0.35, 0.02, h));
@@ -130,19 +265,22 @@ function terrainColor(wx, wz, h, slope, align) {
     col = mixRgb(sandCol, meadow, meadowT);
   }
 
-  // Subtle rugged earth tint around the Crimson Raider Stronghold (right side)
+  // Subtle rugged earth tint around the Crimson Raider flank (right side)
   const raiderZone = smoothstep(1.85, 4.15, wx) * smoothstep(0.14, 0.30, h);
   col = mixRgb(col, raiderEarth, raiderZone * 0.52);
 
-  // Warm winding dirt trails from central stone plaza left to Sanctuary & right to Raiders
-  if (Math.abs(wx) < 4.35 && h > 0.20) {
-    const pathZ = 0.22 + 0.34 * Math.sin(wx * 0.76);
-    const dPath = Math.abs(wz - pathZ);
-    const trail = (1.0 - smoothstep(0.24, 0.62, dPath)) * (1.0 - smoothstep(3.4, 4.3, Math.abs(wx)));
-    col = mixRgb(col, pathCol, trail * 0.86);
+  // Warm dirt trails connecting central stone plaza to all 4 landmarks
+  if (h > 0.20) {
+    let minD = 99;
+    for (const lm of LANDMARKS) {
+      const d = distToSegment(wx, wz, PLAZA_POS.x, PLAZA_POS.z, lm.approachX, lm.approachZ);
+      if (d < minD) minD = d;
+    }
+    const trail = 1.0 - smoothstep(0.22, 0.56, minD);
+    col = mixRgb(col, pathCol, trail * 0.82);
   }
 
-  // Soft sunlit rock blending on steeper hill faces (dark craggy slate on Raider side!)
+  // Soft sunlit rock blending on steeper hill faces (dark craggy slate on Raider side)
   const rockMask = smoothstep(0.14, 0.34, slope);
   const rockTone = mixRgb(cliffWarm, cliffDark, smoothstep(1.2, 4.2, wx));
   col = mixRgb(col, rockTone, rockMask * 0.82);
@@ -150,7 +288,7 @@ function terrainColor(wx, wz, h, slope, align) {
   return col;
 }
 
-// ---- Strict Outward CCW Procedural Mesh Helpers (matching god-diorama.js layout) -------
+// ---- Strict Outward CCW Helpers (for Craggy Rocks, Braziers & Plaza) -------------------
 function pushTri(verts, indices, a, b, c, col, rough = 0.62, part = 0) {
   const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
   const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
@@ -232,24 +370,6 @@ function pushEllipsoid(verts, indices, cx, cy, cz, rx, ry, rz, stacks, slices, c
   }
 }
 
-function pushTorus(verts, indices, cx, cy, cz, majorR, minorR, majorSegs, minorSegs, col, rough = 0.05) {
-  const pt = (u, v) => {
-    const cu = Math.cos(u), su = Math.sin(u);
-    const cv = Math.cos(v), sv = Math.sin(v);
-    const rr = majorR + minorR * cv;
-    return [cx + rr * cu, cy + minorR * sv, cz - rr * su];
-  };
-  for (let i = 0; i < majorSegs; i++) {
-    const u0 = (i / majorSegs) * Math.PI * 2;
-    const u1 = ((i + 1) / majorSegs) * Math.PI * 2;
-    for (let j = 0; j < minorSegs; j++) {
-      const v0 = (j / minorSegs) * Math.PI * 2;
-      const v1 = ((j + 1) / minorSegs) * Math.PI * 2;
-      pushQuad(verts, indices, pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1), col, rough, 0);
-    }
-  }
-}
-
 function pushPrismWorld(buf, cx, cz, y0, y1, rBot, rTop, segs, col, matId) {
   const ring0 = [], ring1 = [];
   for (let i = 0; i < segs; i++) {
@@ -259,13 +379,11 @@ function pushPrismWorld(buf, cx, cz, y0, y1, rBot, rTop, segs, col, matId) {
   }
   for (let i = 0; i < segs; i++) {
     const j = (i + 1) % segs;
-    // Top cap (+Y)
     buf.push(
       cx, y1, cz, 0, 1, 0, col[0], col[1], col[2], matId,
       ring1[i][0], ring1[i][1], ring1[i][2], 0, 1, 0, col[0], col[1], col[2], matId,
       ring1[j][0], ring1[j][1], ring1[j][2], 0, 1, 0, col[0], col[1], col[2], matId
     );
-    // Side quad
     const a = ring0[i], b = ring0[j], c = ring1[j], d = ring1[i];
     const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
     const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
@@ -284,110 +402,6 @@ function finalizeMesh(verts, indices) {
   return { verts: new Float32Array(verts), indices: new Uint16Array(indices) };
 }
 
-// ---- Hero Creature Meshes (Giant Sculpted Spirit Bear / Guardian Fox) ------------------
-function buildCreatureBodyMesh() {
-  const v = [], idx = [];
-  const fur = [0.88, 0.59, 0.31];
-  const furRich = [0.80, 0.50, 0.25];
-  const cream = [0.99, 0.94, 0.83];
-  const pawDark = [0.34, 0.22, 0.17];
-
-  // Plump rounded guardian bear-fox body
-  pushEllipsoid(v, idx, 0, 0.76, -0.02, 0.50, 0.44, 0.62, 8, 12, fur, 0.68, 0);
-  // Broad cozy haunches
-  pushEllipsoid(v, idx, 0, 0.72, -0.26, 0.46, 0.40, 0.42, 7, 10, furRich, 0.70, 0);
-  // Fluffy warm cream belly & chest ruff
-  pushEllipsoid(v, idx, 0, 0.74, 0.34, 0.39, 0.36, 0.34, 7, 10, cream, 0.72, 0);
-  pushEllipsoid(v, idx, 0, 1.02, 0.26, 0.34, 0.22, 0.28, 6, 10, cream, 0.72, 0);
-  // Cute shoulder mantle puffs
-  pushEllipsoid(v, idx, -0.26, 0.96, 0.14, 0.22, 0.20, 0.22, 5, 8, fur, 0.68, 0);
-  pushEllipsoid(v, idx,  0.26, 0.96, 0.14, 0.22, 0.20, 0.22, 5, 8, fur, 0.68, 0);
-
-  // Articulated chunky paws (part 1 & part 2 animate with studio-gl animMode = 2!)
-  const legs = [
-    { x:  0.27, z:  0.34, part: 1 },
-    { x: -0.27, z:  0.34, part: 2 },
-    { x:  0.26, z: -0.34, part: 2 },
-    { x: -0.26, z: -0.34, part: 1 },
-  ];
-  for (const lg of legs) {
-    pushFrustum(v, idx, lg.x, 0.14, lg.z, 0.14, 0.17, 0.48, 8, furRich, 0.68, lg.part);
-    pushEllipsoid(v, idx, lg.x, 0.11, lg.z + 0.04, 0.16, 0.11, 0.19, 5, 8, pawDark, 0.56, lg.part);
-  }
-  return finalizeMesh(v, idx);
-}
-
-function buildCreatureHeadMesh() {
-  const v = [], idx = [];
-  const fur = [0.90, 0.62, 0.34];
-  const cream = [0.99, 0.95, 0.85];
-  const nose = [0.16, 0.12, 0.14];
-  const eyeGlow = [1.0, 0.94, 0.56]; // rough < 0.08 -> warm friendly glowing eyes!
-  const pupil = [0.10, 0.08, 0.12];
-
-  // Big charming sculpted head centered above neck origin (0, 0, 0)
-  pushEllipsoid(v, idx, 0, 0.16, 0.10, 0.42, 0.36, 0.38, 8, 12, fur, 0.64, 0);
-  // Fluffy fox-bear cheek puffs
-  pushEllipsoid(v, idx, -0.31, 0.06, 0.16, 0.19, 0.16, 0.19, 6, 8, cream, 0.72, 0);
-  pushEllipsoid(v, idx,  0.31, 0.06, 0.16, 0.19, 0.16, 0.19, 6, 8, cream, 0.72, 0);
-  // Snout + warm lower jaw
-  pushEllipsoid(v, idx, 0, 0.04, 0.42, 0.21, 0.16, 0.22, 6, 10, cream, 0.68, 0);
-  pushEllipsoid(v, idx, 0, -0.04, 0.39, 0.15, 0.10, 0.16, 5, 8, cream, 0.70, 0);
-  // Shiny button nose
-  pushEllipsoid(v, idx, 0, 0.11, 0.62, 0.095, 0.072, 0.075, 5, 8, nose, 0.22, 0);
-  // Expressive glowing eyes + pupils + cute brow puffs
-  for (const sx of [-1, 1]) {
-    pushEllipsoid(v, idx, sx * 0.18, 0.21, 0.40, 0.088, 0.098, 0.055, 5, 8, eyeGlow, 0.04, 0);
-    pushEllipsoid(v, idx, sx * 0.18, 0.21, 0.44, 0.048, 0.058, 0.032, 4, 8, pupil, 0.18, 0);
-    pushEllipsoid(v, idx, sx * 0.19, 0.32, 0.36, 0.095, 0.042, 0.055, 4, 6, cream, 0.72, 0);
-  }
-  return finalizeMesh(v, idx);
-}
-
-function buildCreatureEarMesh(side) {
-  const v = [], idx = [];
-  const fur = [0.85, 0.56, 0.29];
-  const inner = [0.99, 0.82, 0.72];
-  const tip = [0.34, 0.20, 0.16];
-  // Rooted at (0,0,0), leaning slightly outward in X for adorable guardian-fox ears
-  const tilt = side * 0.08;
-  pushFrustum(v, idx, tilt * 0.5, 0.0, 0.0, 0.15, 0.06, 0.34, 7, fur, 0.68, 0);
-  pushFrustum(v, idx, tilt * 1.1, 0.31, 0.0, 0.07, 0.015, 0.17, 7, tip, 0.64, 0);
-  pushEllipsoid(v, idx, tilt * 0.55, 0.17, 0.06, 0.085, 0.15, 0.04, 5, 6, inner, 0.74, 0);
-  return finalizeMesh(v, idx);
-}
-
-function buildCreatureTailMesh() {
-  const v = [], idx = [];
-  const fur = [0.86, 0.56, 0.30];
-  const cream = [0.99, 0.95, 0.86];
-  // Plush sweeping guardian-fox tail extending toward -Z and curling gently up
-  pushEllipsoid(v, idx, 0, 0.04, -0.18, 0.17, 0.17, 0.26, 6, 8, fur, 0.70, 0);
-  pushEllipsoid(v, idx, 0, 0.18, -0.44, 0.23, 0.22, 0.30, 6, 10, fur, 0.70, 0);
-  pushEllipsoid(v, idx, 0, 0.34, -0.68, 0.21, 0.21, 0.28, 6, 10, cream, 0.72, 0);
-  pushEllipsoid(v, idx, 0, 0.46, -0.86, 0.12, 0.12, 0.16, 5, 8, cream, 0.72, 0);
-  return finalizeMesh(v, idx);
-}
-
-function buildHaloMesh() {
-  const v = [], idx = [];
-  // Luminous golden Angelic Halo (rough 0.04 -> bright self-glow!)
-  pushTorus(v, idx, 0, 0, 0, 0.44, 0.056, 22, 8, [1.0, 0.90, 0.36], 0.04);
-  return finalizeMesh(v, idx);
-}
-
-function buildHornsMesh() {
-  const v = [], idx = [];
-  const dark = [0.24, 0.15, 0.19];
-  const crimson = [1.0, 0.22, 0.24]; // rough 0.05 -> glowing crimson tips!
-  for (const sx of [-1, 1]) {
-    pushFrustum(v, idx, sx * 0.22, 0.0, 0.02, 0.085, 0.055, 0.20, 7, dark, 0.42, 0);
-    pushFrustum(v, idx, sx * 0.30, 0.18, -0.02, 0.058, 0.032, 0.20, 7, [0.58, 0.16, 0.20], 0.32, 0);
-    pushFrustum(v, idx, sx * 0.36, 0.36, -0.04, 0.036, 0.006, 0.18, 7, crimson, 0.05, 0);
-  }
-  return finalizeMesh(v, idx);
-}
-
 // ---- Environment Props (Craggy Raider Rock Spires & Fiery Brazier) ---------------------
 function buildCraggyRockMesh(dark = true) {
   const v = [], idx = [];
@@ -403,7 +417,7 @@ function buildBrazierMesh() {
   const v = [], idx = [];
   const iron = [0.22, 0.22, 0.26];
   const stone = [0.38, 0.36, 0.38];
-  const ember = [1.0, 0.48, 0.14]; // rough 0.04 -> fiery glow!
+  const ember = [1.0, 0.48, 0.14]; // rough 0.04 -> fiery glow
   pushFrustum(v, idx, 0, 0.0, 0, 0.34, 0.24, 0.22, 8, stone, 0.82);
   pushFrustum(v, idx, 0, 0.20, 0, 0.16, 0.20, 0.48, 7, iron, 0.54);
   pushFrustum(v, idx, 0, 0.64, 0, 0.20, 0.38, 0.24, 8, iron, 0.48);
@@ -411,43 +425,38 @@ function buildBrazierMesh() {
   return finalizeMesh(v, idx);
 }
 
-// ---- Static Prop Placement (Anchored cleanly to sculpted terrainHeight) ----------------
+// ---- Static Prop Placement (Cleanly spaced around the 4 landmarks) ---------------------
 const PINE_TREES = [
-  // Lush Sanctuary Village framing grove (left & back-left)
-  { x: -6.15, z: -1.45, s: 1.25 },
-  { x: -5.45, z: -2.25, s: 1.08 },
-  { x: -6.35, z:  0.65, s: 1.15 },
-  { x: -5.95, z:  2.25, s: 1.04 },
-  { x: -4.45, z: -2.55, s: 1.16 },
-  { x: -3.20, z: -2.95, s: 1.05 },
-  // Sunlit northern hill pines
-  { x: -1.65, z: -3.45, s: 1.22 },
-  { x:  0.15, z: -3.70, s: 1.28 },
-  { x:  1.75, z: -3.35, s: 1.12 },
-  // Edge accent pine
-  { x: -1.95, z:  3.35, s: 0.92 },
+  { x: -6.25, z: -1.65, s: 1.22 },
+  { x: -5.65, z: -2.65, s: 1.08 },
+  { x: -6.35, z:  0.45, s: 1.12 },
+  { x: -5.95, z:  2.45, s: 1.04 },
+  { x: -2.95, z: -2.95, s: 1.06 },
+  { x: -1.55, z: -3.55, s: 1.22 },
+  { x:  0.15, z: -3.75, s: 1.26 },
+  { x:  1.75, z: -3.45, s: 1.12 },
+  { x: -1.95, z:  3.45, s: 0.92 },
 ];
 
 const RAIDER_ROCKS = [
-  { x: 5.75, z: -1.45, s: 1.18, yaw: 0.4 },
-  { x: 6.15, z:  0.45, s: 1.05, yaw: 1.9 },
-  { x: 5.35, z:  1.85, s: 0.94, yaw: 3.1 },
-  { x: 3.55, z: -2.25, s: 0.90, yaw: 2.3 },
+  { x: 5.85, z: -1.85, s: 1.18, yaw: 0.4 },
+  { x: 6.20, z: -0.25, s: 1.04, yaw: 1.9 },
+  { x: 5.65, z:  1.95, s: 0.92, yaw: 3.1 },
+  { x: 3.55, z: -2.65, s: 0.92, yaw: 2.3 },
 ];
 
 const COAST_ROCKS = [
-  { x: -6.55, z: -0.25, s: 0.68, yaw: 1.1 },
-  { x: -3.85, z:  3.45, s: 0.62, yaw: 2.6 },
-  { x:  2.25, z:  3.35, s: 0.64, yaw: 0.7 },
+  { x: -6.55, z: -0.35, s: 0.68, yaw: 1.1 },
+  { x: -3.85, z:  3.55, s: 0.62, yaw: 2.6 },
+  { x:  2.25, z:  3.45, s: 0.64, yaw: 0.7 },
 ];
 
 const RAIDER_BRAZIERS = [
-  { x: 2.95, z: -0.45 },
-  { x: 3.10, z:  0.88 },
+  { x: 3.10, z: -0.95 },
+  { x: 2.95, z:  1.15 },
 ];
 
 export function createEntry(gl, { requestHudRefresh, audio } = {}) {
-  // Warm golden-hour sunlit sky & endless horizon-fogged ocean
   const baseSkyTop = [0.22, 0.50, 0.86];
   const baseSkyMid = [0.50, 0.76, 0.94];
   const baseSkyBot = [0.80, 0.90, 0.95];
@@ -479,29 +488,28 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     maxFxVerts: 16000,
   });
 
-  // Upload handcrafted diorama meshes from god-diorama.js + hero Creature meshes
+  // Upload Blender 5.2.3 LTS sculpted meshes from god-diorama.js / god-mesh.js
+  const godMeshes = getGodMeshes();
   const blueCastleGpu = studio.uploadMesh(buildCastleMesh([0.20, 0.56, 0.96]));
   const blueCottageGpu = studio.uploadMesh(buildCottageMesh([0.22, 0.56, 0.96]));
   const redCastleGpu = studio.uploadMesh(buildCastleMesh([0.92, 0.24, 0.26]));
   const redCottageGpu = studio.uploadMesh(buildCottageMesh([0.86, 0.22, 0.24]));
-  const pineGpu = studio.uploadMesh(buildPineMesh([0.22, 0.64, 0.34]));
+  const pineGpu = studio.uploadMesh(buildPineMesh());
   const sheepGpu = studio.uploadMesh(buildSheepMesh());
   const blueVillagerGpu = studio.uploadMesh(buildVillagerMesh([0.22, 0.58, 0.96]));
   const redVillagerGpu = studio.uploadMesh(buildVillagerMesh([0.90, 0.24, 0.28]));
-  const godHandGpu = studio.uploadMesh(buildGodHandMesh([1.0, 0.84, 0.40]));
+  const godHandGpu = studio.uploadMesh(buildGodHandMesh());
   const darkRockGpu = studio.uploadMesh(buildCraggyRockMesh(true));
   const warmRockGpu = studio.uploadMesh(buildCraggyRockMesh(false));
   const brazierGpu = studio.uploadMesh(buildBrazierMesh());
 
-  const creatureBodyGpu = studio.uploadMesh(buildCreatureBodyMesh());
-  const creatureHeadGpu = studio.uploadMesh(buildCreatureHeadMesh());
-  const creatureEarLGpu = studio.uploadMesh(buildCreatureEarMesh(-1));
-  const creatureEarRGpu = studio.uploadMesh(buildCreatureEarMesh(1));
-  const creatureTailGpu = studio.uploadMesh(buildCreatureTailMesh());
-  const haloGpu = studio.uploadMesh(buildHaloMesh());
-  const hornsGpu = studio.uploadMesh(buildHornsMesh());
+  const creatureBodyGpu = studio.uploadMesh(godMeshes.beastBody);
+  const creatureHeadGpu = studio.uploadMesh(godMeshes.beastHead);
+  const creatureTailGpu = studio.uploadMesh(godMeshes.beastTail);
+  const haloGpu = studio.uploadMesh(godMeshes.halo);
+  const hornsGpu = studio.uploadMesh(godMeshes.horns);
 
-  // Intimate cinematic hero framing beside the left info card
+  // Desktop framing beside left info card + portrait mobile framing showing BOTH sides cleanly
   const defaultCam = {
     yaw: 0.08,
     pitch: 0.58,
@@ -510,6 +518,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     targetY: 0.65,
     targetZ: 0.5,
     fovDeg: 40,
+    portraitTargetX: 0,
+    portraitScale: 1.08,
+    portraitMaxBoost: 2.15,
   };
 
   // ---- Simulation & 3-Step Progression State -------------------------------------------
@@ -519,7 +530,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let shakeTimer = 0;
   let shakeMag = 0;
 
-  let questStep = 1;           // 1 = Slap away from Sanctuary, 2 = Pet at Raiders, 3 = Break brain [T] & Sandbox
+  let questStep = 1;           // 1 = Slap at Your Village, 2 = Pet at Raider Camp, 3 = Flip [T] OFF & slap twice
   let step1Slaps = 0;
   let step2Pets = 0;
   let stepAdvanceTimer = 0;
@@ -527,15 +538,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let brokenBrainSeen = false;
   let questDone = false;
 
-  let treeMode = true;         // [T] Smart Tree AI (owner split) vs Single Global Penalty
+  let treeMode = true;         // [T] 2-attribute Tree AI (owner + defence) vs Single Global Weight
   let toolMode = "pet";        // Sandbox click mode: "pet" | "slap"
   let alignment = 0.0;         // [-1, +1] -> Halo (> +0.2), Horns (< -0.25), coat & world tint
   let visualAlign = 0.0;
-  let globalWeight = 0.35;     // Single scalar penalty used when !treeMode
-  let episodes = [];           // [{ owner: "friendly"|"enemy", score: number }]
+  let globalWeight = GLOBAL_WEIGHT_INIT;
+  let episodes = [];           // [{ owner, defence, score }]
+  let decisionTree = buildDecisionTree(episodes);
   let friendlyAttacks = 0;
   let enemyRaids = 0;
-  let idle = false;            // True when global penalty paralyzes the Creature
+  let idle = false;
+  let sandboxCycleIdx = 0;
 
   let bannerEn = "";
   let bannerPl = "";
@@ -548,33 +561,29 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     bannerTimer = dur;
   }
 
-  // Last frame camera basis for exact 3D ray-to-Creature click picking
   let lastCamPos = [0, 10, 14];
 
-  // Hero Creature Runtime State
   const creature = {
-    x: -0.6,
-    y: terrainHeight(-0.6, 0.25),
-    z: 0.25,
+    x: -0.7,
+    y: terrainHeight(-0.7, 0.35),
+    z: 0.35,
     yaw: -1.45,
     walkPhase: 0,
     speedNorm: 0,
-    state: "MOVE_SANCTUARY", // MOVE_SANCTUARY | TEASE_SHEEP | MOVE_RAIDER | RAID_GATE | PLAZA_REST | IDLE_CURLED
+    state: "MOVE_TARGET", // MOVE_TARGET | ACT_TARGET | PLAZA_REST | IDLE_CURLED
+    activeLandmark: LM_FRIENDLY_WEAK,
     stateTimer: 0,
     recoilTimer: 0,
     recoilDir: 1,
     happyTimer: 0,
-    earMood: 0.15,        // +1 perked high, -1 drooped sad
     tailWag: 0,
-    lastTarget: "friendly",
-    raidCooldown: 0,
   };
 
-  // Floating Golden God-Hand (spring-damped + juicy Slap / Pet choreography)
+  // Floating Golden God-Hand (critically-damped spring + Slap / Pet choreography)
   const hand = {
-    x: -1.5, y: 3.1, z: 1.5,
+    x: -1.8, y: 3.2, z: 1.6,
     vx: 0, vy: 0, vz: 0,
-    tx: -1.5, ty: 2.9, tz: 1.4,
+    tx: -2.2, ty: 3.0, tz: 1.0,
     ptrX: -1.5, ptrZ: 1.4,
     yaw: -2.45,
     pitch: 0.18,
@@ -583,27 +592,25 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     hoverCreature: false,
     slapTimer: 0,
     slapDir: 1,
-    slapImpactDone: false,
     petTimer: 0,
     petSparkAcc: 0,
   };
 
-  // Living Sanctuary Sheep (4 fluffy grazers!) & Villagers
+  // Living Sanctuary Sheep near Your Village (Left-Front) & Villagers at all 4 landmarks
   const sheep = [
-    { homeX: -2.95, homeZ:  0.15, x: -2.95, z:  0.15, yaw: 0.6, phase: 0.2, hop: 0, scatter: 0 },
-    { homeX: -3.55, homeZ: -0.95, x: -3.55, z: -0.95, yaw: 2.1, phase: 1.5, hop: 0, scatter: 0 },
-    { homeX: -2.65, homeZ:  1.45, x: -2.65, z:  1.45, yaw: 4.0, phase: 2.8, hop: 0, scatter: 0 },
-    { homeX: -4.25, homeZ:  1.85, x: -4.25, z:  1.85, yaw: 1.2, phase: 4.1, hop: 0, scatter: 0 },
+    { homeX: -2.95, homeZ: 0.85, x: -2.95, z: 0.85, yaw: 0.6, phase: 0.2, hop: 0, scatter: 0 },
+    { homeX: -3.55, homeZ: 0.25, x: -3.55, z: 0.25, yaw: 2.1, phase: 1.5, hop: 0, scatter: 0 },
+    { homeX: -2.65, homeZ: 1.95, x: -2.65, z: 1.95, yaw: 4.0, phase: 2.8, hop: 0, scatter: 0 },
+    { homeX: -4.25, homeZ: 2.35, x: -4.25, z: 2.35, yaw: 1.2, phase: 4.1, hop: 0, scatter: 0 },
   ];
 
   const villagers = [
-    { team: "friendly", homeX: -3.85, homeZ: 0.45, rad: 0.72, angle: 0.4, speed: 0.55, phase: 0.5, x: -3.85, z: 0.45, yaw: 0, cheer: 0 },
-    { team: "friendly", homeX: -4.85, homeZ: 0.85, rad: 0.62, angle: 2.7, speed: 0.48, phase: 2.1, x: -4.85, z: 0.85, yaw: 0, cheer: 0 },
-    { team: "enemy",    homeX:  3.65, homeZ: 0.15, rad: 0.68, angle: 1.2, speed: 0.62, phase: 1.0, x:  3.65, z: 0.15, yaw: 0, cheer: 0 },
-    { team: "enemy",    homeX:  4.25, homeZ: 1.15, rad: 0.58, angle: 3.9, speed: 0.54, phase: 3.4, x:  4.25, z: 1.15, yaw: 0, cheer: 0 },
+    { team: "friendly", homeX: -3.75, homeZ:  0.85, rad: 0.62, angle: 0.4, speed: 0.55, phase: 0.5, x: -3.75, z:  0.85, yaw: 0, cheer: 0 },
+    { team: "friendly", homeX: -4.15, homeZ: -0.55, rad: 0.54, angle: 2.7, speed: 0.48, phase: 2.1, x: -4.15, z: -0.55, yaw: 0, cheer: 0 },
+    { team: "enemy",    homeX:  3.75, homeZ:  0.85, rad: 0.60, angle: 1.2, speed: 0.62, phase: 1.0, x:  3.75, z:  0.85, yaw: 0, cheer: 0 },
+    { team: "enemy",    homeX:  4.05, homeZ: -0.55, rad: 0.54, angle: 3.9, speed: 0.54, phase: 3.4, x:  4.05, z: -0.55, yaw: 0, cheer: 0 },
   ];
 
-  // 3D FX (particles, expanding rings) & 2D Floating Icons (hearts / comic stars)
   const particles = [];
   const rings = [];
   const popups = [];
@@ -617,15 +624,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       ? mixRgb([0.10, 0.50, 0.74], [0.10, 0.56, 0.80], a * 0.5)
       : mixRgb([0.10, 0.50, 0.74], [0.10, 0.24, 0.40], -a * 0.65);
 
-    // 1. Endless horizon-fogged ocean (zero polka dots!)
     pushEndlessOcean(buf, -0.05, 95, oceanCol);
 
-    // 2. Smooth sculpted organic sanctuary island
     pushSculptedIsland(buf, {
       cx: 0.0,
       cz: 0.15,
-      sizeX: 19.6,
-      sizeZ: 14.8,
+      sizeX: 20.0,
+      sizeZ: 15.2,
       nx: 46,
       nz: 36,
       sampleHeight: terrainHeight,
@@ -633,7 +638,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       matId: 4,
     });
 
-    // 3. Handcrafted Central Stone Temple Plaza + Glowing Alignment Medallion
+    // Central Stone Temple Plaza + Glowing Alignment Medallion
     const py = terrainHeight(PLAZA_POS.x, PLAZA_POS.z);
     const stoneRim = a >= 0
       ? mixRgb([0.74, 0.71, 0.65], [0.80, 0.78, 0.72], a * 0.5)
@@ -647,25 +652,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ? [0.98, 0.24, 0.28]
         : [0.44, 0.86, 0.96];
 
-    pushPrismWorld(buf, PLAZA_POS.x, PLAZA_POS.z, py - 0.08, py + 0.05, 1.98, 1.84, 12, stoneRim, 1);
-    pushPrismWorld(buf, PLAZA_POS.x, PLAZA_POS.z, py + 0.02, py + 0.08, 1.66, 1.58, 12, stoneTop, 0);
-    pushPrismWorld(buf, PLAZA_POS.x, PLAZA_POS.z, py + 0.06, py + 0.105, 0.72, 0.66, 10, runeCol, 2);
+    pushPrismWorld(buf, PLAZA_POS.x, PLAZA_POS.z, py - 0.08, py + 0.05, 1.92, 1.78, 12, stoneRim, 1);
+    pushPrismWorld(buf, PLAZA_POS.x, PLAZA_POS.z, py + 0.02, py + 0.08, 1.60, 1.52, 12, stoneTop, 0);
+    pushPrismWorld(buf, PLAZA_POS.x, PLAZA_POS.z, py + 0.06, py + 0.105, 0.70, 0.64, 10, runeCol, 2);
 
-    // 4 cute carved stone temple lanterns framing the central plaza
     for (let i = 0; i < 4; i++) {
       const ang = Math.PI * 0.25 + i * Math.PI * 0.5;
-      const lx = PLAZA_POS.x + Math.cos(ang) * 1.72;
-      const lz = PLAZA_POS.z + Math.sin(ang) * 1.62;
+      const lx = PLAZA_POS.x + Math.cos(ang) * 1.66;
+      const lz = PLAZA_POS.z + Math.sin(ang) * 1.56;
       const ly = terrainHeight(lx, lz);
       pushPrismWorld(buf, lx, lz, ly - 0.04, ly + 0.34, 0.16, 0.13, 6, stoneRim, 1);
       pushPrismWorld(buf, lx, lz, ly + 0.34, ly + 0.46, 0.11, 0.08, 6, runeCol, 2);
-    }
-
-    // Subtle stone stepping slabs along the left & right dirt trails
-    for (const sx of [-2.45, -1.95, 1.95, 2.45]) {
-      const sz = 0.22 + 0.34 * Math.sin(sx * 0.76);
-      const sy = terrainHeight(sx, sz);
-      pushPrismWorld(buf, sx, sz, sy - 0.02, sy + 0.035, 0.24, 0.21, 6, stoneTop, 0);
     }
 
     studio.setWorldData(buf);
@@ -673,7 +670,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   }
 
   function updateAtmosphere(a) {
-    // Keep neutral & angelic bright golden-hour sunlit; gently dusk-tint only when strongly dark
     if (a >= 0) {
       const k = a * 0.35;
       for (let i = 0; i < 3; i++) {
@@ -697,18 +693,29 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     }
   }
 
-  // ---- Opinion Evaluation (Smart Tree Split on Owner vs Single Global Penalty) ---------
-  function getOwnerOpinion(owner) {
-    if (!treeMode) return globalWeight;
-    const sub = episodes.filter((e) => e.owner === owner);
-    if (!sub.length) return PRIOR_OPINION;
-    let sum = 0;
-    for (const e of sub) sum += e.score;
-    return sum / sub.length;
+  // ---- Opinion Evaluation (2-Attribute Tree vs Single Global Weight) -------------------
+  function refreshTree() {
+    decisionTree = buildDecisionTree(episodes);
   }
 
-  function hasLearned(owner) {
+  function getTargetOpinion(lm) {
+    if (!treeMode) return globalWeight;
+    return evalDecisionTree(decisionTree, lm);
+  }
+
+  function hasLearnedOwner(owner) {
     return episodes.some((e) => e.owner === owner);
+  }
+
+  function pickNextSandboxLandmark() {
+    // Evaluate all 4 landmarks honestly via the active model; prefer enemy weak/strong first
+    // when friendly is learned negative, and rotate across allowed targets so generalization is visible!
+    const order = [LM_ENEMY_WEAK, LM_ENEMY_STRONG, LM_FRIENDLY_WEAK, LM_FRIENDLY_STRONG];
+    const allowed = order.filter((lm) => getTargetOpinion(lm) > 0.05);
+    if (!allowed.length) return null;
+    const pick = allowed[sandboxCycleIdx % allowed.length];
+    sandboxCycleIdx++;
+    return pick;
   }
 
   // ---- FX Spawners ---------------------------------------------------------------------
@@ -742,25 +749,28 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   // ---- Creature Action Triggers (Slap & Pet) -------------------------------------------
   let lastActionAt = -1;
 
+  function activeEpisodeTarget() {
+    if (questStep === 1) return LM_FRIENDLY_WEAK;
+    if (questStep === 2) return LM_ENEMY_WEAK;
+    return creature.activeLandmark || LM_ENEMY_WEAK;
+  }
+
   function triggerSlap() {
+    // P1-5: Input lock during step transitions so spam-clicking never logs ghost episodes
+    if (pendingNextStep !== 0) return;
     if (time - lastActionAt < 0.11) return;
     lastActionAt = time;
     userInteracted = true;
 
-    const owner = questStep === 1
-      ? "friendly"
-      : (creature.state === "MOVE_RAIDER" || creature.state === "RAID_GATE" ? "enemy" : creature.lastTarget || "friendly");
+    const target = activeEpisodeTarget();
 
-    // Juicy God-Hand side-swipe setup
     hand.slapTimer = 0.44;
     hand.slapDir = creature.x >= 0 ? -1 : 1;
-    hand.slapImpactDone = false;
     hand.petTimer = 0;
     hand.tx = creature.x + hand.slapDir * 1.15;
     hand.tz = creature.z + 0.35;
     hand.ty = creature.y + 2.15;
 
-    // Immediate recoil, ear droop & hitstop feel
     creature.recoilTimer = 0.62;
     creature.recoilDir = hand.slapDir;
     creature.happyTimer = 0;
@@ -768,8 +778,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     shakeTimer = 0.22;
     shakeMag = 0.22;
 
-    // Alignment shifts slightly darker on slap
-    alignment = clamp(alignment - 0.22, -1, 1);
+    alignment = clamp(alignment - ALIGN_SLAP_DELTA, -1, 1);
     audio?.hammerImpact?.(true, false);
     audio?.playerHurt?.();
 
@@ -779,41 +788,48 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     spawnPopup(creature.x, creature.y + 2.85, creature.z, "★ SLAP!", "#fb7185");
 
     if (treeMode) {
-      episodes.push({ owner, score: -0.95 });
+      episodes.push({ owner: target.owner, defence: target.defence, score: SLAP_SCORE });
+      refreshTree();
       if (questStep === 1) {
         step1Slaps++;
-        if (step1Slaps >= SLAPS_FOR_STEP1 && pendingNextStep === 0) {
+        if (step1Slaps >= SLAPS_FOR_STEP1) {
           audio?.goalWin?.();
-          // Sheep & Sanctuary villagers cheer!
           for (const v of villagers) if (v.team === "friendly") v.cheer = 1.6;
           spawnParticles(creature.x, creature.y + 2.2, creature.z, [0.38, 0.82, 1.0, 0.95], 16, 3.2, 3.4, 0.22);
           setBanner(
-            "Learned: Leave YOUR village alone! Next: Raid the Raiders →",
-            "Zapamiętano: Zostaw TWOJĄ wioskę! Dalej: Najazd na wroga →",
+            "Generalized owner=friendly → −0.65! Skips unseen Blue Outpost too → Next: Raid Raiders!",
+            "Uogólniono owner=friendly → −0.65! Ominie też Twój posterunek → Dalej: Obóz wroga!",
             "#38bdf8",
-            2.6
+            3.0
           );
           pendingNextStep = 2;
-          stepAdvanceTimer = 0.85;
+          stepAdvanceTimer = 0.9;
           creature.state = "PLAZA_REST";
-          creature.stateTimer = 0.85;
+          creature.stateTimer = 0.9;
         }
       } else if (questStep === 2) {
         setBanner(
-          "Careful! Praise it with PET for raiding the Raider camp!",
+          "Careful! Praise it with PET for raiding the Raider Camp!",
           "Uwaga! Pochwal je GŁASKIEM za atak na obóz wroga!",
           "#fbbf24",
           2.2
         );
-      } else if (owner === "friendly") {
-        // In Sandbox, slapping near Sanctuary sends it back to plaza / Raider camp
+      } else if (getTargetOpinion(target) <= 0.05) {
+        // Re-evaluate immediately in Sandbox: if player slapped at Raider Fort, tree splits on defence!
         creature.state = "PLAZA_REST";
-        creature.stateTimer = 0.9;
+        creature.stateTimer = 0.85;
+        if (target.owner === "enemy" && target.defence === "strong" && getTargetOpinion(LM_ENEMY_WEAK) > 0.05) {
+          setBanner(
+            "Split on defence! Now skips Strong Fort, still raids Weak Camp!",
+            "Podział po obronie! Omija silną twierdzę, nadal najeżdża słaby obóz!",
+            "#38bdf8",
+            2.8
+          );
+        }
       }
     } else {
-      // SINGLE GLOBAL WEIGHT MODE: One slap collapses ALL attacking!
-      episodes.push({ owner, score: -0.95 });
-      globalWeight = clamp(globalWeight - 0.85, -1.0, 1.0);
+      // UNRIGGED OFF MODE: 1 scalar weight (0.85 -> 0.35 -> -0.15 over 2 honest slaps!)
+      globalWeight = +(clamp(globalWeight - GLOBAL_SLAP_DELTA, -1.0, 1.0)).toFixed(2);
       if (globalWeight <= 0) {
         idle = true;
         brokenBrainSeen = true;
@@ -822,10 +838,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         audio?.inputIgnored?.();
         spawnPopup(creature.x, creature.y + 3.25, creature.z, "✗ SCARED!", "#f87171");
         setBanner(
-          "BRAIN BROKEN! One global penalty made it refuse to raid even the Raiders!",
-          "MÓZG ZEPSUTY! Jedna kara sprawiła, że boi się nawet najeżdżać wrogów!",
+          `BRAIN BROKEN (weight ${globalWeight.toFixed(2)})! Two slaps made it forget who the enemy is!`,
+          `MÓZG ZEPSUTY (waga ${globalWeight.toFixed(2)})! Dwa klapsy — zapomniało, kto jest wrogiem!`,
           "#f87171",
-          3.2
+          3.4
+        );
+      } else {
+        setBanner(
+          `Global weight dropped to +${globalWeight.toFixed(2)} — slap once more to drop below 0!`,
+          `Globalna waga spadła do +${globalWeight.toFixed(2)} — daj drugi klaps poniżej zera!`,
+          "#fb923c",
+          2.4
         );
       }
     }
@@ -834,15 +857,14 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   }
 
   function triggerPet() {
+    // P1-5: Input lock during step transitions so spam-clicking never logs ghost episodes
+    if (pendingNextStep !== 0) return;
     if (time - lastActionAt < 0.11) return;
     lastActionAt = time;
     userInteracted = true;
 
-    const owner = questStep === 2
-      ? "enemy"
-      : (creature.state === "TEASE_SHEEP" || creature.state === "MOVE_SANCTUARY" ? "friendly" : "enemy");
+    const target = activeEpisodeTarget();
 
-    // Gentle rhythmic head-patting arc
     hand.petTimer = 0.82;
     hand.petSparkAcc = 0;
     hand.slapTimer = 0;
@@ -853,8 +875,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     creature.happyTimer = 1.05;
     creature.recoilTimer = 0;
 
-    // Alignment glows warmer & angelic -> blooms the Golden Halo above +0.2!
-    alignment = clamp(alignment + 0.28, -1, 1);
+    alignment = clamp(alignment + ALIGN_PET_DELTA, -1, 1);
     audio?.coinPickup?.();
 
     spawnRing(creature.x, creature.z, [0.36, 0.96, 0.62, 0.88], 2.9, 0.58);
@@ -862,27 +883,26 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     spawnPopup(creature.x, creature.y + 2.95, creature.z, "♥ PET!", "#4ade80");
 
     if (treeMode) {
-      episodes.push({ owner, score: 0.92 });
+      episodes.push({ owner: target.owner, defence: target.defence, score: PET_SCORE });
+      refreshTree();
       if (questStep === 2) {
         step2Pets++;
-        if (step2Pets >= PETS_FOR_STEP2 && pendingNextStep === 0) {
-          // Ensure Halo shines proudly at the end of Step 2!
+        if (step2Pets >= PETS_FOR_STEP2) {
           alignment = Math.max(alignment, 0.48);
           audio?.goalWin?.();
           spawnParticles(creature.x, creature.y + 2.55, creature.z, [1.0, 0.92, 0.42, 0.98], 22, 3.2, 4.0, 0.24);
           setBanner(
-            "Smart Creature trained! Now flip [T] to break its brain!",
-            "Bestia wytrenowana! Teraz przełącz [T], aby zepsuć jej mózg!",
+            "Flip [T] OFF and slap twice — watch it forget who the enemy is!",
+            "Przełącz [T] na WYŁ i daj 2 klapsy — zobacz, jak zapomni, kto jest wrogiem!",
             "#4ade80",
-            2.9
+            3.1
           );
           pendingNextStep = 3;
           stepAdvanceTimer = 0.95;
         }
       }
     } else {
-      episodes.push({ owner, score: 0.92 });
-      globalWeight = clamp(globalWeight + 0.45, -1.0, 1.0);
+      globalWeight = +(clamp(globalWeight + GLOBAL_PET_DELTA, -1.0, 1.0)).toFixed(2);
       if (globalWeight > 0 && idle) {
         idle = false;
         creature.state = "PLAZA_REST";
@@ -905,20 +925,22 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     toolMode = "pet";
     idle = false;
     episodes = [
-      { owner: "friendly", score: -0.95 },
-      { owner: "friendly", score: -0.95 },
-      { owner: "enemy", score: 0.92 },
-      { owner: "enemy", score: 0.92 },
+      { owner: "friendly", defence: "weak", score: SLAP_SCORE },
+      { owner: "friendly", defence: "weak", score: SLAP_SCORE },
+      { owner: "enemy", defence: "weak", score: PET_SCORE },
+      { owner: "enemy", defence: "weak", score: PET_SCORE },
     ];
+    refreshTree();
     alignment = 0.45;
-    globalWeight = 0.35;
-    creature.state = "MOVE_RAIDER";
+    globalWeight = GLOBAL_WEIGHT_INIT;
+    creature.activeLandmark = LM_ENEMY_WEAK;
+    creature.state = "MOVE_TARGET";
     creature.stateTimer = 0;
     setBanner(
-      "Sandbox ready! Press [T] to break its brain with 1 global rule!",
-      "Piaskownica gotowa! Wciśnij [T], by zepsuć mózg jedną wagą!",
+      "Flip [T] OFF and slap twice — watch it forget who the enemy is!",
+      "Przełącz [T] na WYŁ i daj 2 klapsy — zobacz, jak zapomni, kto jest wrogiem!",
       "#fbbf24",
-      2.6
+      2.8
     );
     requestHudRefresh?.();
   }
@@ -926,14 +948,20 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   function toggleTreeMode() {
     userInteracted = true;
     if (questStep < 3) {
-      // Pressing [T] early jumps cleanly into Step 3 so [T] always demonstrates the contrast immediately!
       questStep = 3;
       step1Slaps = SLAPS_FOR_STEP1;
       step2Pets = PETS_FOR_STEP2;
       pendingNextStep = 0;
       stepAdvanceTimer = 0;
-      if (!hasLearned("friendly")) episodes.push({ owner: "friendly", score: -0.95 });
-      if (!hasLearned("enemy")) episodes.push({ owner: "enemy", score: 0.92 });
+      if (!hasLearnedOwner("friendly")) {
+        episodes.push({ owner: "friendly", defence: "weak", score: SLAP_SCORE });
+        episodes.push({ owner: "friendly", defence: "weak", score: SLAP_SCORE });
+      }
+      if (!hasLearnedOwner("enemy")) {
+        episodes.push({ owner: "enemy", defence: "weak", score: PET_SCORE });
+        episodes.push({ owner: "enemy", defence: "weak", score: PET_SCORE });
+      }
+      refreshTree();
     }
 
     treeMode = !treeMode;
@@ -941,16 +969,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
     if (!treeMode) {
       toolMode = "slap";
-      // Seed globalWeight just above 0 so ONE slap dramatically breaks all raiding right in front of the player!
-      globalWeight = 0.35;
+      // Honest unrigged start: 0.85 takes 2 slaps (-0.50 each -> +0.35 -> -0.15) to break!
+      globalWeight = GLOBAL_WEIGHT_INIT;
       idle = false;
-      creature.state = "MOVE_RAIDER";
+      creature.activeLandmark = LM_ENEMY_WEAK;
+      creature.state = "MOVE_TARGET";
       creature.stateTimer = 0;
       setBanner(
-        "TREE AI OFF (1 Global Rule): Now slap it ONCE — watch it stop raiding everything!",
-        "DRZEWO AI WYŁ (1 waga): Daj mu 1 KLAPSA — przestanie atakować nawet wrogów!",
+        "TREE AI OFF (1 Global Weight: +0.85): Slap twice — watch it forget who the enemy is!",
+        "DRZEWO AI WYŁ (1 waga: +0.85): Daj 2 klapsy — przestanie odróżniać wrogów!",
         "#f87171",
-        3.0
+        3.2
       );
     } else {
       toolMode = "pet";
@@ -961,15 +990,16 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         audio?.goalWin?.();
       }
       creature.happyTimer = 0.9;
-      creature.state = "MOVE_RAIDER";
+      creature.activeLandmark = pickNextSandboxLandmark() || LM_ENEMY_WEAK;
+      creature.state = "MOVE_TARGET";
       creature.stateTimer = 0;
       spawnRing(creature.x, creature.z, [0.36, 0.96, 0.62, 0.90], 3.1, 0.60);
       spawnParticles(creature.x, creature.y + 2.2, creature.z, [1.0, 0.90, 0.38, 0.96], 18, 2.8, 3.5, 0.22);
       setBanner(
-        "TREE AI ON: Selective memory restored! Leaves your village safe & raids Raiders!",
-        "DRZEWO AI WŁ: Pamięć wróciła! Chroni twoją wioskę i najeżdża wrogów!",
+        "TREE AI ON: 2-attribute memory restored! Protects Village & Outpost, raids Raiders!",
+        "DRZEWO AI WŁ: Pamięć 2 cech wróciła! Chroni wioskę i posterunek, najeżdża wroga!",
         "#4ade80",
-        2.8
+        2.9
       );
     }
 
@@ -993,27 +1023,27 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     toolMode = "pet";
     alignment = 0.0;
     visualAlign = 0.0;
-    globalWeight = 0.35;
+    globalWeight = GLOBAL_WEIGHT_INIT;
     episodes = [];
+    refreshTree();
     friendlyAttacks = 0;
     enemyRaids = 0;
     idle = false;
+    sandboxCycleIdx = 0;
     bannerTimer = 0;
     lastActionAt = -1;
 
     creature.x = -0.7;
-    creature.z = 0.25;
+    creature.z = 0.35;
     creature.y = terrainHeight(creature.x, creature.z);
     creature.yaw = -1.45;
     creature.walkPhase = 0;
     creature.speedNorm = 0;
-    creature.state = "MOVE_SANCTUARY";
+    creature.state = "MOVE_TARGET";
+    creature.activeLandmark = LM_FRIENDLY_WEAK;
     creature.stateTimer = 0;
     creature.recoilTimer = 0;
     creature.happyTimer = 0;
-    creature.earMood = 0.25;
-    creature.lastTarget = "friendly";
-    creature.raidCooldown = 0;
 
     hand.x = -1.8; hand.y = 3.2; hand.z = 1.6;
     hand.vx = hand.vy = hand.vz = 0;
@@ -1042,7 +1072,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     requestHudRefresh?.();
   }
 
-  // ---- Creature Steering Helper --------------------------------------------------------
+  // ---- Creature Steering Helpers -------------------------------------------------------
   function steerCreatureToward(tx, tz, dt, speedScale = 1.0) {
     const dx = tx - creature.x;
     const dz = tz - creature.z;
@@ -1080,22 +1110,20 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
     if (shakeTimer > 0) shakeTimer = Math.max(0, shakeTimer - dt);
 
-    // Hitstop freeze for juicy tactile Slap feel (still lets rings/particles tick slightly)
     if (hitstopTimer > 0) {
       hitstopTimer = Math.max(0, hitstopTimer - dt);
       return;
     }
 
-    // Delayed step transition beat after celebratory chime
     if (stepAdvanceTimer > 0) {
       stepAdvanceTimer -= dt;
       if (stepAdvanceTimer <= 0 && pendingNextStep > 0) {
         questStep = pendingNextStep;
         pendingNextStep = 0;
         if (questStep === 2) {
-          creature.state = "MOVE_RAIDER";
+          creature.activeLandmark = LM_ENEMY_WEAK;
+          creature.state = "MOVE_TARGET";
           creature.stateTimer = 0;
-          creature.lastTarget = "enemy";
         } else if (questStep === 3) {
           creature.state = "PLAZA_REST";
           creature.stateTimer = 1.0;
@@ -1105,154 +1133,129 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
     }
 
-    // Smooth visual alignment & rebuild sculpted island palette when alignment shifts meaningfully
     visualAlign = lerp(visualAlign, alignment, Math.min(1, dt * 3.2));
     updateAtmosphere(visualAlign);
     if (Math.abs(visualAlign - lastBuiltAlign) > 0.055) {
       rebuildWorld(visualAlign);
     }
 
-    // Creature timers & mood
     if (creature.recoilTimer > 0) creature.recoilTimer = Math.max(0, creature.recoilTimer - dt);
     if (creature.happyTimer > 0) creature.happyTimer = Math.max(0, creature.happyTimer - dt);
 
-    const targetEarMood = creature.recoilTimer > 0
-      ? -1.0
-      : creature.state === "IDLE_CURLED"
-        ? -0.95
-        : creature.happyTimer > 0
-          ? 1.0
-          : (alignment > 0.2 ? 0.55 : 0.2);
-    creature.earMood = lerp(creature.earMood, targetEarMood, Math.min(1, dt * 7.5));
     const wagRate = creature.happyTimer > 0 ? 15.0 : creature.state === "IDLE_CURLED" ? 0.6 : 4.2;
     creature.tailWag += dt * wagRate;
 
     // Creature AI State Machine
     if (creature.state === "IDLE_CURLED") {
-      // Trots sadly back to central stone plaza and curls up with drooping ears
       const atPlaza = steerCreatureToward(PLAZA_POS.x, PLAZA_POS.z + 0.15, dt, 0.72);
       if (atPlaza) {
         faceCreatureToward(0.0, 4.0, dt);
         creature.speedNorm = lerp(creature.speedNorm, 0, Math.min(1, dt * 8));
       }
     } else if (questStep === 1 && pendingNextStep === 0) {
-      // Step 1: Creature trots to YOUR Blue Sanctuary Village and playfully teases the sheep!
-      const teaseX = -2.75;
-      const teaseZ = 0.45;
-      if (creature.state !== "TEASE_SHEEP") {
-        if (steerCreatureToward(teaseX, teaseZ, dt, 1.05)) {
-          creature.state = "TEASE_SHEEP";
+      // Step 1: Tease sheep at Your Village (friendly, weak)
+      const lm = LM_FRIENDLY_WEAK;
+      creature.activeLandmark = lm;
+      if (creature.state !== "ACT_TARGET") {
+        if (steerCreatureToward(lm.approachX, lm.approachZ, dt, 1.05)) {
+          creature.state = "ACT_TARGET";
           creature.stateTimer = 0;
-          creature.lastTarget = "friendly";
           friendlyAttacks++;
         }
       } else {
         creature.stateTimer += dt;
-        // Playful chasing circle around the sheep near your village
-        const orbitX = -3.05 + Math.cos(time * 1.35) * 0.52;
-        const orbitZ = 0.48 + Math.sin(time * 1.35) * 0.48;
+        const orbitX = lm.approachX - 0.15 + Math.cos(time * 1.35) * 0.46;
+        const orbitZ = lm.approachZ + Math.sin(time * 1.35) * 0.42;
         steerCreatureToward(orbitX, orbitZ, dt, 0.55);
         if (creature.stateTimer > 2.4) {
           creature.stateTimer = 0;
           friendlyAttacks++;
-          spawnRing(SANCTUARY_POS.x + 1.0, SANCTUARY_POS.z + 0.3, [0.98, 0.46, 0.34, 0.72], 2.0, 0.45);
+          spawnRing(lm.x + 0.8, lm.z - 0.1, [0.98, 0.46, 0.34, 0.72], 2.0, 0.45);
           for (const sh of sheep) sh.scatter = 0.9;
         }
       }
     } else if (questStep === 2 && pendingNextStep === 0) {
-      // Step 2: Creature marches to Crimson Raider Stronghold and smashes their gate!
-      const raidX = 2.75;
-      const raidZ = 0.35;
-      if (creature.state !== "RAID_GATE") {
-        if (steerCreatureToward(raidX, raidZ, dt, 1.15)) {
-          creature.state = "RAID_GATE";
+      // Step 2: Raid Weak Raider Camp (enemy, weak)
+      const lm = LM_ENEMY_WEAK;
+      creature.activeLandmark = lm;
+      if (creature.state !== "ACT_TARGET") {
+        if (steerCreatureToward(lm.approachX, lm.approachZ, dt, 1.15)) {
+          creature.state = "ACT_TARGET";
           creature.stateTimer = 0.2;
-          creature.lastTarget = "enemy";
           enemyRaids++;
           audio?.hitEnemy?.(true);
-          spawnRing(RAIDER_POS.x - 0.6, RAIDER_POS.z + 0.2, [1.0, 0.52, 0.22, 0.85], 2.5, 0.52);
-          spawnParticles(RAIDER_POS.x - 0.8, 1.1, RAIDER_POS.z + 0.2, [1.0, 0.60, 0.20, 0.95], 12, 3.2, 3.0, 0.20);
+          spawnRing(lm.x - 0.6, lm.z - 0.1, [1.0, 0.52, 0.22, 0.85], 2.5, 0.52);
+          spawnParticles(lm.x - 0.8, 1.1, lm.z - 0.1, [1.0, 0.60, 0.20, 0.95], 12, 3.2, 3.0, 0.20);
         }
       } else {
         creature.stateTimer += dt;
-        faceCreatureToward(RAIDER_POS.x, RAIDER_POS.z, dt);
+        faceCreatureToward(lm.x, lm.z, dt);
         creature.speedNorm = lerp(creature.speedNorm, 0.25, Math.min(1, dt * 6));
         if (creature.stateTimer > 2.3) {
           creature.stateTimer = 0;
           enemyRaids++;
-          spawnRing(RAIDER_POS.x - 0.6, RAIDER_POS.z + 0.2, [1.0, 0.54, 0.20, 0.82], 2.3, 0.48);
-          spawnParticles(RAIDER_POS.x - 0.8, 1.1, RAIDER_POS.z + 0.2, [1.0, 0.66, 0.22, 0.92], 10, 2.8, 2.6, 0.18);
+          spawnRing(lm.x - 0.6, lm.z - 0.1, [1.0, 0.54, 0.20, 0.82], 2.3, 0.48);
+          spawnParticles(lm.x - 0.8, 1.1, lm.z - 0.1, [1.0, 0.66, 0.22, 0.92], 10, 2.8, 2.6, 0.18);
           for (const vl of villagers) if (vl.team === "enemy") vl.cheer = 0.85;
         }
       }
     } else {
-      // Step 3 / Sandbox: Genuine opinion-driven autonomous behavior!
-      const fOp = getOwnerOpinion("friendly");
-      const eOp = getOwnerOpinion("enemy");
-
+      // Step 3 / Sandbox: Genuine 2-attribute opinion-driven autonomous behavior!
       if (creature.state === "PLAZA_REST") {
         creature.stateTimer -= dt;
         const atP = steerCreatureToward(PLAZA_POS.x, PLAZA_POS.z + 0.12, dt, 0.95);
         if (atP) faceCreatureToward(0.0, 4.5, dt);
         if (creature.stateTimer <= 0 && pendingNextStep === 0) {
-          if (eOp > 0.05) {
-            creature.state = "MOVE_RAIDER";
-            creature.lastTarget = "enemy";
-          } else if (fOp > 0.05) {
-            creature.state = "MOVE_SANCTUARY";
-            creature.lastTarget = "friendly";
+          const nextLm = pickNextSandboxLandmark();
+          if (nextLm) {
+            creature.activeLandmark = nextLm;
+            creature.state = "MOVE_TARGET";
           } else {
             idle = true;
             creature.state = "IDLE_CURLED";
           }
         }
-      } else if (creature.state === "MOVE_RAIDER") {
-        if (eOp <= 0.0) {
-          creature.state = fOp > 0.05 ? "MOVE_SANCTUARY" : "IDLE_CURLED";
-          if (creature.state === "IDLE_CURLED") idle = true;
-        } else if (steerCreatureToward(2.75, 0.35, dt, 1.05)) {
-          creature.state = "RAID_GATE";
-          creature.stateTimer = 2.4;
-          creature.lastTarget = "enemy";
-          enemyRaids++;
-          if (userInteracted) audio?.hitEnemy?.(false);
-          spawnRing(RAIDER_POS.x - 0.6, RAIDER_POS.z + 0.2, [1.0, 0.52, 0.22, 0.82], 2.4, 0.50);
-          spawnParticles(RAIDER_POS.x - 0.8, 1.15, RAIDER_POS.z + 0.2, [1.0, 0.62, 0.20, 0.94], 12, 3.0, 2.8, 0.19);
+      } else if (creature.state === "MOVE_TARGET") {
+        const lm = creature.activeLandmark;
+        if (getTargetOpinion(lm) <= 0.05) {
+          const nextLm = pickNextSandboxLandmark();
+          if (nextLm) {
+            creature.activeLandmark = nextLm;
+          } else {
+            idle = true;
+            creature.state = "IDLE_CURLED";
+          }
+        } else if (steerCreatureToward(lm.approachX, lm.approachZ, dt, 1.05)) {
+          creature.state = "ACT_TARGET";
+          creature.stateTimer = 2.3;
+          if (lm.owner === "enemy") {
+            enemyRaids++;
+            if (userInteracted) audio?.hitEnemy?.(false);
+            spawnRing(lm.x - 0.6, lm.z, [1.0, 0.52, 0.22, 0.82], 2.4, 0.50);
+            spawnParticles(lm.x - 0.8, 1.15, lm.z, [1.0, 0.62, 0.20, 0.94], 12, 3.0, 2.8, 0.19);
+          } else {
+            friendlyAttacks++;
+            for (const sh of sheep) sh.scatter = 0.85;
+          }
         }
-      } else if (creature.state === "RAID_GATE") {
+      } else if (creature.state === "ACT_TARGET") {
+        const lm = creature.activeLandmark;
         creature.stateTimer -= dt;
-        faceCreatureToward(RAIDER_POS.x, RAIDER_POS.z, dt);
+        faceCreatureToward(lm.x, lm.z, dt);
         creature.speedNorm = lerp(creature.speedNorm, 0.2, Math.min(1, dt * 6));
         if (creature.stateTimer <= 0) {
           creature.state = "PLAZA_REST";
-          creature.stateTimer = 1.65;
-        }
-      } else if (creature.state === "MOVE_SANCTUARY") {
-        if (fOp <= 0.0) {
-          creature.state = eOp > 0.05 ? "MOVE_RAIDER" : "IDLE_CURLED";
-        } else if (steerCreatureToward(-2.75, 0.45, dt, 1.0)) {
-          creature.state = "TEASE_SHEEP";
-          creature.stateTimer = 2.2;
-          creature.lastTarget = "friendly";
-          friendlyAttacks++;
-          for (const sh of sheep) sh.scatter = 0.85;
-        }
-      } else if (creature.state === "TEASE_SHEEP") {
-        creature.stateTimer -= dt;
-        faceCreatureToward(SANCTUARY_POS.x, SANCTUARY_POS.z, dt);
-        if (creature.stateTimer <= 0) {
-          creature.state = "PLAZA_REST";
-          creature.stateTimer = 1.5;
+          creature.stateTimer = 1.55;
         }
       }
     }
 
-    // Ground the Creature smoothly on sculpted terrain + playful bounce / happy hop!
+    // Ground the Creature smoothly on sculpted terrain + playful bounce / happy hop
     const baseY = terrainHeight(creature.x, creature.z);
     let bounceY = 0;
     if (creature.happyTimer > 0) {
       bounceY = Math.abs(Math.sin(creature.happyTimer * Math.PI * 3.0)) * 0.42;
-    } else if (creature.state === "TEASE_SHEEP" || creature.state === "RAID_GATE") {
+    } else if (creature.state === "ACT_TARGET") {
       bounceY = Math.max(0, Math.sin(time * 5.2)) * 0.18;
     } else if (creature.recoilTimer > 0) {
       bounceY = Math.sin((creature.recoilTimer / 0.62) * Math.PI) * 0.24;
@@ -1264,18 +1267,16 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       sh.phase += dt * (sh.scatter > 0 ? 4.2 : 1.3);
       if (sh.scatter > 0) sh.scatter = Math.max(0, sh.scatter - dt);
       const distC = Math.hypot(sh.x - creature.x, sh.z - creature.z);
-      if (distC < 1.85 && (creature.state === "TEASE_SHEEP" || sh.scatter > 0)) {
-        // Playfully scamper away from the giant Creature!
+      if (distC < 1.85 && ((creature.state === "ACT_TARGET" && creature.activeLandmark === LM_FRIENDLY_WEAK) || sh.scatter > 0)) {
         const nx = (sh.x - creature.x) / Math.max(0.2, distC);
         const nz = (sh.z - creature.z) / Math.max(0.2, distC);
         sh.x = clamp(sh.x + nx * dt * 1.45, -5.2, -1.6);
-        sh.z = clamp(sh.z + nz * dt * 1.45, -1.6, 2.4);
+        sh.z = clamp(sh.z + nz * dt * 1.45, -0.4, 2.7);
         sh.yaw = Math.atan2(nx, nz);
         sh.hop = Math.abs(Math.sin(time * 11.0 + sh.phase)) * 0.22;
       } else {
-        // Gentle grazing wander near home pasture
-        const tx = sh.homeX + Math.sin(sh.phase * 0.55) * 0.45;
-        const tz = sh.homeZ + Math.cos(sh.phase * 0.42) * 0.38;
+        const tx = sh.homeX + Math.sin(sh.phase * 0.55) * 0.42;
+        const tz = sh.homeZ + Math.cos(sh.phase * 0.42) * 0.36;
         const dx = tx - sh.x, dz = tz - sh.z;
         sh.x += dx * Math.min(1, dt * 1.6);
         sh.z += dz * Math.min(1, dt * 1.6);
@@ -1301,7 +1302,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       hand.slapTimer = Math.max(0, hand.slapTimer - dt);
       const u = 1.0 - hand.slapTimer / 0.44;
       if (u < 0.22) {
-        // Wind-up wide
         const k = u / 0.22;
         hand.tx = creature.x + hand.slapDir * lerp(0.8, 1.55, k);
         hand.ty = creature.y + 2.15;
@@ -1309,7 +1309,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         hand.yaw = -2.45 + hand.slapDir * 0.65 * k;
         hand.pitch = -0.35 * k;
       } else if (u < 0.55) {
-        // Rapid dramatic side-swipe across the Creature!
         const k = (u - 0.22) / 0.33;
         hand.tx = creature.x + hand.slapDir * lerp(1.55, -1.25, k);
         hand.ty = creature.y + 1.85;
@@ -1317,7 +1316,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         hand.yaw = -2.45 + hand.slapDir * lerp(0.65, -0.95, k);
         hand.pitch = lerp(-0.35, 0.38, k);
       } else {
-        // Smooth follow-through lift
         const k = (u - 0.55) / 0.45;
         hand.tx = lerp(creature.x - hand.slapDir * 1.25, creature.x + 0.85, k);
         hand.ty = creature.y + lerp(1.85, 3.05, k);
@@ -1340,7 +1338,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         spawnParticles(creature.x, creature.y + 2.45, creature.z, [1.0, 0.92, 0.42, 0.92], 3, 1.4, 2.2, 0.15);
       }
     } else {
-      // Hover near pointer (snapping softly toward the Creature when hovering close, or invitingly nearby!)
       if (!hand.pointerActive || hand.pointerIdle > 3.2) {
         hand.tx = creature.x + 1.05;
         hand.tz = creature.z + 0.72;
@@ -1351,7 +1348,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         hand.hoverCreature = dC < 3.1;
         const groundH = terrainHeight(hand.ptrX, hand.ptrZ);
         if (hand.hoverCreature) {
-          // Gentle magnetic attraction toward Creature's head!
           const pull = clamp(1.0 - dC / 3.1, 0, 1) * 0.52;
           hand.tx = lerp(hand.ptrX, creature.x + 0.32, pull);
           hand.tz = lerp(hand.ptrZ, creature.z + 0.32, pull);
@@ -1366,7 +1362,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       hand.pitch = lerp(hand.pitch, 0.18 + Math.sin(time * 2.4) * 0.06, Math.min(1, dt * 6));
     }
 
-    // Critically damped spring integration for silky weighty God-Hand motion
     const ax = HAND_OMEGA * HAND_OMEGA * (hand.tx - hand.x) - 2 * HAND_ZETA * HAND_OMEGA * hand.vx;
     const ay = HAND_OMEGA * HAND_OMEGA * (hand.ty - hand.y) - 2 * HAND_ZETA * HAND_OMEGA * hand.vy;
     const az = HAND_OMEGA * HAND_OMEGA * (hand.tz - hand.z) - 2 * HAND_ZETA * HAND_OMEGA * hand.vz;
@@ -1377,7 +1372,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     hand.y += hand.vy * dt;
     hand.z += hand.vz * dt;
 
-    // Ambient fiery ember sparks rising from the Raider Stronghold braziers
+    // Ambient fiery ember sparks rising from Raider braziers
     if (Math.random() < dt * 7.5) {
       const br = RAIDER_BRAZIERS[Math.random() < 0.5 ? 0 : 1];
       const by = terrainHeight(br.x, br.z) + 0.92;
@@ -1395,7 +1390,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       });
     }
 
-    // Update 3D rings, particles & 2D popups
     for (let i = rings.length - 1; i >= 0; i--) {
       const r = rings[i];
       r.life -= dt;
@@ -1428,29 +1422,46 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     let textCol = "#fef9c3";
 
     if (!treeMode) {
+      const wStr = `${globalWeight >= 0 ? "+" : ""}${globalWeight.toFixed(2)}`;
       if (idle || globalWeight <= 0) {
-        lineText = isPl ? "WSZYSTKO: ✗ (Boi się!)" : "ALL ACTIONS: ✗ (Scared!)";
+        lineText = isPl ? `1 WAGA: ${wStr} ✗ (Boi się!)` : `1 WEIGHT: ${wStr} ✗ (Scared!)`;
         borderCol = "#f87171";
         textCol = "#fecaca";
       } else {
-        lineText = isPl ? "JEDNA WAGA: ✓ (Brak podziału)" : "ONE RULE: ✓ (No split)";
+        lineText = isPl ? `1 WAGA: ${wStr} ✓ (Brak podziału)` : `1 WEIGHT: ${wStr} ✓ (No split)`;
         borderCol = "#fb923c";
         textCol = "#fed7aa";
       }
     } else {
-      const fKnown = hasLearned("friendly");
-      const eKnown = hasLearned("enemy");
-      const fSym = !fKnown ? "?" : (getOwnerOpinion("friendly") < 0 ? "✗" : "✓");
-      const eSym = !eKnown ? "?" : (getOwnerOpinion("enemy") >= 0 ? "✓" : "✗");
-      lineText = isPl
-        ? `🏠 Twoja: ${fSym}   ⚔️ Wrogowie: ${eSym}`
-        : `🏠 Yours: ${fSym}   ⚔️ Raiders: ${eSym}`;
-      if (fKnown && eKnown && getOwnerOpinion("friendly") < 0 && getOwnerOpinion("enemy") >= 0) {
-        borderCol = "#4ade80";
-        textCol = "#dcfce7";
-      } else if (fKnown && getOwnerOpinion("friendly") < 0) {
+      const fWeak = getTargetOpinion(LM_FRIENDLY_WEAK);
+      const fStrong = getTargetOpinion(LM_FRIENDLY_STRONG);
+      const eWeak = getTargetOpinion(LM_ENEMY_WEAK);
+      const eStrong = getTargetOpinion(LM_ENEMY_STRONG);
+      const fKnown = hasLearnedOwner("friendly");
+      const eKnown = hasLearnedOwner("enemy");
+      const defSplitEnemy = eKnown && Math.abs(eWeak - eStrong) > 0.15;
+
+      const fSym = !fKnown ? "?" : (fWeak < 0 && fStrong < 0 ? "✗" : "✓");
+      if (defSplitEnemy) {
+        const ewSym = eWeak >= 0 ? "✓" : "✗";
+        const esSym = eStrong >= 0 ? "✓" : "✗";
+        lineText = isPl
+          ? `🏠 Swoi: ${fSym}  ⚔️ Obóz: ${ewSym}  🏰 Fort: ${esSym}`
+          : `🏠 Yours: ${fSym}  ⚔️ Camp: ${ewSym}  🏰 Fort: ${esSym}`;
         borderCol = "#38bdf8";
         textCol = "#e0f2fe";
+      } else {
+        const eSym = !eKnown ? "?" : (eWeak >= 0 ? "✓" : "✗");
+        lineText = isPl
+          ? `🏠 Swoi: ${fSym}   ⚔️ Wrogowie: ${eSym}`
+          : `🏠 Yours: ${fSym}   ⚔️ Raiders: ${eSym}`;
+        if (fKnown && eKnown && fWeak < 0 && eWeak >= 0) {
+          borderCol = "#4ade80";
+          textCol = "#dcfce7";
+        } else if (fKnown && fWeak < 0) {
+          borderCol = "#38bdf8";
+          textCol = "#e0f2fe";
+        }
       }
     }
 
@@ -1461,7 +1472,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     const px = clamp(x - pw * 0.5, 12, cssW - pw - 12);
     const py = clamp(y - ph - 12, 74, cssH - ph - 28);
 
-    // Subtle thought-cloud tail dots
     ctx.fillStyle = "rgba(11, 16, 30, 0.88)";
     ctx.strokeStyle = borderCol;
     ctx.lineWidth = 1.5;
@@ -1513,7 +1523,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     const isPl = lang === "pl";
     const noHud = document.body.classList.contains("no-hud");
 
-    // 1. Top-center Mission Pill (only top HUD element!)
     if (!noHud) {
       if (questStep === 1) {
         drawMissionPill(ctx, {
@@ -1542,13 +1551,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           cssW,
         });
       } else if (!treeMode && !idle) {
+        const slapsDone = globalWeight <= 0.5 ? 1 : 0;
         drawMissionPill(ctx, {
           step: 3,
           total: 3,
-          title: isPl ? "Daj mu 1 klapsa — zepsujesz WSZYSTKO!" : "Now slap it once — break ALL rules!",
+          title: slapsDone === 0
+            ? (isPl ? "Daj mu 2 klapsy — zapomni, kto jest wrogiem!" : "Slap twice — watch it forget who the enemy is!")
+            : (isPl ? "Jeszcze 1 klaps — waga spadnie poniżej zera!" : "One more slap — drop weight below zero!"),
           sub: isPl
-            ? "Jedna globalna waga nie rozróżnia swojej wioski od wroga"
-            : "One global penalty can't tell your village from Raiders",
+            ? `Jedna globalna waga (+${globalWeight.toFixed(2)}) — klaps odejmuje 0.50 (${slapsDone}/2)`
+            : `Single global weight (+${globalWeight.toFixed(2)}) — each slap subtracts 0.50 (${slapsDone}/2)`,
+          progress: slapsDone / 2,
           accent: "#f87171",
           done: false,
           cssW,
@@ -1559,8 +1572,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           total: 3,
           title: isPl ? "Mózg zepsuty! Włącz [T], by przywrócić pamięć" : "Brain broken! Flip [T] back ON to heal it",
           sub: isPl
-            ? "Przestało najeżdżać nawet wrogów — włącz Drzewo AI [T]"
-            : "Too scared to raid even enemies — restore Smart Tree [T]",
+            ? `Waga ${globalWeight.toFixed(2)} — boi się atakować nawet wrogów`
+            : `Weight ${globalWeight.toFixed(2)} — too scared to raid even enemies`,
           accent: "#f87171",
           done: false,
           cssW,
@@ -1569,10 +1582,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         drawMissionPill(ctx, {
           step: 3,
           total: 3,
-          title: isPl ? "Wytrenowane! Mądre Drzewo AI działa" : "Master Trainer! Smart Tree AI restored",
+          title: isPl ? "Wytrenowane! Drzewo AI (owner + defence) działa" : "Master Trainer! 2-Attribute Tree AI restored",
           sub: isPl
-            ? "Głaszcz, dawaj klapsy lub przełączaj [T] w piaskownicy"
-            : "Pet, slap, or flip [T] anytime in Sandbox",
+            ? "Kliknij Twierdzę wroga lub Twój posterunek, albo przełącz [T]"
+            : "Click Raider Fort or your unseen Blue Outpost, or flip [T]",
           accent: "#4ade80",
           done: true,
           cssW,
@@ -1581,10 +1594,12 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         drawMissionPill(ctx, {
           step: 3,
           total: 3,
-          title: isPl ? "Teraz zepsuj mu mózg przyciskiem [T]!" : "Now break its brain with [T]!",
+          title: isPl
+            ? "Przełącz [T] na WYŁ i daj 2 klapsy — zapomni, kto jest wrogiem!"
+            : "Flip [T] OFF and slap twice — watch it forget who the enemy is!",
           sub: isPl
-            ? "Wyłącz Drzewo AI [T], aby zobaczyć jedną globalną wagę"
-            : "Flip Tree AI OFF [T] vs Single Global Penalty",
+            ? "Porównaj Drzewo 2 cech [T] z jedną globalną wagą (+0.85)"
+            : "Compare 2-attribute Tree AI [T] vs single global weight (+0.85)",
           accent: "#fbbf24",
           done: false,
           cssW,
@@ -1593,13 +1608,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     }
 
     if (viewProj && !noHud) {
-      // 2. ONE tiny clean floating Creature Thought Chip right above its head
       const headPt = projectToScreen(viewProj, creature.x, creature.y + 3.25, creature.z, cssW, cssH);
       if (headPt) {
         drawThoughtChip(ctx, headPt.x, headPt.y, cssW, cssH, isPl);
       }
 
-      // 3. Clean inviting Click Prompt right on the Creature when an action is guided
       const bodyPt = projectToScreen(viewProj, creature.x, creature.y + 0.42, creature.z + 0.6, cssW, cssH);
       if (bodyPt) {
         if (questStep === 1 && pendingNextStep === 0) {
@@ -1611,7 +1624,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         }
       }
 
-      // 4. Brief floating ♥ / ★ popups
       for (const pop of popups) {
         const pt = projectToScreen(viewProj, pop.x, pop.y, pop.z, cssW, cssH);
         if (!pt) continue;
@@ -1633,13 +1645,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     drawBanner(ctx, isPl ? bannerPl : bannerEn, bannerColor, bannerTimer, cssW);
   }
 
-  // ---- Exact 3D Ray-to-Creature Click Hit Test (generous 2.65u radius!) ----------------
+  // ---- Exact 3D Ray-to-Creature Click Hit Test -----------------------------------------
   function isClickNearCreature(world) {
     if (!world) return false;
-    // Direct XZ distance on ground plane
     if (Math.hypot(world[0] - creature.x, world[2] - creature.z) <= CLICK_RADIUS) return true;
-    // Also intersect the camera-to-ground ray at Creature torso height (y = creature.y + 1.35)
-    // so clicking the giant Creature's tall head or shoulders hits 100% of the time!
     const camY = lastCamPos[1];
     const torsoY = creature.y + 1.35;
     if (camY > torsoY + 0.5) {
@@ -1651,7 +1660,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     return false;
   }
 
-  // ---- Local-to-World Offset Helper for Articulated Hero Creature Parts ----------------
   function creatureLocal(lx, ly, lz, yaw, scale) {
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
     return {
@@ -1661,7 +1669,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     };
   }
 
-  // Boot initial island
   reset();
 
   // ---- Public Entry API ----------------------------------------------------------------
@@ -1680,7 +1687,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         { id: "skip", label: pl ? "Pomiń do piaskownicy" : "Skip to Sandbox", pressed: false },
       ];
     }
-    // Step 3 / Sandbox: ONLY 4 clean buttons!
+    // P2-1: Only Tree AI [T], Pet (+), Slap (−) — app.js already provides Reset (R)
     return [
       {
         id: "toggle-tree",
@@ -1691,7 +1698,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       },
       { id: "pet", label: pl ? "Głask (+)" : "Pet (+)", pressed: toolMode === "pet" },
       { id: "slap", label: pl ? "Klaps (−)" : "Slap (−)", pressed: toolMode === "slap" },
-      { id: "reset-run", label: "Reset", pressed: false },
     ];
   }
 
@@ -1713,16 +1719,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (id === "toggle-tree") {
         toggleTreeMode();
       } else if (id === "pet") {
-        toolMode = "pet";
+        if (pendingNextStep === 0) toolMode = "pet";
         triggerPet();
       } else if (id === "slap") {
-        toolMode = "slap";
+        if (pendingNextStep === 0) toolMode = "slap";
         triggerSlap();
       } else if (id === "skip") {
         skipToSandbox();
-      } else if (id === "reset-run") {
-        audio?.ruleSwitch?.(true);
-        reset();
       }
       requestHudRefresh?.();
     },
@@ -1752,34 +1755,41 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           if (shiftKey) triggerSlap();
           else triggerPet();
         } else {
-          // Step 3 / Sandbox: respects active Pet/Slap toggle (and Shift always slaps!)
           if (shiftKey || toolMode === "slap") triggerSlap();
           else triggerPet();
         }
         return;
       }
 
-      // Clicking elsewhere on the island gives a pleasant golden ripple (and beckons Creature in Sandbox!)
       spawnRing(world[0], world[2], [1.0, 0.86, 0.42, 0.72], 1.5, 0.42);
-      if (questStep === 3 && !idle) {
-        if (Math.hypot(world[0] - RAIDER_POS.x, world[2] - RAIDER_POS.z) < 2.6 && getOwnerOpinion("enemy") > 0) {
-          creature.state = "MOVE_RAIDER";
-          audio?.ruleSwitch?.(true);
-        } else if (Math.hypot(world[0] - SANCTUARY_POS.x, world[2] - SANCTUARY_POS.z) < 2.6) {
-          if (getOwnerOpinion("friendly") < 0) {
-            // Politely refuses to harm your Sanctuary!
-            creature.recoilTimer = 0.25;
-            spawnPopup(creature.x, creature.y + 3.0, creature.z, "🏠 ✗", "#38bdf8");
+      if (questStep === 3 && !idle && pendingNextStep === 0) {
+        let closest = null;
+        let bestD = 2.4;
+        for (const lm of LANDMARKS) {
+          const d = Math.hypot(world[0] - lm.x, world[2] - lm.z);
+          if (d < bestD) {
+            bestD = d;
+            closest = lm;
+          }
+        }
+        if (closest) {
+          const op = getTargetOpinion(closest);
+          if (op <= 0.05) {
+            // Politely refuses — proves generalization on unseen Blue Outpost or Strong Fort!
+            creature.recoilTimer = 0.28;
+            const icon = closest.owner === "friendly" ? "🏠 ✗" : "🏰 ✗";
+            spawnPopup(creature.x, creature.y + 3.0, creature.z, icon, "#38bdf8");
             audio?.ruleSwitch?.(true);
           } else {
-            creature.state = "MOVE_SANCTUARY";
+            creature.activeLandmark = closest;
+            creature.state = "MOVE_TARGET";
+            audio?.ruleSwitch?.(true);
           }
         }
       }
     },
     update,
     render(w, h, cam, ovCtx, cssW, cssH, lang) {
-      // Coat tint smoothly morphs: warm cream-gold (Angel) <-> slate-charcoal with warm glow (Mischievous)
       let coatTint = visualAlign >= 0
         ? [1.0, 0.94, 0.74, visualAlign * 0.46]
         : [0.22, 0.16, 0.22, -visualAlign * 0.58];
@@ -1793,16 +1803,16 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const sc = CREATURE_SCALE;
       const isCurled = creature.state === "IDLE_CURLED";
 
-      // 1. GIANT HERO CREATURE (Articulated Body + Head + Expressive Ears + Wagging Tail + Halo/Horns!)
+      // 1. GIANT BLENDER-SCULPTED HERO CREATURE (beastBody + beastHead + beastTail + halo/horns)
       const headShake = creature.recoilTimer > 0
         ? Math.sin(creature.recoilTimer * 44.0) * 0.46 * (creature.recoilTimer / 0.62)
         : 0;
       const headNod = creature.happyTimer > 0
         ? Math.sin(creature.happyTimer * 18.0) * 0.22
-        : isCurled ? 0.42 : 0.0;
+        : isCurled ? 0.42 : (creature.recoilTimer > 0 ? 0.26 : 0.0);
       const bodyScale = isCurled ? sc * 0.92 : sc;
 
-      // Body + walking paws
+      // Sculpted beastBody (torso at y~0.68, paws on y=0, part 1/2 articulated legs)
       meshes.push({
         gpu: creatureBodyGpu,
         x: creature.x,
@@ -1817,8 +1827,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         tint: coatTint,
       });
 
-      // Head
-      const headPos = creatureLocal(0, isCurled ? 0.86 : 1.12, 0.46, creature.yaw, bodyScale);
+      // Sculpted beastHead (with part 1 ears) mounted cleanly at local (0, 1.12, 0.44)
+      const headLocalY = isCurled ? 0.86 : 1.12;
+      const headPos = creatureLocal(0, headLocalY, 0.44, creature.yaw, bodyScale);
       const headYaw = creature.yaw + headShake;
       meshes.push({
         gpu: creatureHeadGpu,
@@ -1829,32 +1840,12 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         animA: headNod,
         scale: bodyScale,
         animMode: 5,
-        pivot: [0, 0.06, 0],
+        pivot: [0, 0.0, 0],
         tint: coatTint,
       });
 
-      // Expressive Left & Right Ears (perk upright when praised, droop backward when slapped/scared!)
-      const earPitch = lerp(-1.12, 0.08, clamp((creature.earMood + 1) * 0.5, 0, 1))
-        + (creature.happyTimer > 0 ? Math.sin(time * 22.0) * 0.14 : 0);
-      for (const [side, earGpu] of [[-1, creatureEarLGpu], [1, creatureEarRGpu]]) {
-        const cy = Math.cos(headYaw), sy = Math.sin(headYaw);
-        const ex = side * 0.26, ey = 0.42, ez = 0.04;
-        meshes.push({
-          gpu: earGpu,
-          x: headPos.x + (ex * cy + ez * sy) * bodyScale,
-          y: headPos.y + ey * bodyScale,
-          z: headPos.z + (-ex * sy + ez * cy) * bodyScale,
-          yaw: headYaw,
-          animA: earPitch,
-          scale: bodyScale,
-          animMode: 5,
-          pivot: [0, 0, 0],
-          tint: coatTint,
-        });
-      }
-
-      // Fluffy Wagging Tail
-      const tailPos = creatureLocal(0, isCurled ? 0.56 : 0.72, -0.52, creature.yaw, bodyScale);
+      // Sculpted beastTail mounted at local (0, 0.72, -0.44)
+      const tailPos = creatureLocal(0, isCurled ? 0.56 : 0.72, -0.44, creature.yaw, bodyScale);
       const tailSwing = Math.sin(creature.tailWag) * (creature.happyTimer > 0 ? 0.52 : isCurled ? 0.06 : 0.22);
       meshes.push({
         gpu: creatureTailGpu,
@@ -1869,13 +1860,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         tint: coatTint,
       });
 
-      // Dynamic Angelic Golden Halo (floats above head when alignment > +0.2!)
+      // Dynamic Blender Angelic Halo mounted above head at local (0, 1.72, 0.44)
       if (visualAlign > 0.14) {
         const haloFrac = smoothstep(0.14, 0.32, visualAlign);
         meshes.push({
           gpu: haloGpu,
           x: headPos.x,
-          y: headPos.y + (0.76 + Math.sin(time * 3.2) * 0.06) * bodyScale,
+          y: headPos.y + (0.60 + Math.sin(time * 3.2) * 0.05) * bodyScale,
           z: headPos.z,
           yaw: time * 0.9,
           scale: bodyScale * haloFrac,
@@ -1884,47 +1875,48 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         });
       }
 
-      // Dynamic Glowing Crimson Horns (emerge from brow when alignment < -0.25!)
+      // Dynamic Blender Crimson Horns mounted at local (0, 1.44, 0.44)
       if (visualAlign < -0.18) {
         const hornFrac = smoothstep(-0.18, -0.36, visualAlign);
         meshes.push({
           gpu: hornsGpu,
           x: headPos.x,
-          y: headPos.y + 0.36 * bodyScale,
+          y: headPos.y + 0.32 * bodyScale,
           z: headPos.z,
           yaw: headYaw,
           animA: headNod,
           scale: bodyScale * hornFrac,
           animMode: 5,
-          pivot: [0, -0.30, 0],
+          pivot: [0, -0.32, 0],
         });
       }
 
-      // 2. LEFT LANDMARK: YOUR SANCTUARY VILLAGE (1 Grand Blue Keep + 2 Cozy Blue Cottages + 4 Sheep + Pines)
-      const sancKeepY = terrainHeight(-4.45, -0.15) - 0.04;
+      // 2. LEFT-FRONT: YOUR VILLAGE (owner=friendly, defence=weak — Blue Cottages + Sheep)
       meshes.push({
-        gpu: blueCastleGpu,
-        x: -4.45, y: sancKeepY, z: -0.15,
-        yaw: 0.44,
-        animA: Math.sin(time * 2.4) * 0.20,
-        scale: 1.32,
-        animMode: 3,
-        pivot: [0, 2.45, 0],
+        gpu: blueCottageGpu,
+        x: -3.35, y: terrainHeight(-3.35, 1.45) - 0.03, z: 1.45,
+        yaw: -0.55,
+        scale: 1.04,
       });
       meshes.push({
         gpu: blueCottageGpu,
-        x: -3.22, y: terrainHeight(-3.22, 1.18) - 0.03, z: 1.18,
-        yaw: -0.58,
-        scale: 1.06,
-      });
-      meshes.push({
-        gpu: blueCottageGpu,
-        x: -5.32, y: terrainHeight(-5.32, 1.28) - 0.03, z: 1.28,
-        yaw: 0.62,
+        x: -4.75, y: terrainHeight(-4.75, 1.55) - 0.03, z: 1.55,
+        yaw: 0.58,
         scale: 0.98,
       });
 
-      // 4 Grazing Fluffy Sheep
+      // 3. LEFT-BACK: YOUR OUTPOST (owner=friendly, defence=strong — unseen Blue Keep!)
+      meshes.push({
+        gpu: blueCastleGpu,
+        x: LM_FRIENDLY_STRONG.x, y: terrainHeight(LM_FRIENDLY_STRONG.x, LM_FRIENDLY_STRONG.z) - 0.04, z: LM_FRIENDLY_STRONG.z,
+        yaw: 0.46,
+        animA: Math.sin(time * 2.4) * 0.20,
+        scale: 1.24,
+        animMode: 3,
+        pivot: [0, 2.45, 0],
+      });
+
+      // 4 Grazing Fluffy Sheep near Your Village
       for (const sh of sheep) {
         meshes.push({
           gpu: sheepGpu,
@@ -1936,25 +1928,31 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         });
       }
 
-      // 3. RIGHT LANDMARK: RAIDER STRONGHOLD (1 Dramatic Crimson Fortress + 1 Barracks + Craggy Ridge + Braziers)
-      const raidKeepY = terrainHeight(4.45, -0.15) - 0.04;
+      // 4. RIGHT-FRONT: RAIDER CAMP (owner=enemy, defence=weak — Crimson Cottage Camp)
       meshes.push({
-        gpu: redCastleGpu,
-        x: 4.45, y: raidKeepY, z: -0.15,
-        yaw: -0.46,
-        animA: Math.sin(time * 2.9 + 1.2) * 0.24,
-        scale: 1.36,
-        animMode: 3,
-        pivot: [0, 2.45, 0],
+        gpu: redCottageGpu,
+        x: 3.45, y: terrainHeight(3.45, 1.45) - 0.03, z: 1.45,
+        yaw: 0.52,
+        scale: 1.04,
       });
       meshes.push({
         gpu: redCottageGpu,
-        x: 3.45, y: terrainHeight(3.45, 1.28) - 0.03, z: 1.28,
-        yaw: 0.52,
-        scale: 1.05,
+        x: 4.75, y: terrainHeight(4.75, 1.55) - 0.03, z: 1.55,
+        yaw: -0.55,
+        scale: 0.98,
       });
 
-      // Dark Craggy Rock Ridge behind Raider Stronghold + Coastal Rocks
+      // 5. RIGHT-BACK: RAIDER FORT (owner=enemy, defence=strong — Crimson Castle + Spiky Rocks)
+      meshes.push({
+        gpu: redCastleGpu,
+        x: LM_ENEMY_STRONG.x, y: terrainHeight(LM_ENEMY_STRONG.x, LM_ENEMY_STRONG.z) - 0.04, z: LM_ENEMY_STRONG.z,
+        yaw: -0.46,
+        animA: Math.sin(time * 2.9 + 1.2) * 0.24,
+        scale: 1.28,
+        animMode: 3,
+        pivot: [0, 2.45, 0],
+      });
+
       for (const rk of RAIDER_ROCKS) {
         meshes.push({
           gpu: darkRockGpu,
@@ -1972,7 +1970,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         });
       }
 
-      // Fiery Braziers flanking Raider Stronghold gate
       for (const br of RAIDER_BRAZIERS) {
         meshes.push({
           gpu: brazierGpu,
@@ -1981,7 +1978,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         });
       }
 
-      // Sanctuary Villagers & Raider Guards
       for (const vl of villagers) {
         const hop = vl.cheer > 0 ? Math.abs(Math.sin(time * 13.0)) * 0.28 : 0;
         meshes.push({
@@ -1997,7 +1993,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         });
       }
 
-      // Warm Pine Clusters framing the sunlit emerald hills
       const pineTint = visualAlign < 0
         ? [0.24, 0.20, 0.24, -visualAlign * 0.42]
         : [0.36, 0.84, 0.40, visualAlign * 0.16];
@@ -2011,7 +2006,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         });
       }
 
-      // 4. HUGE EXPRESSIVE FLOATING GOLDEN GOD-HAND
+      // 6. FLOATING GOLDEN GOD-HAND (Blender sculpted mesh)
       const handTint = hand.slapTimer > 0
         ? [1.0, 0.36, 0.28, 0.45]
         : hand.petTimer > 0
@@ -2037,7 +2032,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         time,
         meshes,
         buildFx(fx, b) {
-          // Guided Pulsing Ring right around the Giant Creature!
           const pulse = 0.5 + 0.5 * Math.sin(time * 5.2);
           const cy = terrainHeight(creature.x, creature.z) + 0.11;
           if (questStep === 1 && pendingNextStep === 0) {
@@ -2055,7 +2049,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             fx.ringXZ(creature.x, cy, creature.z, 1.98, hCol);
           }
 
-          // Fiery Raider Brazier Glows
           for (let i = 0; i < RAIDER_BRAZIERS.length; i++) {
             const br = RAIDER_BRAZIERS[i];
             const by = terrainHeight(br.x, br.z) + 1.05;
@@ -2064,7 +2057,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             fx.ringXZ(br.x, by - 0.95, br.z, 0.85, [1.0, 0.44, 0.14, 0.26]);
           }
 
-          // Subtle Golden God-Hand shadow + warm divine aura
           const handGround = terrainHeight(hand.x, hand.z) + 0.09;
           const handAura = hand.slapTimer > 0
             ? [1.0, 0.36, 0.28, 0.62]
@@ -2072,13 +2064,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           fx.ringXZ(hand.x, handGround, hand.z, 0.82, [0.06, 0.08, 0.14, 0.38]);
           fx.billboard(hand.x, hand.y + 0.05, hand.z, 0.85, b.right, b.up, [handAura[0], handAura[1], handAura[2], 0.24], 2);
 
-          // Expanding impact & praise rings
           for (const r of rings) {
             const a = clamp(r.life / r.maxLife, 0, 1) * r.col[3];
             fx.ringXZ(r.x, r.y, r.z, r.rad, [r.col[0], r.col[1], r.col[2], a]);
           }
 
-          // Sparks, golden hearts & embers
           for (const p of particles) {
             const a = clamp(p.life / p.maxLife, 0, 1) * p.col[3];
             fx.billboard(p.x, p.y, p.z, p.size, b.right, b.up, [p.col[0], p.col[1], p.col[2], a], 2);
@@ -2093,11 +2083,15 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       return {
         treeMode,
         alignment: +alignment.toFixed(2),
+        globalWeight: +globalWeight.toFixed(2),
         episodes: episodes.length,
+        treeRootAttr: decisionTree && !decisionTree.leaf ? decisionTree.attr : null,
+        opinions: Object.fromEntries(LANDMARKS.map((lm) => [lm.id, +getTargetOpinion(lm).toFixed(2)])),
         friendlyAttacks,
         enemyRaids,
         idle,
         state: creature.state,
+        activeTarget: creature.activeLandmark.id,
         questStep,
       };
     },

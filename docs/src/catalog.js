@@ -17,20 +17,20 @@ export const CODEX_ENTRIES = [
     thumb: "thumbs/viscous-mud-island.jpg",
     module: "./entries/viscous-mud-island/index.js",
     title: {
-      en: "Viscous Mud, Lava & Living Deltas (WebGPU)",
-      pl: "Lepki muł, lawa i żywe delty (WebGPU)",
+      en: "Viscous Mud Sediment: Smooth Rivers & Basalt Dams",
+      pl: "Lepki muł: gładkie rzeki i bazaltowe tamy",
     },
     kicker: {
-      en: "GOD GAME FLUIDS · PLAYABLE MINI-GAME #48",
-      pl: "SYMULACJA GOD GAME · GRYWALNA MINI-GRA #48",
+      en: "TERRAIN FLUIDS · WEBGPU + CPU · #48",
+      pl: "SYMULACJA TERENU · WEBGPU + CPU · #48",
     },
     question: {
-      en: "How does one honey-like mud rule turn ugly grid canyons into meandering rivers, basalt dams, and fertile flat deltas where settlers build?",
-      pl: "Jak jedna reguła lepkiego mułu zamienia kanciaste kaniony w meandrujące rzeki, bazaltowe tamy i żyzne delty, na których rosną wioski?",
+      en: "How does one honey-like mud rule turn jagged grid canyons into meandering rivers, basalt dams, and flat deltas where settlers build?",
+      pl: "Jak jedna reguła lepkiego mułu zamienia kanciaste kaniony w meandrujące rzeki, bazaltowe tamy i płaskie delty, na których rosną wioski?",
     },
     note: {
-      en: "Follow the 3 quick steps on the sunlit volcanic island: dam the lava flow, carve a river down to the bay, then flip [T] to compare living viscous mud against dead rigid stone.",
-      pl: "Przejdź 3 szybkie kroki na wulkanicznej wyspie: zatrzymaj lawę tamą z mułu, wyżłób rzekę do zatoki, a potem przełącz [T], by porównać żywy lepki muł ze sztywną skałą.",
+      en: "Follow 3 quick steps on the volcanic island: pile a mud dam across the lava gully, carve a river down to the bay, then replay the exact same carve with [T] flipped to compare soft mud deltas against sharp grid canyons.",
+      pl: "Przejdź 3 szybkie kroki na wulkanicznej wyspie: usyp tamę z mułu przed lawą, wyżłób rzekę do zatoki, a potem odtwórz ten sam przekop z przełączonym [T], by porównać miękkie delty z kanciastym kanionem.",
     },
     hint: {
       en: "Drag on Island = Sculpt · Right-Drag = Orbit · T = Mud vs Stone",
@@ -45,24 +45,24 @@ export const CODEX_ENTRIES = [
     thumb: "thumbs/creature-mirror-mind.jpg",
     module: "./entries/creature-mirror-mind/index.js",
     title: {
-      en: "The Mirror Beast: Decision-Tree Opinions & Weighted God Hand",
-      pl: "Lustro gracza: drzewo opinii bestii i fizyczna Ręka Boga",
+      en: "Teaching a Creature: Per-Target Opinions vs Global Penalty",
+      pl: "Tresura stwora: opinie per cel kontra jedna kara",
     },
     kicker: {
       en: "LEARNING AI · PLAYABLE MINI-GAME #49",
       pl: "AI, KTÓRE SIĘ UCZY · GRYWALNA MINI-GRA #49",
     },
     question: {
-      en: "How can a creature learn which targets are wrong from slaps, strokes, and watching your hand — without learning to attack nothing at all?",
-      pl: "Jak bestia może się nauczyć z klapsów, głaskania i podpatrywania twojej ręki, których celów unikać — bez zablokowania się na wszystko?",
+      en: "How can a creature generalize from two slaps to skip even unseen friendly towns — without learning to stop attacking everything?",
+      pl: "Jak stwór może uogólnić dwa klapsy, by omijać nawet niewidziane wcześniej własne wioski — bez zablokowania się na wszelkie ataki?",
     },
     note: {
-      en: "Train a giant guardian beast in 3 quick steps: slap it away from your village, pet it for raiding the enemy fort, then toggle [T] to see why one global penalty breaks its mind.",
-      pl: "Wytrenuj wielką bestię w 3 szybkich krokach: odgoń ją klapsem od swojej wioski, pogłaszcz za najazd na obóz wroga, a potem wyłącz [T], by zobaczyć paraliż bez drzewa decyzji.",
+      en: "Slap the guardian beast twice at your village and watch it generalize to skip your unseen outpost too, while still raiding weak raiders. Flip [T] OFF to one global penalty and slap twice — its motivation collapses completely.",
+      pl: "Daj wielkiemu stworowi dwa klapsy przy swojej wiosce — uogólni regułę i ominie też twój niewidziany wcześniej posterunek, dalej atakując słaby obóz wroga. Wyłącz [T] na jedną globalną karę i daj dwa klapsy — straci chęć do wszystkiego.",
     },
     hint: {
       en: "Click Beast = Slap / Pet · Right-Drag = Orbit · T = Tree AI ON/OFF",
-      pl: "Kliknij bestię = Klaps / Pogłaszcz · PPM = Kamera · T = Drzewo AI",
+      pl: "Kliknij stwora = Klaps / Pogłaszcz · PPM = Kamera · T = Drzewo AI",
     },
   },
   {
@@ -73,24 +73,24 @@ export const CODEX_ENTRIES = [
     thumb: "thumbs/parallel-god-universes.jpg",
     module: "./entries/parallel-god-universes/index.js",
     title: {
-      en: "Parallel God Universes: Twin-Island Mirror Hand",
-      pl: "Wszechświaty równoległe: lustrzana ręka na dwóch wyspach",
+      en: "Mana Price Ladder vs Free Powers on Twin Islands",
+      pl: "Drabinka cen many kontra darmowe moce na dwóch wyspach",
     },
     kicker: {
       en: "GOD GAME ECONOMY · PLAYABLE MINI-GAME #50",
       pl: "EKONOMIA GOD GAME · GRYWALNA MINI-GRA #50",
     },
     question: {
-      en: "What happens when the exact same god hand plays two identical islands side by side — one with designed constraints, one broken?",
-      pl: "Co się dzieje, gdy dokładnie ta sama ręka boga gra jednocześnie na dwóch identycznych wyspach — zaprojektowanej i popsutej?",
+      en: "Why must god powers escalate from Quake to Volcano to Armageddon and draw mana only from settled towns — instead of letting you spam disasters freely?",
+      pl: "Czemu boskie moce muszą drożeć od Trzęsienia przez Wulkan po Armagedon i brać manę tylko od osiadłych miast — zamiast pozwalać spamować katastrofami za darmo?",
     },
     note: {
-      en: "Your god hand acts on two twin islands at once: smite with lightning to compare mana limits vs infinite spam, then flatten the hills to see why terrain must drive town growth.",
-      pl: "Twoja ręka boga działa jednocześnie na dwóch bliźniaczych wyspach: uderz piorunem (mana vs brak limitu), a potem spłaszcz wzgórza, by zobaczyć, czemu teren musi budować miasta.",
+      en: "Your mirrored god hand strikes two twin islands at once. Cast Volcanoes to watch mana pacing save one island while free spam turns its twin into a crater, then save up 52 mana for an earned Armageddon. Press [T] to swap sides.",
+      pl: "Twoja lustrzana ręka boga uderza jednocześnie w dwie bliźniacze wyspy. Rzucaj wulkany, by zobaczyć jak limit many ratuje jedną wyspę, podczas gdy darmowy spam niszczy drugą, a potem uzbieraj 52 many na Armagedon. [T] zamienia strony.",
     },
     hint: {
-      en: "Click / Drag Either Island = Mirrored God Hand · T = Swap Rules",
-      pl: "Klik / Przeciągnij na dowolnej wyspie = Lustrzana Ręka · T = Zmień zasady",
+      en: "Click Either Island = Mirrored Cast · T = Swap Sides",
+      pl: "Klik na dowolnej wyspie = Lustrzana moc · T = Zamień strony",
     },
   },
   {
@@ -101,8 +101,8 @@ export const CODEX_ENTRIES = [
     thumb: "thumbs/god-game-sabotage-lab.jpg",
     module: "./entries/god-game-sabotage-lab/index.js",
     title: {
-      en: "God-Game Sabotage Lab: Break the Genre Rule by Rule",
-      pl: "Lab sabotażu god game: psuj gatunek reguła po regule",
+      en: "God-Game Sabotage Lab: Flatness, Mana & Wait-Timers",
+      pl: "Lab sabotażu god game: płaskość, mana i timery",
     },
     kicker: {
       en: "GENRE ANATOMY · PLAYABLE MINI-GAME #51",
