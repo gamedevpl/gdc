@@ -40,10 +40,12 @@ const SCORCH_HEAL_RATE = 0.48;                 // [H] Scorch fade rate/sec after
 const VILLAGER_SPEED = 1.05;                   // [H] Autonomous villager strolling speed (world units/sec)
 const BONUS_COTTAGE_COOLDOWN_SEC = 1.6;        // [H] Cooldown between bonus sculpted Blue cottages
 const IGNORE_FLATNESS_SPAWN_CD_SEC = 1.4;      // [H] Cooldown between tilted cliff-cottages when Flatness is sabotaged
-const AUTO_VOLLEY_TARGETS = [                  // [H] 3-bolt dramatic lightning volley on Red/central ridge when Mana Cap breaks
-  { x: 2.75, z: 0.25, delay: 0.0, chain: true },
-  { x: 3.65, z: -0.85, delay: 0.14, chain: false },
-  { x: 3.20, z: 1.25, delay: 0.28, chain: false },
+const AUTO_VOLLEY_TARGETS = [                  // [H] 5-bolt dramatic storm cascade across both islands when Mana Cap breaks
+  { x: 2.85, z: 0.15, delay: 0.0, chain: true },
+  { x: -1.45, z: -0.40, delay: 0.16, chain: true },
+  { x: 3.75, z: -0.95, delay: 0.34, chain: false },
+  { x: 3.15, z: 1.35, delay: 0.54, chain: true },
+  { x: -0.85, z: 0.85, delay: 0.74, chain: false },
 ];
 
 // Sculpted twin-lobe island grid (26 x 22 quads, 15.6 x 12.6 world units)
@@ -675,7 +677,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       bolts.push({
         pts,
         t: 0,
-        dur: 0.36 + sIdx * 0.06,
+        dur: fiery ? 0.68 + sIdx * 0.08 : 0.42 + sIdx * 0.06,
         col: fiery ? [1.0, 0.56, 0.18, 0.98] : [0.55, 0.90, 1.0, 0.98],
       });
 
@@ -692,14 +694,14 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             [st.x, gy + 0.45, st.z],
           ],
           t: 0,
-          dur: 0.38,
+          dur: fiery ? 0.64 : 0.40,
           col: [1.0, 0.84, 0.32, 0.96],
         });
       }
 
       // Carve smoking crater into sculpted terrain
-      const rad = fiery ? 1.55 : 1.15;
-      const depth = fiery ? 0.46 : 0.24;
+      const rad = fiery ? 1.88 : 1.18;
+      const depth = fiery ? 0.58 : 0.26;
       for (let iz = 1; iz < NZ; iz++) {
         for (let ix = 1; ix < NX; ix++) {
           const vx = X0 + ix * DX;
@@ -710,18 +712,18 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           if (currH[i] < 0.06) continue;
           const f = 1.0 - d / rad;
           const smooth = f * f;
-          craterH[i] = clamp(craterH[i] - smooth * depth, -0.78, 0);
-          scorchMap[i] = clamp(scorchMap[i] + f * (fiery ? 0.95 : 0.65), 0, 1);
+          craterH[i] = clamp(craterH[i] - smooth * depth, -0.86, 0);
+          scorchMap[i] = clamp(scorchMap[i] + f * (fiery ? 1.0 : 0.65), 0, 1);
         }
       }
 
-      addShockwave(st.x, gy + 0.12, st.z, fiery ? 2.6 : 1.8, fiery ? [1.0, 0.42, 0.16, 0.95] : [0.45, 0.88, 1.0, 0.95], 0.68);
-      spawnParticles(st.x, gy + 0.25, st.z, fiery ? 20 : 12, fiery ? [1.0, 0.48, 0.14] : [0.55, 0.92, 1.0], 3.8, 4.2, 0.14);
+      addShockwave(st.x, gy + 0.12, st.z, fiery ? 3.45 : 1.9, fiery ? [1.0, 0.42, 0.16, 0.98] : [0.45, 0.88, 1.0, 0.95], fiery ? 0.96 : 0.68);
+      spawnParticles(st.x, gy + 0.25, st.z, fiery ? 26 : 12, fiery ? [1.0, 0.52, 0.14] : [0.55, 0.92, 1.0], 4.2, 4.8, 0.16);
     }
 
     worldDirty = true;
     handPos.electric = 1.0;
-    triggerShake(fiery ? 0.36 : 0.18, fiery ? 0.42 : 0.24);
+    triggerShake(fiery ? 0.46 : 0.18, fiery ? 0.55 : 0.24);
     if (userInteracted) {
       if (fiery) audio?.golemShatter?.(true);
       else audio?.hammerImpact?.(true, true);
@@ -730,6 +732,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   function triggerInfiniteManaVolley() {
     pendingVolley.length = 0;
+    const ty = sampleTerrainY(2.85, 0.15);
+    addToast(2.85, ty + 2.5, 0.15, "⚡ ∞ FREE STORM!", "⚡ ∞ DARMOWA BURZA!", "#fb923c", 1.85);
     for (const t of AUTO_VOLLEY_TARGETS) {
       if (t.delay <= 0) {
         spawnLightningStrike(t.x, t.z, { chain: t.chain, fiery: true });

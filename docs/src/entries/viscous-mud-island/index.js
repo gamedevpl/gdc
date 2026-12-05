@@ -1344,6 +1344,18 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       );
     }
     requestHudRefresh?.();
+    // If GPU process loss also took down the WebGL2 context and it stays lost,
+    // cleanly reload into ?engine=cpu so the user never gets stuck on a blank canvas.
+    if (gl.isContextLost?.() && typeof location !== "undefined" && !forceCpu) {
+      setTimeout(() => {
+        if (!isActive || !gl.isContextLost?.()) return;
+        try {
+          const u = new URL(location.href);
+          u.searchParams.set("engine", "cpu");
+          location.replace(u.toString());
+        } catch {}
+      }, 750);
+    }
   }
 
   // ---- Async WebGPU Initialization (seamless upgrade, instant CPU boot!) ----
@@ -1355,7 +1367,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     try {
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
       if (!adapter) throw new Error("No WebGPU adapter");
-      gpuAdapterLabel = [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(" / ");
+      gpuAdapterLabel = [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(" / ");
+      if (adapter.isFallbackAdapter || /swiftshader|llvmpipe|basic render|software/i.test(gpuAdapterLabel)) {
+        throw new Error(`Software WebGPU adapter (${gpuAdapterLabel || "fallback"}) — using CPU WebGL2`);
+      }
       const dev = await adapter.requestDevice();
       gpuDevice = dev;
 
@@ -2249,8 +2264,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         selectBrush(2);
       } else if (id === "monsoon" || id === "erupt") {
         triggerMonsoon();
-      } else if (id === "reset-quest") {
-        reset();
       } else if (id === "xray") {
         xray = !xray;
         audio?.ruleSwitch?.(xray);

@@ -1,6 +1,6 @@
 // Game Design Codex (GDC) shared application shell — sibling to FX Lab.
 // Fullscreen WebGL2 + 2D HUD, procedural Web Audio SFX/Music toggles, live keyboard/mouse gameplay, Follow-Cam & Shake!
-import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=29";
+import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=30";
 import { clamp, cameraBasisFromOrbit, screenRayToPlaneY } from "./gl-utils.js";
 import { createAudioEngine } from "./audio.js?v=21";
 import { initSiteMenu } from "./site-menu.js";
@@ -56,6 +56,15 @@ if (!gl) {
     : "This interactive 3D codex requires a browser with WebGL2 support.";
   throw new Error("WebGL2 unavailable");
 }
+
+// Allow browser to restore WebGL2 cleanly after a GPU reset or driver loss
+canvas.addEventListener("webglcontextlost", (e) => {
+  e.preventDefault();
+});
+canvas.addEventListener("webglcontextrestored", () => {
+  entryCache.clear();
+  if (activeMeta) loadEntry(activeMeta.id, false);
+});
 
 let cssW = window.innerWidth;
 let cssH = window.innerHeight;
@@ -604,7 +613,7 @@ async function loadEntry(id, pushHistory = false) {
     audio.setTheme(meta.id);
     let inst = entryCache.get(meta.id);
     if (!inst) {
-      const mod = await import(`${meta.module}?v=29`);
+      const mod = await import(`${meta.module}?v=30`);
       if (seq !== loadSeq) return;
       inst = mod.createEntry(gl, { requestHudRefresh: renderHud, audio });
       entryCache.set(meta.id, inst);

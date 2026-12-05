@@ -26,7 +26,7 @@ A naive heightfield erosion pass moves soil strictly along the 4 cardinal grid a
 
 - **Viscous Mud ON (`[T]`):** Fast water mobilizes erodible soil into viscous mud that spreads isotropically (8-neighbor diffusion) across gentle slopes and settles into broad, fertile deltas. Steep banks slump smoothly via a demo-tuned angle-of-repose relaxation (`[H]`). Autonomous settlers (inspired by *Populous*, 1989) wander onto calm terraces above sea level and grow huts → houses → towers.
 - **Rigid Stone OFF (`[T]`):** Mud viscosity and repose relaxation drop to zero. Water cuts jagged, axis-aligned slot canyons straight into soil, the live **Canyon Score** spikes, flat deltas shrink, and settlements perched on undermined banks collapse.
-- **Lava + Water = Solid Basalt Rock:** Molten lava flows slowly as a high-yield viscous fluid that burns vegetation — and whenever it contacts water, it quenches into **permanent dark basalt rock** with a billowing steam burst, creating volcanic dams that divert future rivers.
+- **Lava + Water → Basalt Dams (demo rule `[H]`):** In this diorama, molten lava flows slowly as a high-yield viscous fluid that burns vegetation, and whenever it contacts water our shader quenches it into dark basalt rock with a steam burst so you can build volcanic dams that divert future rivers.
 
 > **WebGPU + Automatic CPU Fallback:** Runs a live 256×256 (`65,536` cells) double-buffered WebGPU compute simulation + zero-copy terrain & stratigraphy cross-section renderer when `navigator.gpu` is available, with an instant 48×48 (`2,304` cells) CPU + WebGL2 fallback via `[E]`, on WebGL2-only browsers, or automatically if the WebGPU device is lost.
 
@@ -65,7 +65,7 @@ Values marked `[H]` in `sim-wgpu.js` and `index.js` — including our specific 5
 
 ## Sources
 
-- **Éric Chahi (2010), GDC Europe 2010 — *From Dust* Design & Tech Recaps (Destructoid / Game Developer):** real-time dynamic earth, water, and lava sandbox using viscous sediment ("mud") behavior and lava cooling into solid rock to keep shifting landscapes organic and playable.
+- **Éric Chahi (2010), GDC Europe 2010 — *From Dust* Design & Tech Recaps (Destructoid / Game Developer):** real-time dynamic earth, water, and lava sandbox using viscous sediment ("mud") behavior to keep shifting landscapes organic and playable.
 - **Bastien Bel & Guillaume Vimont (2011), SIGGRAPH 2011 Talk Abstract — *Real-Time Geophysical Simulation in From Dust*:** real-time GPU heightfield geophysical simulation architecture for *From Dust* (our specific 5-layer state split and numerical coefficients in this entry are demo-tuned `[H]`).
 - **Bullfrog Productions (1989), *Populous* Manual:** god-game terraforming feedback loop where shaping calm, safe land above sea level automatically attracts autonomous followers to found and upgrade settlements.
 
