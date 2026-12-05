@@ -1,6 +1,6 @@
 // Game Design Codex (GDC) shared application shell — sibling to FX Lab.
 // Fullscreen WebGL2 + 2D HUD, procedural Web Audio SFX/Music toggles, live keyboard/mouse gameplay, Follow-Cam & Shake!
-import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=25";
+import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=26";
 import { clamp, cameraBasisFromOrbit, screenRayToPlaneY } from "./gl-utils.js";
 import { createAudioEngine } from "./audio.js?v=21";
 import { initSiteMenu } from "./site-menu.js";
@@ -596,7 +596,7 @@ async function loadEntry(id, pushHistory = false) {
     audio.setTheme(meta.id);
     let inst = entryCache.get(meta.id);
     if (!inst) {
-      const mod = await import(`${meta.module}?v=25`);
+      const mod = await import(`${meta.module}?v=26`);
       if (seq !== loadSeq) return;
       inst = mod.createEntry(gl, { requestHudRefresh: renderHud, audio });
       entryCache.set(meta.id, inst);
@@ -748,7 +748,7 @@ const GAME_KEYS = new Set([
   "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
   "KeyW", "KeyA", "KeyS", "KeyD",
   "Space", "ShiftLeft", "ShiftRight",
-  "KeyE", "KeyF", "KeyH", "KeyJ", "KeyK", "KeyL", "KeyT", "KeyV", "KeyX", "KeyC", "Enter",
+  "KeyE", "KeyF", "KeyG", "KeyH", "KeyJ", "KeyK", "KeyL", "KeyQ", "KeyT", "KeyV", "KeyX", "KeyC", "Enter",
 ]);
 
 window.addEventListener("keydown", (e) => {
@@ -757,7 +757,7 @@ window.addEventListener("keydown", (e) => {
 
   audio.unlock();
 
-  if (GAME_KEYS.has(e.code)) {
+  if (GAME_KEYS.has(e.code) || (activeMeta?.usesDigitKeys && e.key >= "1" && e.key <= "4")) {
     e.preventDefault();
     keys.add(e.code);
     if (activeEntry?.onKeyDown) {

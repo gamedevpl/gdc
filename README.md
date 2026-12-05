@@ -2,19 +2,19 @@
 
 # Game Design Codex (GDC)
 
-**47 playable 3D WebGL2 mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
+**51 playable 3D WebGL2 & WebGPU mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
 
 [**Play Live Codex ↗**](https://gamedevpl.github.io/gdc/) · [gamedev.pl](https://www.gamedev.pl) · [FX Lab](https://github.com/gamedevpl/fx-lab) · [YouTube](https://www.youtube.com/@gamedev_pl)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/gdc?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/gdc?style=flat-square)
-![Entries](https://img.shields.io/badge/playable%20mini--games-47-00e4ac?style=flat-square)
-![Stack](https://img.shields.io/badge/WebGL2-vanilla_JS-f59e0b?style=flat-square)
+![Entries](https://img.shields.io/badge/playable%20mini--games-51-00e4ac?style=flat-square)
+![Stack](https://img.shields.io/badge/WebGL2_%2B_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/">
-  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 47 playable 3D game mechanics in WebGL2" width="820">
+  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 51 playable 3D game mechanics in WebGL2 and WebGPU" width="820">
 </a>
 
 *Flip any mechanic ON vs OFF while you play (`T`): feel 115 ms Coyote Time, Corner Correction, GGPO Rollback Netcode, GOAP Planning, Influence Maps, NavMesh Funnel String-Pulling, Structural Collapse, and Chunk Streaming firsthand.*
@@ -51,7 +51,7 @@ Hit a head that is **solved live**, not keyframed — 150,000 finite-element tet
 
 ---
 
-## All 47 playable entries
+## All 51 playable entries
 
 Click any card to play it in your browser — no login, no install — or open **Code & notes** for a plain-English breakdown of the trick and controls.
 
@@ -171,9 +171,29 @@ Click any card to play it in your browser — no login, no install — or open *
   </tr>
 </table>
 
-### World & Systems (12)
+### World & Systems (15)
 
 <table>
+  <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/viscous-mud-island/"><img src="./docs/thumbs/viscous-mud-island.jpg" width="260" alt="Viscous Mud, Lava & Living Deltas (WebGPU)"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/viscous-mud-island/">Viscous Mud &amp; Living Deltas (WebGPU)</a></b><br>
+      <sub>256×256 WebGPU soil, water, honey-like mud &amp; cooling lava vs sharp square grid canyons.</sub><br>
+      <sub><a href="./docs/src/entries/viscous-mud-island/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/parallel-god-universes/"><img src="./docs/thumbs/parallel-god-universes.jpg" width="260" alt="Parallel God Universes: Twin-Island Mirror Hand"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/parallel-god-universes/">Parallel God Universes</a></b><br>
+      <sub>Mirrored ghost hand on twin islands: Mana Ladder vs Infinite Powers &amp; Trickle vs Chore Timers.</sub><br>
+      <sub><a href="./docs/src/entries/parallel-god-universes/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/god-game-sabotage-lab/"><img src="./docs/thumbs/god-game-sabotage-lab.jpg" width="260" alt="The God-Game Sabotage Console"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/god-game-sabotage-lab/">God-Game Sabotage Console</a></b><br>
+      <sub>Playable mini god-game with 4 live sabotage switches: break Flatness, Mana, Will, or Trickle.</sub><br>
+      <sub><a href="./docs/src/entries/god-game-sabotage-lab/">Code &amp; notes</a></sub>
+    </td>
+  </tr>
   <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/chunk-streaming/"><img src="./docs/thumbs/chunk-streaming.jpg" width="260" alt="Chunk Streaming & Hysteresis"></a><br>
@@ -256,10 +276,16 @@ Click any card to play it in your browser — no login, no install — or open *
   </tr>
 </table>
 
-### Enemy & Race AI (10)
+### Enemy & Race AI (11)
 
 <table>
   <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/"><img src="./docs/thumbs/creature-mirror-mind.jpg" width="260" alt="The Mirror Beast: Decision-Tree Opinions & Weighted God Hand"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/">The Mirror Beast (Decision Tree)</a></b><br>
+      <sub>Live Mind Graph + spring God Hand: 2 slaps teach "skip friendly" vs Pavlovian collapse.</sub><br>
+      <sub><a href="./docs/src/entries/creature-mirror-mind/">Code &amp; notes</a></sub>
+    </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/sound-propagation/"><img src="./docs/thumbs/sound-propagation.jpg" width="260" alt="Sound Propagation & Acoustics"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/sound-propagation/">Sound Propagation Acoustics</a></b><br>
@@ -272,14 +298,14 @@ Click any card to play it in your browser — no login, no install — or open *
       <sub>BioShock &amp; Doom warning misses + off-screen courtesy vs instant backstabs.</sub><br>
       <sub><a href="./docs/src/entries/offscreen-courtesy/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/influence-maps/"><img src="./docs/thumbs/influence-maps.jpg" width="260" alt="Influence Maps & Tactical Flanking"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/influence-maps/">Influence Maps &amp; Flanking</a></b><br>
       <sub>3D threat/cover/flank heatmap guides raiders behind walls instead of into fire.</sub><br>
       <sub><a href="./docs/src/entries/influence-maps/">Code &amp; notes</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/goap-planner/"><img src="./docs/thumbs/goap-planner.jpg" width="260" alt="GOAP — Goal-Oriented Action Planning"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/goap-planner/">GOAP Action Planning</a></b><br>
@@ -292,14 +318,14 @@ Click any card to play it in your browser — no login, no install — or open *
       <sub>Live priority Selector tree graph preempting Chase to Heal vs fragile FSM deadlock.</sub><br>
       <sub><a href="./docs/src/entries/behavior-trees/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/utility-ai/"><img src="./docs/thumbs/utility-ai.jpg" width="260" alt="Utility AI (Sims / NPC Needs)"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/utility-ai/">Utility AI (NPC Needs)</a></b><br>
       <sub>How NPCs balance Hunger, Sleep &amp; Wolf Danger with Utility Curves + Hysteresis.</sub><br>
       <sub><a href="./docs/src/entries/utility-ai/">Code &amp; notes</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/ai-director/"><img src="./docs/thumbs/ai-director.jpg" width="260" alt="AI Director (L4D Pacing)"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/ai-director/">AI Director (L4D Pacing)</a></b><br>
@@ -312,22 +338,22 @@ Click any card to play it in your browser — no login, no install — or open *
       <sub>65° raycasted cones, fill bars &amp; distraction coins vs realistic 140° instant spot.</sub><br>
       <sub><a href="./docs/src/entries/stealth-cones/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/rubber-banding/"><img src="./docs/thumbs/rubber-banding.jpg" width="260" alt="Rubber Banding"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/rubber-banding/">Rubber Banding</a></b><br>
       <sub>Drive the Figure-8 overpass GP track and feel rival speed stretch like a tether.</sub><br>
       <sub><a href="./docs/src/entries/rubber-banding/">Code &amp; notes</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/attack-tokens/"><img src="./docs/thumbs/attack-tokens.jpg" width="260" alt="Attack Tokens"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/attack-tokens/">Attack Tokens</a></b><br>
       <sub>Fight 5 skeletons: polite turns with 1 Token vs instant dogpile with Tokens OFF.</sub><br>
       <sub><a href="./docs/src/entries/attack-tokens/">Code &amp; notes</a></sub>
     </td>
-    <td colspan="2" align="center" valign="middle">
-      <sub><b>Tip:</b> Press <code>T</code> inside any mini-game to switch between the real game-dev trick and the "honest" naive version — or hit <code>[</code> / <code>]</code> to step through all 47.</sub>
+    <td align="center" valign="middle">
+      <sub><b>Tip:</b> Press <code>T</code> inside any mini-game to switch between the real game-dev trick and the "honest" naive version — or hit <code>[</code> / <code>]</code> to step through all 51.</sub>
     </td>
   </tr>
 </table>

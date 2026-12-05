@@ -67,6 +67,10 @@ const ENTRY_TO_PALETTE = {
   "snapshot-interpolation": "systems",
   "structural-collapse": "systems",
   "chunk-streaming": "systems",
+  "viscous-mud-island": "systems",
+  "creature-mirror-mind": "ai",
+  "parallel-god-universes": "systems",
+  "god-game-sabotage-lab": "systems",
 };
 
 // Theme-specific preload manifests (keeps initial network cost tiny ~40-70 KB per diorama!)
@@ -118,6 +122,10 @@ const THEME_PRELOADS = {
   "snapshot-interpolation": ["coyote_save", "ui_blocked", "ui_switch_on", "ui_switch_off"],
   "structural-collapse": ["golem_shatter", "wall_erase", "wall_place", "ui_switch_on", "ui_switch_off"],
   "chunk-streaming": ["wall_place", "ui_blocked", "ui_switch_on", "ui_switch_off"],
+  "viscous-mud-island": ["wall_place", "wall_erase", "water_ripple", "golem_shatter", "coin_pickup", "alert_sting", "ui_switch_on", "ui_switch_off"],
+  "creature-mirror-mind": ["player_hurt", "coin_pickup", "hit_enemy", "hammer_impact", "ui_blocked", "ui_switch_on", "ui_switch_off"],
+  "parallel-god-universes": ["wall_place", "wall_erase", "golem_shatter", "water_ripple", "coin_pickup", "coin_clink", "alert_sting", "ui_blocked", "ui_switch_on", "ui_switch_off"],
+  "god-game-sabotage-lab": ["wall_place", "wall_erase", "golem_shatter", "water_ripple", "coin_pickup", "coin_clink", "alert_sting", "ui_blocked", "ui_switch_on", "ui_switch_off"],
 };
 
 export function createAudioEngine() {
