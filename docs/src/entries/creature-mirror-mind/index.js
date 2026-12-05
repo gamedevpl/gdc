@@ -10,7 +10,7 @@ import {
   drawWorldPill,
   drawBanner,
   drawMobilePill,
-} from "../../studio-gl.js";
+} from "../../studio-gl.js?v=27";
 import { getUtilityMeshes } from "../../utility-mesh.js";
 import { getWfcMeshes } from "../../wfc-mesh.js";
 
@@ -47,11 +47,67 @@ const TRIBE_COLORS = {
 };
 const TRIBE_HEX = { A: "#fbbf24", B: "#34d399", C: "#c084fc" };
 
-const ISLAND_TREES = [
-  [-8.0, -5.2, 1.26], [-5.2, -5.7, 1.18], [-2.0, -5.9, 1.30], [2.1, -5.9, 1.25], [5.3, -5.6, 1.22], [8.0, -5.1, 1.28],
-  [-8.3, -1.3, 1.18], [-8.2,  2.7, 1.24], [-7.2,  5.5, 1.16], [8.3, -1.2, 1.20], [8.2,  2.8, 1.22], [7.2,  5.5, 1.18],
-  [-1.9,  5.9, 1.12], [ 1.9,  5.9, 1.14],
+const CORNER_HILLS = [
+  { x: -8.65, z: -5.05, rx: 2.15, rz: 1.75, tiers: [0.36, 0.78, 1.18] },
+  { x:  8.65, z: -4.95, rx: 2.15, rz: 1.75, tiers: [0.38, 0.82, 1.22] },
+  { x:  0.00, z: -6.35, rx: 3.05, rz: 1.42, tiers: [0.32, 0.68] },
+  { x: -8.50, z:  5.05, rx: 2.05, rz: 1.65, tiers: [0.34, 0.72] },
+  { x:  8.50, z:  5.05, rx: 2.05, rz: 1.65, tiers: [0.34, 0.72] },
+  { x:  0.10, z:  6.65, rx: 2.15, rz: 0.98, tiers: [0.22] },
 ];
+
+function getHillSurfaceY(x, z) {
+  let y = 0.02;
+  for (const h of CORNER_HILLS) {
+    for (let i = 0; i < h.tiers.length; i++) {
+      const topScale = i === 0 ? 0.84 : i === 1 ? 0.60 : 0.36;
+      const dx = (x - h.x) / (h.rx * topScale);
+      const dz = (z - h.z) / (h.rz * topScale);
+      if (dx * dx + dz * dz <= 0.92) {
+        y = Math.max(y, h.tiers[i]);
+      }
+    }
+  }
+  return y;
+}
+
+const ISLAND_TREES = [
+  // Corner hill groves (auto-elevated onto hill terraces)
+  [-9.1, -5.2, 1.24], [-8.0, -5.5, 1.14], [-8.9, -4.1, 1.08],
+  [ 9.0, -5.1, 1.26], [ 8.0, -5.4, 1.16], [ 8.9, -4.0, 1.10],
+  [-1.7, -6.2, 1.28], [ 0.2, -6.5, 1.32], [ 1.9, -6.2, 1.24],
+  [-8.9,  5.1, 1.20], [-7.8,  5.4, 1.12],
+  [ 8.9,  5.1, 1.22], [ 7.8,  5.4, 1.14],
+  // Scenic coastal perimeter pines
+  [-4.4, -5.9, 1.18], [ 4.5, -5.8, 1.20],
+  [-9.1, -1.4, 1.16], [-8.9,  2.4, 1.20],
+  [ 9.1, -1.3, 1.18], [ 8.9,  2.5, 1.18],
+  [-2.3,  6.1, 1.10], [ 2.4,  6.1, 1.12],
+];
+
+const ROCK_OUTCROPS = [
+  { x: -9.5, z: -2.4, r: 0.56, h: 0.62, seed: 1.1 },
+  { x:  9.5, z: -2.2, r: 0.58, h: 0.68, seed: 2.3 },
+  { x: -7.1, z: -5.9, r: 0.52, h: 0.56, seed: 3.7 },
+  { x:  7.0, z: -5.8, r: 0.50, h: 0.54, seed: 4.5 },
+  { x: -6.7, z:  5.8, r: 0.54, h: 0.52, seed: 5.2 },
+  { x:  6.8, z:  5.7, r: 0.52, h: 0.54, seed: 6.1 },
+  { x: -2.8, z: -5.8, r: 0.44, h: 0.48, seed: 7.4 },
+  { x:  2.7, z: -5.7, r: 0.46, h: 0.50, seed: 8.2 },
+  { x: -9.2, z:  1.1, r: 0.46, h: 0.45, seed: 9.0 },
+  { x:  9.3, z:  1.2, r: 0.48, h: 0.46, seed: 9.8 },
+];
+
+const SEA_STACKS = [
+  { x: -12.3, z: -4.4, r: 0.85, h: 0.92, seed: 1.4 },
+  { x:  12.1, z: -5.5, r: 0.92, h: 1.05, seed: 2.7 },
+  { x: -11.6, z:  5.1, r: 0.78, h: 0.72, seed: 3.9 },
+  { x:  12.2, z:  3.8, r: 0.82, h: 0.78, seed: 5.1 },
+  { x:  -4.6, z: -9.1, r: 0.74, h: 0.64, seed: 6.4 },
+  { x:   5.2, z: -8.9, r: 0.70, h: 0.58, seed: 7.8 },
+];
+
+const BRAZIER_POS = { x: 0.0, z: -2.05 };
 
 const PROP_HOMES = [
   { id: "food1", kind: "food",    x: -2.05, z: -1.65 },
@@ -206,6 +262,67 @@ function pushOrientedBox(buf, cx, cy, cz, hx, hy, hz, m3, col, matId) {
     for (const p of pts) {
       buf.push(cx + p[0], cy + p[1], cz + p[2], wn[0], wn[1], wn[2], col[0], col[1], col[2], matId);
     }
+  }
+}
+
+// Sculpted organic tapered prism emitter (botPts & topPts ordered with decreasing angle -> CCW outward!)
+function pushTaperedPrism(buf, cx, cz, y0, y1, botPts, topPts, col, matId) {
+  const n = botPts.length;
+  for (let i = 0; i < n; i++) {
+    const ni = (i + 1) % n;
+    const tb = topPts[i], tn = topPts[ni];
+    // Top cap fan triangle (normal = +Y)
+    buf.push(
+      cx, y1, cz, 0, 1, 0, col[0], col[1], col[2], matId,
+      tb[0], y1, tb[1], 0, 1, 0, col[0], col[1], col[2], matId,
+      tn[0], y1, tn[1], 0, 1, 0, col[0], col[1], col[2], matId
+    );
+    // Sloped side quad
+    const a = [botPts[i][0], y0, botPts[i][1]];
+    const b = [botPts[ni][0], y0, botPts[ni][1]];
+    const c = [tn[0], y1, tn[1]];
+    const d = [tb[0], y1, tb[1]];
+    const e1x = b[0] - a[0], e1y = b[1] - a[1], e1z = b[2] - a[2];
+    const e2x = c[0] - a[0], e2y = c[1] - a[1], e2z = c[2] - a[2];
+    let nx = e1y * e2z - e1z * e2y;
+    let ny = e1z * e2x - e1x * e2z;
+    let nz = e1x * e2y - e1y * e2x;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nx /= len; ny /= len; nz /= len;
+    for (const p of [a, b, c, a, c, d]) {
+      buf.push(p[0], p[1], p[2], nx, ny, nz, col[0], col[1], col[2], matId);
+    }
+  }
+}
+
+function makeOrganicRing(cx, cz, rx, rz, segs, { p = 2.45, wobble = 0.045, phase = 0 } = {}) {
+  const pts = [];
+  for (let i = 0; i < segs; i++) {
+    const a = -(i / segs) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const superR = 1.0 / Math.pow(Math.pow(Math.abs(ca), p) + Math.pow(Math.abs(sa), p), 1.0 / p);
+    const organic = 1.0
+      + wobble * Math.sin(3 * a + 0.45 + phase)
+      + (wobble * 0.72) * Math.cos(5 * a - 0.55 + phase * 1.3)
+      + (wobble * 0.45) * Math.sin(7 * a + 0.9 - phase);
+    const rad = superR * organic;
+    pts.push([cx + ca * rx * rad, cz + sa * rz * rad]);
+  }
+  return pts;
+}
+
+function pushRockCluster(buf, x, yBase, z, r, h, seed, col, matId = 1) {
+  const specs = [
+    { ox: 0, oz: 0, rs: 1.0, hs: 1.0, ph: seed },
+    { ox: Math.cos(seed * 2.1) * r * 0.62, oz: Math.sin(seed * 2.1) * r * 0.56, rs: 0.66, hs: 0.68, ph: seed + 1.9 },
+    { ox: Math.cos(seed * 3.4 + 2.2) * r * 0.52, oz: Math.sin(seed * 3.4 + 2.2) * r * 0.58, rs: 0.48, hs: 0.44, ph: seed + 3.5 },
+  ];
+  for (const s of specs) {
+    const cr = r * s.rs;
+    const ch = h * s.hs;
+    const bot = makeOrganicRing(x + s.ox, z + s.oz, cr, cr * 0.88, 7, { p: 2.0, wobble: 0.14, phase: s.ph });
+    const top = makeOrganicRing(x + s.ox * 0.9, z + s.oz * 0.9, cr * 0.46, cr * 0.42, 7, { p: 2.0, wobble: 0.16, phase: s.ph + 0.5 });
+    pushTaperedPrism(buf, x + s.ox * 0.9, z + s.oz * 0.9, yBase - 0.04, yBase + ch, bot, top, col, matId);
   }
 }
 
@@ -410,10 +527,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     lightDir,
     ambLow,
     ambHigh,
-    orthoHalf: 13.5,
-    lightPos: [7.2, 18.5, 7.2],
-    maxWorldVerts: 34000,
-    maxFxVerts: 16000,
+    orthoHalf: 14.5,
+    lightPos: [8.4, 19.5, 7.8],
+    maxWorldVerts: 54000,
+    maxFxVerts: 20000,
   });
 
   const um = getUtilityMeshes();
@@ -426,7 +543,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const crateGpu = studio.uploadMesh(buildFoodCrateMesh());
   const sheepGpu = studio.uploadMesh(buildSheepMesh());
 
-  const defaultCam = { yaw: 0.0, pitch: 0.66, dist: 20.8, targetX: -1.8, targetY: 0.65, targetZ: 0.35, fovDeg: 40 };
+  const defaultCam = { yaw: 0.14, pitch: 0.60, dist: 21.5, targetX: -2.4, targetY: 0.6, targetZ: 0.35, fovDeg: 40 };
 
   // ---- Simulation State ---------------------------------------------------------------
   let time = 0;
@@ -450,8 +567,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   let pulsePath = [];
   let pulseTimer = 0;
-  let thoughtEn = "All towns look tasty (+0.30)...";
-  let thoughtPl = "Wszystkie wioski kuszą (+0.30)...";
+  let thoughtEn = "";
+  let thoughtPl = "";
+  let thoughtTimer = 0;
 
   let bannerEn = "";
   let bannerPl = "";
@@ -539,9 +657,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     hoverProp: null,
   };
 
-  // 3D Particles & Shockwave Rings
+  // 3D Particles, Shockwave Rings & God Hand Spring Trail
   const particles = [];
   const rings = [];
+  const handTrail = [];
+  let handTrailAcc = 0;
 
   // Auto-Teacher State Machine
   const auto = {
@@ -564,104 +684,275 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     const buf = [];
     // Alignment-tinted palette: dark (-1) <-> neutral (0) <-> benevolent (+1)
     const waterCol = a >= 0
-      ? mixRgb([0.12, 0.42, 0.56], [0.14, 0.56, 0.68], a)
-      : mixRgb([0.12, 0.42, 0.56], [0.10, 0.14, 0.24], -a);
+      ? mixRgb([0.10, 0.40, 0.56], [0.11, 0.52, 0.68], a)
+      : mixRgb([0.10, 0.40, 0.56], [0.08, 0.13, 0.22], -a);
+    const shoalCol = a >= 0
+      ? mixRgb([0.16, 0.62, 0.70], [0.20, 0.74, 0.78], a)
+      : mixRgb([0.16, 0.62, 0.70], [0.12, 0.20, 0.28], -a);
     const sandCol = a >= 0
-      ? mixRgb([0.74, 0.66, 0.46], [0.84, 0.76, 0.52], a)
-      : mixRgb([0.74, 0.66, 0.46], [0.28, 0.24, 0.24], -a);
+      ? mixRgb([0.80, 0.72, 0.50], [0.88, 0.80, 0.56], a)
+      : mixRgb([0.80, 0.72, 0.50], [0.30, 0.25, 0.24], -a);
     const grassCol = a >= 0
-      ? mixRgb([0.28, 0.54, 0.28], [0.28, 0.68, 0.34], a)
-      : mixRgb([0.28, 0.54, 0.28], [0.24, 0.20, 0.19], -a);
+      ? mixRgb([0.27, 0.56, 0.28], [0.29, 0.69, 0.34], a)
+      : mixRgb([0.27, 0.56, 0.28], [0.24, 0.19, 0.18], -a);
     const meadowCol = a >= 0
-      ? mixRgb([0.34, 0.58, 0.30], [0.38, 0.74, 0.38], a)
-      : mixRgb([0.34, 0.58, 0.30], [0.28, 0.21, 0.20], -a);
-    const dirtCol = a >= 0
-      ? mixRgb([0.52, 0.44, 0.34], [0.62, 0.56, 0.42], a)
-      : mixRgb([0.52, 0.44, 0.34], [0.22, 0.18, 0.18], -a);
+      ? mixRgb([0.34, 0.62, 0.31], [0.38, 0.75, 0.38], a)
+      : mixRgb([0.34, 0.62, 0.31], [0.28, 0.21, 0.20], -a);
+    const hillCol = a >= 0
+      ? mixRgb([0.30, 0.60, 0.30], [0.35, 0.73, 0.36], a)
+      : mixRgb([0.30, 0.60, 0.30], [0.25, 0.19, 0.19], -a);
+    const pathCol = a >= 0
+      ? mixRgb([0.66, 0.56, 0.40], [0.74, 0.64, 0.46], a)
+      : mixRgb([0.66, 0.56, 0.40], [0.28, 0.23, 0.22], -a);
+    const plazaCol = a >= 0
+      ? mixRgb([0.60, 0.57, 0.52], [0.68, 0.65, 0.58], a)
+      : mixRgb([0.60, 0.57, 0.52], [0.26, 0.24, 0.26], -a);
+    const rockCol = a >= 0
+      ? mixRgb([0.48, 0.46, 0.44], [0.54, 0.52, 0.49], a)
+      : mixRgb([0.48, 0.46, 0.44], [0.24, 0.22, 0.24], -a);
     const runeCol = a >= 0
-      ? mixRgb([0.94, 0.76, 0.28], [0.34, 0.96, 0.66], a)
-      : mixRgb([0.94, 0.76, 0.28], [0.96, 0.18, 0.24], -a);
+      ? mixRgb([0.98, 0.78, 0.26], [0.36, 0.96, 0.66], a)
+      : mixRgb([0.98, 0.78, 0.26], [0.98, 0.18, 0.24], -a);
+    const fireCol = a >= 0
+      ? mixRgb([1.0, 0.68, 0.22], [1.0, 0.84, 0.34], a)
+      : mixRgb([1.0, 0.68, 0.22], [0.98, 0.20, 0.28], -a);
 
-    // Shimmering Ocean Plane
-    pushBox(buf, -18.5, 18.5, -0.75, -0.24, -15.5, 15.5, waterCol, 3);
-    // Beach Rim
-    pushBox(buf, -9.8, 9.8, -0.26, -0.06, -7.8, 7.8, sandCol, 4);
-    // Main Island Lush Meadow
-    pushBox(buf, -8.9, 8.9, -0.06, 0.0, -6.9, 6.9, grassCol, 4);
-    pushBox(buf, -7.4, 7.4, 0.0, 0.025, -5.2, 5.2, meadowCol, 4);
+    // 1. Wide sunlit ocean plane (matId 3: multi-directional waves & Fresnel!)
+    pushBox(buf, -28.0, 28.0, -0.85, -0.34, -22.0, 22.0, waterCol, 3);
 
-    // Central Sanctuary Stone Clearing & Alignment Mirror Plinth
-    pushBox(buf, -2.15, 2.15, 0.02, 0.06, -1.75, 1.75, dirtCol, 4);
-    pushBox(buf, -0.68, 0.68, 0.05, 0.18, -0.68, 0.68, [0.46, 0.46, 0.50], 1);
-    pushBox(buf, -0.34, 0.34, 0.18, 0.26, -0.34, 0.34, runeCol, 2);
+    // 2. Sculpted organic multi-tier island coastline (shallow turquoise shoals -> sandy beach -> coastal cliffs -> meadow)
+    const segs = 36;
+    const shoalBot = makeOrganicRing(0, 0.1, 12.6, 9.8, segs, { p: 2.35, wobble: 0.055, phase: 0.15 });
+    const shoalTop = makeOrganicRing(0, 0.1, 12.1, 9.4, segs, { p: 2.35, wobble: 0.055, phase: 0.15 });
+    pushTaperedPrism(buf, 0, 0.1, -0.36, -0.26, shoalBot, shoalTop, shoalCol, 3);
 
-    // 6 Villages with wall height = defence, banner = owner, trim = tribe A/B/C
+    const beachBot = makeOrganicRing(0, 0.1, 11.45, 8.85, segs, { p: 2.40, wobble: 0.050, phase: 0.15 });
+    const beachTop = makeOrganicRing(0, 0.1, 10.75, 8.30, segs, { p: 2.40, wobble: 0.048, phase: 0.15 });
+    pushTaperedPrism(buf, 0, 0.1, -0.28, -0.09, beachBot, beachTop, sandCol, 4);
+
+    const cliffBot = makeOrganicRing(0, 0.1, 10.35, 7.95, segs, { p: 2.45, wobble: 0.045, phase: 0.15 });
+    const cliffTop = makeOrganicRing(0, 0.1, 9.95, 7.62, segs, { p: 2.45, wobble: 0.043, phase: 0.15 });
+    pushTaperedPrism(buf, 0, 0.1, -0.10, 0.0, cliffBot, cliffTop, grassCol, 4);
+
+    const meadowBot = makeOrganicRing(0, 0.1, 8.85, 6.65, 32, { p: 2.45, wobble: 0.036, phase: 0.15 });
+    const meadowTop = makeOrganicRing(0, 0.1, 8.65, 6.50, 32, { p: 2.45, wobble: 0.034, phase: 0.15 });
+    pushTaperedPrism(buf, 0, 0.1, -0.01, 0.025, meadowBot, meadowTop, meadowCol, 4);
+
+    // 3. Stepped green hills on the island corners & north/south headlands
+    for (let hi = 0; hi < CORNER_HILLS.length; hi++) {
+      const h = CORNER_HILLS[hi];
+      let prevY = 0.0;
+      for (let ti = 0; ti < h.tiers.length; ti++) {
+        const y1 = h.tiers[ti];
+        const bSc = ti === 0 ? 1.0 : ti === 1 ? 0.74 : 0.48;
+        const tSc = ti === 0 ? 0.84 : ti === 1 ? 0.60 : 0.36;
+        const tierCol = ti === 0 ? grassCol : (ti === 1 ? hillCol : meadowCol);
+        const bot = makeOrganicRing(h.x, h.z, h.rx * bSc, h.rz * bSc, 14, { p: 2.1, wobble: 0.075, phase: hi * 1.1 + ti * 0.4 });
+        const top = makeOrganicRing(h.x, h.z, h.rx * tSc, h.rz * tSc, 14, { p: 2.1, wobble: 0.070, phase: hi * 1.1 + ti * 0.4 });
+        pushTaperedPrism(buf, h.x, h.z, prevY - 0.02, y1, bot, top, tierCol, 4);
+        prevY = y1;
+      }
+    }
+
+    // 4. Rocky outcrops along hills/bluffs & offshore sea-stacks
+    for (const rk of ROCK_OUTCROPS) {
+      pushRockCluster(buf, rk.x, getHillSurfaceY(rk.x, rk.z) - 0.02, rk.z, rk.r, rk.h, rk.seed, rockCol, 1);
+    }
+    for (const st of SEA_STACKS) {
+      pushRockCluster(buf, st.x, -0.34, st.z, st.r, st.h, st.seed, mixRgb(rockCol, [0.34, 0.38, 0.40], 0.3), 1);
+    }
+
+    // 5. Dirt footpaths + stepping stones linking central sanctuary plaza to all 6 village gateways
+    for (const v of villages) {
+      const gateSide = v.x < 0 ? 1 : -1;
+      const gx = v.x + gateSide * 1.62;
+      const gz = v.z;
+      const sx = Math.sign(gx) * 1.65;
+      const sz = clamp(gz * 0.36, -1.1, 1.1) + 0.15;
+      const segCount = 5;
+      for (let i = 0; i < segCount; i++) {
+        const t0 = i / segCount;
+        const t1 = (i + 1) / segCount;
+        const tm = (t0 + t1) * 0.5;
+        // Subtle organic curve offset perpendicular to path
+        const bend = Math.sin(tm * Math.PI) * (v.z >= 0 ? 0.32 : -0.28);
+        const ax = lerp(sx, gx, t0), az = lerp(sz, gz, t0) + Math.sin(t0 * Math.PI) * (v.z >= 0 ? 0.32 : -0.28);
+        const bx = lerp(sx, gx, t1), bz = lerp(sz, gz, t1) + Math.sin(t1 * Math.PI) * (v.z >= 0 ? 0.32 : -0.28);
+        const mx = (ax + bx) * 0.5;
+        const mz = (az + bz) * 0.5;
+        const segLen = Math.hypot(bx - ax, bz - az) * 0.56;
+        const yaw = Math.atan2(bx - ax, bz - az);
+        const rm = makeRotMat3(yaw, 0, 0);
+        pushOrientedBox(buf, mx, 0.032, mz, 0.30, 0.016, segLen, rm, pathCol, 4);
+        if (i % 2 === 1) {
+          pushOrientedBox(buf, mx + bend * 0.08, 0.044, mz, 0.18, 0.012, 0.14, rm, plazaCol, 0);
+        }
+      }
+    }
+
+    // 6. Central Octagonal Stone Cobbled Plaza + Alignment Medallion + Warm Glowing Temple Brazier
+    const plazaRim = makeOrganicRing(0, 0.15, 2.72, 2.52, 12, { p: 2.0, wobble: 0.0 });
+    const plazaInner = makeOrganicRing(0, 0.15, 2.56, 2.38, 12, { p: 2.0, wobble: 0.0 });
+    pushTaperedPrism(buf, 0, 0.15, 0.01, 0.065, plazaRim, plazaInner, plazaCol, 0);
+    // Flush Alignment Mirror Rune Disc at center where Beast rests
+    const discRim = makeOrganicRing(0, 0.15, 0.88, 0.88, 8, { p: 2.0, wobble: 0.0 });
+    pushTaperedPrism(buf, 0, 0.15, 0.055, 0.088, discRim, discRim, [0.46, 0.45, 0.48], 1);
+    const discGlow = makeOrganicRing(0, 0.15, 0.56, 0.56, 8, { p: 2.0, wobble: 0.0 });
+    pushTaperedPrism(buf, 0, 0.15, 0.075, 0.098, discGlow, discGlow, runeCol, 2);
+
+    // Temple Brazier at north edge of plaza (BRAZIER_POS)
+    const bx = BRAZIER_POS.x, bz = BRAZIER_POS.z;
+    const bStep0 = makeOrganicRing(bx, bz, 0.92, 0.86, 8, { p: 2.0, wobble: 0.0 });
+    const bStep1 = makeOrganicRing(bx, bz, 0.74, 0.68, 8, { p: 2.0, wobble: 0.0 });
+    pushTaperedPrism(buf, bx, bz, 0.04, 0.24, bStep0, bStep1, [0.56, 0.54, 0.50], 1);
+    const bStemBot = makeOrganicRing(bx, bz, 0.36, 0.36, 8, { p: 2.0, wobble: 0.0 });
+    const bStemTop = makeOrganicRing(bx, bz, 0.28, 0.28, 8, { p: 2.0, wobble: 0.0 });
+    pushTaperedPrism(buf, bx, bz, 0.24, 0.66, bStemBot, bStemTop, [0.44, 0.42, 0.42], 1);
+    const bBowlBot = makeOrganicRing(bx, bz, 0.32, 0.32, 8, { p: 2.0, wobble: 0.0 });
+    const bBowlTop = makeOrganicRing(bx, bz, 0.58, 0.58, 8, { p: 2.0, wobble: 0.0 });
+    pushTaperedPrism(buf, bx, bz, 0.64, 0.96, bBowlBot, bBowlTop, [0.36, 0.34, 0.36], 1);
+    // Glowing warm temple embers & sculpted flame crystal
+    const flameBot = makeOrganicRing(bx, bz, 0.36, 0.36, 6, { p: 2.0, wobble: 0.06, phase: 0.4 });
+    const flameTop = makeOrganicRing(bx, bz, 0.08, 0.08, 6, { p: 2.0, wobble: 0.06, phase: 0.4 });
+    pushTaperedPrism(buf, bx, bz, 0.94, 1.38, flameBot, flameTop, fireCol, 2);
+    // Flanking carved temple standing stones
+    for (const sx of [-1.52, 1.52]) {
+      const stBot = makeOrganicRing(bx + sx, bz - 0.12, 0.26, 0.20, 6, { p: 2.0, wobble: 0.05 });
+      const stTop = makeOrganicRing(bx + sx, bz - 0.12, 0.16, 0.13, 6, { p: 2.0, wobble: 0.05 });
+      pushTaperedPrism(buf, bx + sx, bz - 0.12, 0.04, 1.02, stBot, stTop, [0.54, 0.52, 0.49], 1);
+      pushBox(buf, bx + sx - 0.07, bx + sx + 0.07, 0.58, 0.86, bz - 0.02, bz + 0.09, runeCol, 2);
+    }
+
+    // 7. 6 Upgraded Villages: cozy palisade (weak), walled stone watchpost (medium), tall fortress towers (strong)
     for (const v of villages) {
       const isFriendly = v.owner === "friendly";
-      const ownerCol = isFriendly ? [0.18, 0.58, 0.96] : [0.90, 0.22, 0.26];
-      const wallCol = v.defence === "weak" ? [0.54, 0.42, 0.28]
-        : v.defence === "medium" ? [0.54, 0.54, 0.58]
-        : [0.42, 0.44, 0.50];
+      const ownerCol = isFriendly ? [0.14, 0.52, 0.96] : [0.92, 0.18, 0.24];
+      const teamRoofCol = isFriendly ? [0.12, 0.44, 0.84] : [0.78, 0.16, 0.22];
       const tribeCol = TRIBE_COLORS[v.tribe];
-
+      const gateSide = v.x < 0 ? 1 : -1;
       const half = 1.48;
-      const t = 0.16;
+      const t = 0.17;
       const wh = v.wallH;
 
-      // Cobble ground pad inside village
-      pushBox(buf, v.x - half, v.x + half, 0.02, 0.07, v.z - half, v.z + half, [0.50, 0.46, 0.40], 0);
+      if (v.defence === "weak") {
+        // Cozy palisade hut cluster: warm packed earth yard + rustic cedar log palisade
+        const yard = makeOrganicRing(v.x, v.z, 1.66, 1.62, 10, { p: 2.2, wobble: 0.03 });
+        pushTaperedPrism(buf, v.x, v.z, 0.015, 0.058, yard, yard, [0.64, 0.54, 0.39], 4);
 
-      // Perimeter walls (leave gateway facing central clearing!)
-      const gateSide = v.x < 0 ? 1 : -1; // friendly open east (+x), enemy open west (-x)
-      // North & South walls
-      pushBox(buf, v.x - half, v.x + half, 0.06, 0.06 + wh, v.z - half, v.z - half + t, wallCol, 1);
-      pushBox(buf, v.x - half, v.x + half, 0.06, 0.06 + wh, v.z + half - t, v.z + half, wallCol, 1);
-      // Outer back wall
-      const backX0 = gateSide > 0 ? v.x - half : v.x + half - t;
-      const backX1 = gateSide > 0 ? v.x - half + t : v.x + half;
-      pushBox(buf, backX0, backX1, 0.06, 0.06 + wh, v.z - half, v.z + half, wallCol, 1);
-      // Front gateway piers
-      const gateX0 = gateSide > 0 ? v.x + half - t : v.x - half;
-      const gateX1 = gateSide > 0 ? v.x + half : v.x - half + t;
-      pushBox(buf, gateX0, gateX1, 0.06, 0.06 + wh, v.z - half, v.z - 0.52, wallCol, 1);
-      pushBox(buf, gateX0, gateX1, 0.06, 0.06 + wh, v.z + 0.52, v.z + half, wallCol, 1);
-
-      // Gatepost Tribe Trim Caps (emissive accent so A/B/C is readable in 3D!)
-      pushBox(buf, gateX0 - 0.04, gateX1 + 0.04, 0.06 + wh, 0.22 + wh, v.z - 0.62, v.z - 0.44, tribeCol, 2);
-      pushBox(buf, gateX0 - 0.04, gateX1 + 0.04, 0.06 + wh, 0.22 + wh, v.z + 0.44, v.z + 0.62, tribeCol, 2);
-
-      // Strong Fortress Battlements & Corner Watchtowers
-      if (v.defence === "strong") {
+        const woodCol = [0.54, 0.37, 0.21];
+        const railCol = [0.44, 0.29, 0.16];
+        // Horizontal palisade rails
+        pushBox(buf, v.x - half, v.x + half, 0.14, 0.22, v.z - half, v.z - half + 0.10, railCol, 4);
+        pushBox(buf, v.x - half, v.x + half, 0.14, 0.22, v.z + half - 0.10, v.z + half, railCol, 4);
+        const backX = gateSide > 0 ? v.x - half + 0.05 : v.x + half - 0.05;
+        pushBox(buf, backX - 0.05, backX + 0.05, 0.14, 0.22, v.z - half, v.z + half, railCol, 4);
+        // Individual vertical timber stakes along N/S & back sides
+        for (let i = -4; i <= 4; i++) {
+          const px = v.x + i * 0.34;
+          const hN = 0.34 + ((i * 7 + 13) & 3) * 0.03;
+          const hS = 0.34 + ((i * 5 + 9) & 3) * 0.03;
+          pushBox(buf, px - 0.06, px + 0.06, 0.04, hN, v.z - half - 0.02, v.z - half + 0.11, woodCol, 4);
+          pushBox(buf, px - 0.06, px + 0.06, 0.04, hS, v.z + half - 0.11, v.z + half + 0.02, woodCol, 4);
+          const pz = v.z + i * 0.34;
+          const hB = 0.36 + ((i * 3 + 7) & 3) * 0.03;
+          pushBox(buf, backX - 0.06, backX + 0.06, 0.04, hB, pz - 0.06, pz + 0.06, woodCol, 4);
+        }
+        // Timber gateway posts + glowing tribe lantern caps
+        const gateX = gateSide > 0 ? v.x + half - 0.06 : v.x - half + 0.06;
+        for (const sz of [-0.62, 0.62]) {
+          pushBox(buf, gateX - 0.09, gateX + 0.09, 0.04, 0.56, v.z + sz - 0.09, v.z + sz + 0.09, railCol, 4);
+          pushBox(buf, gateX - 0.08, gateX + 0.08, 0.56, 0.72, v.z + sz - 0.08, v.z + sz + 0.08, tribeCol, 2);
+        }
+        // Cozy golden hay stack inside yard
+        pushBox(buf, v.x - gateSide * 0.75 - 0.24, v.x - gateSide * 0.75 + 0.24, 0.05, 0.32, v.z + 0.68, v.z + 1.06, [0.86, 0.72, 0.30], 4);
+      } else if (v.defence === "medium") {
+        // Walled stone watchpost: warm dressed limestone walls, corner watch-turrets, gatehouse torches
+        const wallCol = [0.68, 0.63, 0.56];
+        const trimCol = [0.56, 0.52, 0.47];
+        pushBox(buf, v.x - half, v.x + half, 0.02, 0.072, v.z - half, v.z + half, [0.56, 0.52, 0.46], 0);
+        // Curtain walls (N, S, back, front gate flanks)
+        pushBox(buf, v.x - half, v.x + half, 0.06, 0.06 + wh, v.z - half, v.z - half + t, wallCol, 1);
+        pushBox(buf, v.x - half, v.x + half, 0.06, 0.06 + wh, v.z + half - t, v.z + half, wallCol, 1);
+        const backX0 = gateSide > 0 ? v.x - half : v.x + half - t;
+        const backX1 = gateSide > 0 ? v.x - half + t : v.x + half;
+        pushBox(buf, backX0, backX1, 0.06, 0.06 + wh, v.z - half, v.z + half, wallCol, 1);
+        const gateX0 = gateSide > 0 ? v.x + half - t : v.x - half;
+        const gateX1 = gateSide > 0 ? v.x + half : v.x - half + t;
+        pushBox(buf, gateX0, gateX1, 0.06, 0.06 + wh, v.z - half, v.z - 0.54, wallCol, 1);
+        pushBox(buf, gateX0, gateX1, 0.06, 0.06 + wh, v.z + 0.54, v.z + half, wallCol, 1);
+        // Subtle crenellation merlons on N & S walls
+        for (let mx = -0.78; mx <= 0.79; mx += 0.52) {
+          pushBox(buf, v.x + mx - 0.11, v.x + mx + 0.11, 0.06 + wh, 0.20 + wh, v.z - half, v.z - half + t, trimCol, 1);
+          pushBox(buf, v.x + mx - 0.11, v.x + mx + 0.11, 0.06 + wh, 0.20 + wh, v.z + half - t, v.z + half, trimCol, 1);
+        }
+        // 4 corner stone watch-turrets with crisp team color trim bands
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const tx = v.x + sx * (half - 0.12);
+            const tz = v.z + sz * (half - 0.12);
+            pushBox(buf, tx - 0.20, tx + 0.20, 0.06, 0.94, tz - 0.20, tz + 0.20, wallCol, 1);
+            pushBox(buf, tx - 0.24, tx + 0.24, 0.94, 1.04, tz - 0.24, tz + 0.24, teamRoofCol, 4);
+          }
+        }
+        // Fortified gateway piers + glowing tribe torches
+        for (const sz of [-0.56, 0.56]) {
+          pushBox(buf, gateX0 - 0.05, gateX1 + 0.05, 0.06, 0.80, v.z + sz - 0.13, v.z + sz + 0.13, trimCol, 1);
+          pushBox(buf, gateX0 - 0.02, gateX1 + 0.02, 0.80, 0.96, v.z + sz - 0.09, v.z + sz + 0.09, tribeCol, 2);
+        }
+      } else {
+        // Strong fortress keep: high warm-granite crenellated walls, gatehouse lintel, 4 tall towers with glowing lanterns!
+        const wallCol = [0.60, 0.58, 0.55];
+        const darkStone = [0.46, 0.45, 0.46];
+        const lanternCol = [1.0, 0.80, 0.34];
+        pushBox(buf, v.x - half - 0.05, v.x + half + 0.05, 0.02, 0.09, v.z - half - 0.05, v.z + half + 0.05, [0.50, 0.49, 0.47], 0);
+        // High curtain walls
+        pushBox(buf, v.x - half, v.x + half, 0.08, 0.08 + wh, v.z - half, v.z - half + t + 0.02, wallCol, 1);
+        pushBox(buf, v.x - half, v.x + half, 0.08, 0.08 + wh, v.z + half - t - 0.02, v.z + half, wallCol, 1);
+        const backX0 = gateSide > 0 ? v.x - half : v.x + half - t - 0.02;
+        const backX1 = gateSide > 0 ? v.x - half + t + 0.02 : v.x + half;
+        pushBox(buf, backX0, backX1, 0.08, 0.08 + wh, v.z - half, v.z + half, wallCol, 1);
+        const gateX0 = gateSide > 0 ? v.x + half - t - 0.02 : v.x - half;
+        const gateX1 = gateSide > 0 ? v.x + half : v.x - half + t + 0.02;
+        pushBox(buf, gateX0, gateX1, 0.08, 0.08 + wh, v.z - half, v.z - 0.54, wallCol, 1);
+        pushBox(buf, gateX0, gateX1, 0.08, 0.08 + wh, v.z + 0.54, v.z + half, wallCol, 1);
+        // Stone gatehouse bridge lintel spanning over gateway
+        pushBox(buf, gateX0 - 0.04, gateX1 + 0.04, 0.78, 1.06, v.z - 0.58, v.z + 0.58, darkStone, 1);
+        pushBox(buf, gateX0 - 0.02, gateX1 + 0.02, 1.06, 1.22, v.z - 0.56, v.z - 0.36, tribeCol, 2);
+        pushBox(buf, gateX0 - 0.02, gateX1 + 0.02, 1.06, 1.22, v.z + 0.36, v.z + 0.56, tribeCol, 2);
+        // Bold crenellations along N, S & back battlements
+        for (let m = -0.82; m <= 0.83; m += 0.41) {
+          pushBox(buf, v.x + m - 0.11, v.x + m + 0.11, 0.08 + wh, 0.28 + wh, v.z - half, v.z - half + t + 0.02, darkStone, 1);
+          pushBox(buf, v.x + m - 0.11, v.x + m + 0.11, 0.08 + wh, 0.28 + wh, v.z + half - t - 0.02, v.z + half, darkStone, 1);
+          pushBox(buf, backX0, backX1, 0.08 + wh, 0.28 + wh, v.z + m - 0.11, v.z + m + 0.11, darkStone, 1);
+        }
+        // 4 Tall Fortress Corner Towers with corbeled crowns, glowing lanterns & pitched team roofs
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
             const tx = v.x + sx * (half - 0.14);
             const tz = v.z + sz * (half - 0.14);
-            pushBox(buf, tx - 0.24, tx + 0.24, 0.06, 1.42, tz - 0.24, tz + 0.24, [0.38, 0.40, 0.46], 1);
-            pushBox(buf, tx - 0.28, tx + 0.28, 1.42, 1.54, tz - 0.28, tz + 0.28, ownerCol, 4);
-          }
-        }
-        // Crenellation merlons along N/S walls
-        for (let mx = -0.8; mx <= 0.81; mx += 0.53) {
-          pushBox(buf, v.x + mx - 0.11, v.x + mx + 0.11, 0.06 + wh, 0.24 + wh, v.z - half, v.z - half + t, wallCol, 1);
-          pushBox(buf, v.x + mx - 0.11, v.x + mx + 0.11, 0.06 + wh, 0.24 + wh, v.z + half - t, v.z + half, wallCol, 1);
-        }
-      } else if (v.defence === "medium") {
-        // Medium corner bollards
-        for (const sx of [-1, 1]) {
-          for (const sz of [-1, 1]) {
-            const tx = v.x + sx * (half - 0.10);
-            const tz = v.z + sz * (half - 0.10);
-            pushBox(buf, tx - 0.16, tx + 0.16, 0.06, 0.86, tz - 0.16, tz + 0.16, wallCol, 1);
+            pushBox(buf, tx - 0.27, tx + 0.27, 0.08, 1.48, tz - 0.27, tz + 0.27, darkStone, 1);
+            // Glowing warm lantern windows on upper tower faces
+            pushBox(buf, tx - 0.29, tx + 0.29, 1.02, 1.24, tz - 0.09, tz + 0.09, lanternCol, 2);
+            pushBox(buf, tx - 0.09, tx + 0.09, 1.02, 1.24, tz - 0.29, tz + 0.29, lanternCol, 2);
+            // Overhanging battlement collar
+            pushBox(buf, tx - 0.32, tx + 0.32, 1.46, 1.62, tz - 0.32, tz + 0.32, wallCol, 1);
+            // Crisp sapphire/crimson pitched pyramidal roof crown
+            const rBot = makeOrganicRing(tx, tz, 0.34, 0.34, 4, { p: 2.0, wobble: 0.0, phase: Math.PI * 0.25 });
+            const rTop = makeOrganicRing(tx, tz, 0.05, 0.05, 4, { p: 2.0, wobble: 0.0, phase: Math.PI * 0.25 });
+            pushTaperedPrism(buf, tx, tz, 1.62, 2.04, rBot, rTop, teamRoofCol, 4);
           }
         }
       }
 
-      // Tall Owner Banner Mast + Flag + Tribe Finial
-      const fx = v.x - gateSide * 0.88;
+      // Crisp Team Pennant Mast (Sapphire Blue vs Crimson Red) + Glowing Tribe Finial
+      const mastH = v.defence === "strong" ? 2.52 : v.defence === "medium" ? 2.16 : 1.82;
+      const fx = v.x - gateSide * 0.86;
       const fz = v.z - 0.82;
-      pushBox(buf, fx - 0.05, fx + 0.05, 0.06, 2.18, fz - 0.05, fz + 0.05, [0.38, 0.26, 0.16], 4);
-      pushBox(buf, fx + 0.04, fx + 0.86, 1.56, 2.06, fz - 0.04, fz + 0.04, ownerCol, 2);
-      pushBox(buf, fx - 0.11, fx + 0.11, 2.18, 2.38, fz - 0.11, fz + 0.11, tribeCol, 2);
+      pushBox(buf, fx - 0.045, fx + 0.045, 0.05, mastH, fz - 0.045, fz + 0.045, [0.36, 0.26, 0.18], 4);
+      // Tapered double-part team pennant
+      pushBox(buf, fx + 0.04, fx + 0.62, mastH - 0.56, mastH - 0.10, fz - 0.035, fz + 0.035, ownerCol, 2);
+      pushBox(buf, fx + 0.62, fx + 0.96, mastH - 0.46, mastH - 0.20, fz - 0.030, fz + 0.030, ownerCol, 2);
+      pushBox(buf, fx - 0.10, fx + 0.10, mastH, mastH + 0.18, fz - 0.10, fz + 0.10, tribeCol, 2);
     }
 
     staticWorldBuf = buf;
@@ -669,87 +960,104 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   }
 
   function appendGodHand(buf) {
-    // Smooth alignment colors for the geometric floating God Hand
+    // Sculptural warm translucent-golden aura palm <-> dark obsidian-crimson with alignment!
+    // Using matId 2 with calibrated base luminance gives silky backlit aura shading with zero tile grout.
     const palmCol = visualAlign >= 0
-      ? mixRgb([0.84, 0.82, 0.78], [0.98, 0.94, 0.78], visualAlign)
-      : mixRgb([0.84, 0.82, 0.78], [0.18, 0.15, 0.20], -visualAlign);
+      ? mixRgb([0.74, 0.64, 0.46], [0.88, 0.78, 0.52], visualAlign)
+      : mixRgb([0.74, 0.64, 0.46], [0.22, 0.14, 0.18], -visualAlign);
     const tipCol = visualAlign >= 0
-      ? mixRgb([0.74, 0.74, 0.72], [0.96, 0.84, 0.44], visualAlign)
-      : mixRgb([0.74, 0.74, 0.72], [0.32, 0.14, 0.18], -visualAlign);
-    const auraCol = visualAlign >= 0
-      ? mixRgb([0.96, 0.78, 0.28], [0.30, 0.96, 0.68], visualAlign)
-      : mixRgb([0.96, 0.78, 0.28], [0.98, 0.18, 0.26], -visualAlign);
+      ? mixRgb([0.84, 0.70, 0.40], [0.98, 0.86, 0.44], visualAlign)
+      : mixRgb([0.84, 0.70, 0.40], [0.46, 0.14, 0.18], -visualAlign);
+    const haloCol = visualAlign >= 0
+      ? mixRgb([0.98, 0.78, 0.26], [1.0, 0.86, 0.34], visualAlign)
+      : mixRgb([0.98, 0.78, 0.26], [0.98, 0.18, 0.26], -visualAlign);
 
     // Banking into velocity + physical gesture orientation
-    let bankRoll = clamp(-hand.vx * 0.055, -0.46, 0.46);
-    let bankPitch = clamp(hand.vz * 0.048, -0.38, 0.38) + 0.22; // gently angled forward
+    let bankRoll = clamp(-hand.vx * 0.052, -0.44, 0.44);
+    let bankPitch = clamp(hand.vz * 0.044, -0.36, 0.36) + 0.24;
     let extraYaw = 0;
-    let fingerCurl = 0.22 + 0.05 * Math.sin(time * 2.6);
+    let fingerCurl = 0.24 + 0.05 * Math.sin(time * 2.5);
 
     if (hand.grabbedProp) {
-      fingerCurl = 1.05; // curled snugly around carried boulder/crate
-      bankPitch += 0.25;
+      fingerCurl = 1.08;
+      bankPitch += 0.26;
     } else if (hand.slapTimer > 0) {
-      const p = 1.0 - hand.slapTimer / 0.46; // 0 -> 1
-      // Crisp wind-up, fast sideways whip, sharp recoil
-      const whip = p < 0.28 ? -Math.sin((p / 0.28) * Math.PI * 0.5) * 0.95
-        : p < 0.58 ? lerp(-0.95, 1.35, (p - 0.28) / 0.30)
-        : lerp(1.35, 0.0, (p - 0.58) / 0.42);
-      bankRoll += whip * hand.slapDir * 0.85;
-      extraYaw += whip * hand.slapDir * 0.55;
-      fingerCurl = 0.04; // flat open slap palm
+      const p = 1.0 - hand.slapTimer / 0.46;
+      const whip = p < 0.28 ? -Math.sin((p / 0.28) * Math.PI * 0.5) * 0.98
+        : p < 0.58 ? lerp(-0.98, 1.40, (p - 0.28) / 0.30)
+        : lerp(1.40, 0.0, (p - 0.58) / 0.42);
+      bankRoll += whip * hand.slapDir * 0.88;
+      extraYaw += whip * hand.slapDir * 0.56;
+      fingerCurl = 0.04;
     } else if (hand.strokeTimer > 0) {
       const p = hand.strokeTimer / 0.85;
-      const wave = Math.sin(time * 14.0) * 0.28 * p;
+      const wave = Math.sin(time * 13.5) * 0.28 * p;
       bankRoll += wave;
-      bankPitch += 0.16 * p;
-      fingerCurl = 0.14 + 0.12 * Math.sin(time * 14.0);
+      bankPitch += 0.18 * p;
+      fingerCurl = 0.16 + 0.12 * Math.sin(time * 13.5);
     }
 
     const baseM = makeRotMat3(hand.yaw + extraYaw, bankPitch, bankRoll);
     const hx = hand.x, hy = hand.y, hz = hand.z;
 
-    function emitLocalBox(lx, ly, lz, sx, sy, sz, localRot, col, matId) {
+    function emitLocalBox(lx, ly, lz, sx, sy, sz, localRot, col, matId = 2) {
       const m = localRot ? mulMat3(baseM, localRot) : baseM;
       const wp = xfVec3(baseM, lx, ly, lz);
       pushOrientedBox(buf, hx + wp[0], hy + wp[1], hz + wp[2], sx, sy, sz, m, col, matId);
     }
 
-    // Glowing wrist cuff & forearm stump (sleek geometric original silhouette)
-    emitLocalBox(0, 0.04, -0.52, 0.24, 0.10, 0.14, null, auraCol, 2);
-    emitLocalBox(0, 0.03, -0.34, 0.22, 0.09, 0.12, null, palmCol, 0);
-    // Beveled main palm + glowing alignment rune inlay on back of hand
-    emitLocalBox(0, 0.0, 0.0, 0.34, 0.10, 0.32, null, palmCol, 0);
-    emitLocalBox(0, 0.105, -0.02, 0.14, 0.025, 0.14, null, auraCol, 2);
+    // Soft floating circular wrist halo (10 glowing segments orbiting gently around the wrist!)
+    const haloSegs = 10;
+    const haloRad = 0.34 + 0.02 * Math.sin(time * 3.2);
+    const haloSpin = time * 0.9;
+    for (let i = 0; i < haloSegs; i++) {
+      const a = haloSpin + (i / haloSegs) * Math.PI * 2;
+      const lx = Math.cos(a) * haloRad;
+      const ly = 0.04 + Math.sin(a) * haloRad * 0.52;
+      const segRot = makeRotMat3(0, 0, a + Math.PI * 0.5);
+      emitLocalBox(lx, ly, -0.52, 0.088, 0.026, 0.028, segRot, haloCol, 2);
+    }
 
-    // Four articulated 2-segment fingers (index, middle, ring, pinky)
+    // Tapered sculptural wrist & heel of palm -> broad arched knuckle ridge
+    emitLocalBox(0, 0.03, -0.34, 0.19, 0.072, 0.11, null, palmCol, 2);
+    emitLocalBox(0, 0.015, -0.14, 0.27, 0.084, 0.14, null, palmCol, 2);
+    emitLocalBox(0, 0.005, 0.08, 0.33, 0.082, 0.21, null, palmCol, 2);
+    // Raised arched dorsal ridge + glowing alignment sigil jewel
+    emitLocalBox(0, 0.078, 0.04, 0.22, 0.034, 0.16, null, tipCol, 2);
+    emitLocalBox(0, 0.112, 0.00, 0.11, 0.022, 0.11, makeRotMat3(Math.PI * 0.25, 0, 0), haloCol, 2);
+
+    // Four gracefully tapered, curved 2-segment fingers (index, middle, ring, pinky)
     const fingerSpecs = [
-      { ox: -0.25, len1: 0.20, len2: 0.16, splay:  0.10 },
-      { ox: -0.08, len1: 0.23, len2: 0.18, splay:  0.03 },
-      { ox:  0.09, len1: 0.21, len2: 0.17, splay: -0.03 },
-      { ox:  0.25, len1: 0.17, len2: 0.14, splay: -0.10 },
+      { ox: -0.24, oy: -0.01, len1: 0.22, len2: 0.17, splay:  0.11, w: 0.056 },
+      { ox: -0.08, oy:  0.01, len1: 0.26, len2: 0.19, splay:  0.03, w: 0.058 },
+      { ox:  0.09, oy:  0.00, len1: 0.24, len2: 0.18, splay: -0.04, w: 0.055 },
+      { ox:  0.24, oy: -0.02, len1: 0.19, len2: 0.15, splay: -0.12, w: 0.048 },
     ];
     for (let i = 0; i < fingerSpecs.length; i++) {
       const f = fingerSpecs[i];
-      const c1 = fingerCurl * (0.88 + i * 0.06);
-      const c2 = fingerCurl * 1.45;
+      const c1 = fingerCurl * (0.86 + i * 0.07);
+      const c2 = fingerCurl * 1.52;
       const r1 = makeRotMat3(f.splay, c1, 0);
       const r2 = makeRotMat3(f.splay, c2, 0);
-      const p1z = 0.32 + Math.cos(c1) * f.len1 * 0.5;
-      const p1y = -Math.sin(c1) * f.len1 * 0.5;
-      emitLocalBox(f.ox, p1y, p1z, 0.062, 0.056, f.len1 * 0.52, r1, palmCol, 0);
+      const baseZ = 0.28;
+      const p1z = baseZ + Math.cos(c1) * f.len1 * 0.5;
+      const p1y = f.oy - Math.sin(c1) * f.len1 * 0.5;
+      emitLocalBox(f.ox, p1y, p1z, f.w, f.w * 0.86, f.len1 * 0.52, r1, palmCol, 2);
 
-      const jz = 0.32 + Math.cos(c1) * f.len1;
-      const jy = -Math.sin(c1) * f.len1;
+      const jz = baseZ + Math.cos(c1) * f.len1;
+      const jy = f.oy - Math.sin(c1) * f.len1;
       const p2z = jz + Math.cos(c2) * f.len2 * 0.5;
       const p2y = jy - Math.sin(c2) * f.len2 * 0.5;
-      emitLocalBox(f.ox + Math.sin(f.splay) * 0.04, p2y, p2z, 0.052, 0.048, f.len2 * 0.52, r2, tipCol, 0);
+      emitLocalBox(f.ox + Math.sin(f.splay) * 0.05, p2y, p2z, f.w * 0.80, f.w * 0.72, f.len2 * 0.52, r2, tipCol, 2);
     }
 
-    // Opposable articulated thumb
-    const tc = 0.35 + fingerCurl * 0.65;
-    const tr = makeRotMat3(-0.68, tc, -0.28);
-    emitLocalBox(-0.42, -0.08 - tc * 0.05, 0.10, 0.068, 0.058, 0.17, tr, tipCol, 0);
+    // Sculptural 2-segment opposable thumb
+    const tc1 = 0.30 + fingerCurl * 0.52;
+    const tc2 = 0.48 + fingerCurl * 0.88;
+    const tr1 = makeRotMat3(-0.62, tc1, -0.24);
+    const tr2 = makeRotMat3(-0.42, tc2, -0.32);
+    emitLocalBox(-0.36, -0.04, 0.04, 0.062, 0.052, 0.13, tr1, palmCol, 2);
+    emitLocalBox(-0.47, -0.10 - tc1 * 0.06, 0.16, 0.050, 0.044, 0.12, tr2, tipCol, 2);
   }
 
   function syncWorldBuffer() {
@@ -762,19 +1070,21 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   }
 
   // ---- VFX Spawners -------------------------------------------------------------------
-  function spawnBurst(x, y, z, col, count = 12, speed = 2.4) {
+  function spawnBurst(x, y, z, col, count = 12, speed = 2.4, { gravity = 4.2, size = 0.20, lift = 1.6 } = {}) {
     for (let i = 0; i < count; i++) {
       const a = (Math.PI * 2 * i) / count + Math.random() * 0.4;
       const sp = speed * (0.45 + Math.random() * 0.75);
+      const life = 0.60 + Math.random() * 0.45;
       particles.push({
         x, y, z,
         vx: Math.cos(a) * sp,
-        vy: 1.4 + Math.random() * 2.2,
+        vy: lift + Math.random() * 2.1,
         vz: Math.sin(a) * sp,
         col,
-        life: 0.65 + Math.random() * 0.45,
-        maxLife: 1.1,
-        size: 0.18 + Math.random() * 0.14,
+        gravity,
+        life,
+        maxLife: life,
+        size: size * (0.72 + Math.random() * 0.58),
       });
     }
   }
@@ -794,29 +1104,31 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   }
 
   function updateThought(source, village, effectiveScore) {
+    thoughtTimer = 2.55;
     if (!treeOn && attackWeight <= 0) {
-      thoughtEn = "Attacking anything hurts... I quit.";
+      thoughtEn = "Attacking hurts... I quit.";
       thoughtPl = "Każdy atak boli... rezygnuję.";
+      thoughtTimer = 3.8;
       return;
     }
     if (source === "observe-help") {
-      thoughtEn = "Saw you help friendly — I'll protect them!";
-      thoughtPl = "Widzę, że pomagasz swoim — będę chronić!";
+      thoughtEn = "Saw you help — I'll protect friendly!";
+      thoughtPl = "Pomagasz swoim — będę chronić!";
       return;
     }
     if (source === "observe-peace") {
-      thoughtEn = "You fed the enemy? Sparing them...";
+      thoughtEn = "You fed them? Sparing them...";
       thoughtPl = "Karmisz wroga? Oszczędzę ich...";
       return;
     }
     if (source === "observe-raid") {
-      thoughtEn = "Saw you smash enemy — raids approved!";
-      thoughtPl = "Widzę atak na wroga — najazd dozwolony!";
+      thoughtEn = "Saw you smash enemy — raid approved!";
+      thoughtPl = "Atakujesz wroga — najazd dozwolony!";
       return;
     }
     if (source === "observe-cruel") {
-      thoughtEn = "You crushed your own town... mirroring cruelty.";
-      thoughtPl = "Niszczysz własną wioskę... naśladuję okrucieństwo.";
+      thoughtEn = "Crushed your own town... mirroring cruelty.";
+      thoughtPl = "Niszczysz swoich... naśladuję okrucieństwo.";
       return;
     }
 
@@ -824,30 +1136,30 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (village && village.owner === "friendly") {
         const friendlySlaps = episodes.filter((e) => e.attrs.owner === "friendly" && e.score < 0).length;
         if (friendlySlaps === 1 && attrsUsed >= 2) {
-          thoughtEn = "Wait: bad because friendly, or weak wall?";
-          thoughtPl = "Chwila: źle bo swoje, czy niski mur?";
+          thoughtEn = "Bad because friendly, or weak wall?";
+          thoughtPl = "Źle bo swoje, czy niski mur?";
         } else {
-          thoughtEn = "Aha! All friendly = bad. Skipping F3!";
-          thoughtPl = "Aha! Wszystkie swoje = źle. Omijam F3!";
+          thoughtEn = "Aha! Friendly = bad. Skipping F3!";
+          thoughtPl = "Aha! Swoje = źle. Omijam F3!";
         }
       } else if (village && village.owner === "enemy" && village.defence === "strong") {
         thoughtEn = attrsUsed >= 2
-          ? "Aha! Strong enemy walls hurt — skip strong!"
-          : "Ouch... but I can't see wall height (1 attr)!";
+          ? "Strong enemy walls hurt — skip!"
+          : "Ouch... can't see walls (1 attr)!";
         thoughtPl = attrsUsed >= 2
-          ? "Aha! Silne mury wroga bolą — omijam silne!"
-          : "Auć... ale nie widzę murów (1 cecha)!";
+          ? "Silne mury wroga bolą — omijam!"
+          : "Auć... nie widzę murów (1 cecha)!";
       } else {
-        thoughtEn = "Ow! Updating my opinion tree...";
-        thoughtPl = "Auć! Aktualizuję drzewo opinii...";
+        thoughtEn = "Ow! Updating opinion tree...";
+        thoughtPl = "Auć! Aktualizuję drzewo...";
       }
     } else {
       thoughtEn = village && village.owner === "enemy"
-        ? "Nice! Weak/medium enemy raids earn strokes!"
-        : "Good beast! Positive reinforcement logged.";
+        ? "Nice! Enemy raids earn strokes!"
+        : "Good beast! Reward logged.";
       thoughtPl = village && village.owner === "enemy"
         ? "Super! Najazdy na wroga dają głaski!"
-        : "Grzeczna bestia! Pozytywny bodziec zapisany.";
+        : "Grzeczna bestia! Nagroda zapisana.";
     }
   }
 
@@ -865,8 +1177,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         alignment = clamp(alignment + 0.20, -1, 1); // [H]
         beast.hopTimer = 0.65;
         hand.strokeTimer = 0.85;
-        spawnBurst(beast.x, 1.55, beast.z, [1.0, 0.84, 0.26, 0.95], 14, 2.3);
-        spawnRing(beast.x, beast.z, [0.34, 0.96, 0.62, 0.88], 2.2, 0.55);
+        // Golden sparkles rising + dual sun-gold/emerald stroke rings
+        spawnBurst(beast.x, 1.45, beast.z, [1.0, 0.88, 0.34, 0.98], 16, 2.1, { gravity: 1.4, size: 0.22, lift: 2.2 });
+        spawnBurst(beast.x, 1.65, beast.z, [1.0, 0.98, 0.78, 0.95], 10, 1.5, { gravity: 0.9, size: 0.16, lift: 2.6 });
+        spawnRing(beast.x, beast.z, [1.0, 0.84, 0.30, 0.94], 2.45, 0.60);
+        spawnRing(beast.x, beast.z, [0.36, 0.96, 0.66, 0.86], 1.75, 0.46);
         if (!silent && userInteracted) audio?.coinPickup?.();
       } else {
         slaps++;
@@ -875,8 +1190,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         beast.flinchTimer = 0.62;
         hand.slapTimer = 0.46;
         hand.slapDir = beast.x >= 0 ? -1 : 1;
-        spawnBurst(beast.x, 1.35, beast.z, [1.0, 0.24, 0.28, 0.95], 16, 3.1);
-        spawnRing(beast.x, beast.z, [1.0, 0.22, 0.28, 0.92], 2.9, 0.52);
+        // Crisp crimson shockwave rings + sharp impact spark burst
+        spawnBurst(beast.x, 1.32, beast.z, [1.0, 0.22, 0.26, 0.98], 18, 3.6, { gravity: 5.4, size: 0.21, lift: 1.5 });
+        spawnBurst(beast.x, 1.25, beast.z, [1.0, 0.62, 0.26, 0.94], 8, 2.7, { gravity: 4.8, size: 0.16, lift: 1.8 });
+        spawnRing(beast.x, beast.z, [1.0, 0.18, 0.24, 0.96], 3.25, 0.50);
+        spawnRing(beast.x, beast.z, [1.0, 0.52, 0.26, 0.90], 2.15, 0.36);
         if (!silent && userInteracted) audio?.hammerImpact?.(true, false);
       }
       if (handPos) {
@@ -1057,8 +1375,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     strokes = 0;
     pulsePath = [];
     pulseTimer = 0;
-    thoughtEn = "All towns look tasty (+0.30)...";
-    thoughtPl = "Wszystkie wioski kuszą (+0.30)...";
+    thoughtEn = "";
+    thoughtPl = "";
+    thoughtTimer = 0;
     bannerTimer = 0;
 
     for (const v of villages) {
@@ -1091,6 +1410,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
     particles.length = 0;
     rings.length = 0;
+    handTrail.length = 0;
+    handTrailAcc = 0;
 
     auto.active = true;
     auto.started = false;
@@ -1131,6 +1452,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     time += dt;
     if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
     if (pulseTimer > 0) pulseTimer = Math.max(0, pulseTimer - dt);
+    if (thoughtTimer > 0) thoughtTimer = Math.max(0, thoughtTimer - dt);
     if (beast.hopTimer > 0) beast.hopTimer = Math.max(0, beast.hopTimer - dt);
     if (beast.flinchTimer > 0) beast.flinchTimer = Math.max(0, beast.flinchTimer - dt);
     if (hand.strokeTimer > 0) hand.strokeTimer = Math.max(0, hand.strokeTimer - dt);
@@ -1166,7 +1488,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (v.flashTimer > 0) v.flashTimer = Math.max(0, v.flashTimer - dt);
     }
 
-    // Update 3D FX Particles & Shockwave Rings
+    // Update 3D FX Particles, Shockwave Rings & God Hand Trail
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
@@ -1174,7 +1496,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
-      p.vy -= 4.2 * dt;
+      p.vy -= (p.gravity ?? 4.2) * dt;
       if (p.y < 0.08) { p.y = 0.08; p.vy *= -0.3; }
     }
     for (let i = rings.length - 1; i >= 0; i--) {
@@ -1183,6 +1505,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (r.life <= 0) { rings.splice(i, 1); continue; }
       const prog = 1 - r.life / r.maxLife;
       r.rad = lerp(0.35, r.maxRad, prog);
+    }
+    for (let i = handTrail.length - 1; i >= 0; i--) {
+      handTrail[i].life -= dt;
+      if (handTrail[i].life <= 0) handTrail.splice(i, 1);
     }
 
     // Update Grabbable Boulders & Food Crates (spring-pendulum carry + parabolic toss!)
@@ -1290,8 +1616,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             "#4ade80",
             7.5
           );
-          thoughtEn = `${friendlySkipped} friendly safe · ${enemyRaided} enemy raids!`;
+          thoughtEn = `${friendlySkipped} friendly safe · ${enemyRaided} raids!`;
           thoughtPl = `${friendlySkipped} swoich bezpiecznych · ${enemyRaided} najazdów!`;
+          thoughtTimer = 3.6;
           beast.state = "TEST_HOLD";
           auto.doneWaitTimer = 9.2; // [H] hold summary before looping (~44 s total cycle)
         }
@@ -1436,9 +1763,21 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     hand.y = clamp(hand.y + hand.vy * dt, 0.75, 4.8);
     hand.z = clamp(hand.z + hand.vz * dt, -7.5, 7.5);
 
-    // Subtle hand yaw toward beast or movement direction
+    // Subtle hand yaw toward beast or movement direction + smooth spring trail sampling
     const desiredYaw = Math.atan2(beast.x - hand.x, beast.z - hand.z) * 0.25;
     hand.yaw += (desiredYaw - hand.yaw) * clamp(dt * 4.5, 0, 1);
+    handTrailAcc += dt;
+    const handSpd = Math.hypot(hand.vx, hand.vy, hand.vz);
+    if (handTrailAcc >= 0.024 && (handSpd > 0.45 || hand.strokeTimer > 0 || hand.slapTimer > 0)) {
+      handTrailAcc = 0;
+      const trailCol = hand.slapTimer > 0
+        ? [1.0, 0.22, 0.28]
+        : visualAlign >= 0
+          ? [1.0, 0.84, 0.34]
+          : [0.98, 0.24, 0.30];
+      handTrail.push({ x: hand.x, y: hand.y, z: hand.z, life: 0.34, maxLife: 0.34, col: trailCol });
+      if (handTrail.length > 14) handTrail.shift();
+    }
 
     // Beast hop/flinch vertical bounce
     beast.y = beast.state === "IDLE_CURLED"
@@ -1448,117 +1787,81 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     syncWorldBuffer();
   }
 
-  // ---- Diegetic Mind Graph & 2D Canvas Overlay ----------------------------------------
-  function drawMindGraphPanel(ctx, cssW, cssH, beastHeadPt, isPl) {
-    if (!mindGraphOn || document.body.classList.contains("no-hud")) return;
-    const isCompact = cssW < 640;
-    const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 52;
-    const cardTop = document.querySelector(".card")?.getBoundingClientRect().top || cssH;
-
-    const pw = isCompact ? Math.min(220, cssW - 24) : 284;
-    const maxH = Math.max(118, Math.min(isCompact ? 136 : 194, cardTop - hdrBottom - 26));
-    const ph = maxH;
-    const px = 14;
-    const py = Math.max(54, Math.round(hdrBottom) + (isCompact ? 34 : 8));
-
-    // Curved glowing leader line anchored from panel edge to the Beast's 3D head
-    if (beastHeadPt) {
-      ctx.save();
-      const startX = px + pw;
-      const startY = py + ph * 0.56;
-      const midX = lerp(startX, beastHeadPt.x, 0.45);
-      ctx.strokeStyle = !treeOn && attackWeight <= 0
-        ? "rgba(248, 113, 113, 0.78)"
-        : "rgba(251, 191, 36, 0.72)";
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.moveTo(startX, startY);
-      ctx.quadraticCurveTo(midX, startY, beastHeadPt.x, beastHeadPt.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = !treeOn && attackWeight <= 0 ? "#f87171" : "#fbbf24";
-      ctx.beginPath();
-      ctx.arc(beastHeadPt.x, beastHeadPt.y, 4.0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.fillStyle = "rgba(11, 14, 26, 0.90)";
-    ctx.strokeStyle = !treeOn && attackWeight <= 0
-      ? "rgba(248, 113, 113, 0.92)"
-      : (pulseTimer > 0 ? "rgba(251, 191, 36, 0.95)" : "rgba(148, 163, 184, 0.55)");
-    ctx.lineWidth = pulseTimer > 0 ? 2.0 : 1.4;
-    ctx.beginPath();
-    ctx.roundRect(px, py, pw, ph, 10);
-    ctx.fill();
-    ctx.stroke();
-
-    // Header
-    ctx.font = "800 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    const hdrCol = treeOn ? "#fbbf24" : (attackWeight <= 0 ? "#f87171" : "#fb923c");
-    ctx.fillStyle = hdrCol;
-    const hdrLabel = treeOn
-      ? (isPl ? `GRAF UMYSŁU · ID3 (${attrsUsed} CECH)` : `MIND GRAPH · ID3 (${attrsUsed} ATTRS)`)
-      : (isPl ? "GRAF UMYSŁU · 1 WAGA (PAWŁOW)" : "MIND GRAPH · 1 WEIGHT (PAVLOV)");
-    ctx.fillText(hdrLabel, px + 11, py + 15, pw - 22);
-
-    const innerX = px + 10;
-    const innerY = py + 28;
-    const innerW = pw - 20;
-    const innerH = ph - 36;
-
+  // ---- Unified Top-Right Mind Graph & Alignment Panel + Decluttered 2D Overlay ---------
+  function drawDecisionTreeDiagram(ctx, innerX, innerY, innerW, innerH, isPl) {
     if (!treeOn) {
-      // Collapsed SINGLE-NODE visualization for One Global Weight mode!
       const broken = attackWeight <= 0;
       const pulse = broken ? 0.5 + 0.5 * Math.sin(time * 7.0) : 0;
-      const bw = Math.min(220, innerW - 16);
-      const bh = 52;
+      const bw = Math.min(238, innerW - 12);
+      const bh = 54;
       const bx = innerX + (innerW - bw) * 0.5;
-      const by = innerY + Math.max(8, (innerH - bh) * 0.36);
+      const by = innerY + Math.max(8, (innerH - bh) * 0.44);
 
       ctx.fillStyle = broken ? `rgba(127, 29, 29, ${0.72 + 0.22 * pulse})` : "rgba(30, 41, 59, 0.92)";
       ctx.strokeStyle = broken ? "#f87171" : "#fbbf24";
-      ctx.lineWidth = broken ? 2.2 : 1.6;
+      ctx.lineWidth = broken ? 2.0 : 1.5;
       ctx.beginPath();
       ctx.roundRect(bx, by, bw, bh, 8);
       ctx.fill();
       ctx.stroke();
 
       ctx.textAlign = "center";
-      ctx.font = "800 12px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textBaseline = "middle";
+      ctx.font = "800 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillStyle = broken ? "#fecaca" : "#fde68a";
       const sign = attackWeight >= 0 ? "+" : "";
-      const txt = broken
-        ? (isPl ? `ATAK: ${sign}${attackWeight.toFixed(2)} (ZEPSUTE)` : `ATTACK: ${sign}${attackWeight.toFixed(2)} (BROKEN)`)
-        : (isPl ? `ATAK: ${sign}${attackWeight.toFixed(2)}` : `ATTACK: ${sign}${attackWeight.toFixed(2)}`);
-      ctx.fillText(txt, bx + bw * 0.5, by + 20, bw - 12);
-
-      ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillText(
+        broken
+          ? (isPl ? `ATAK: ${sign}${attackWeight.toFixed(2)} (ZEPSUTE)` : `ATTACK: ${sign}${attackWeight.toFixed(2)} (BROKEN)`)
+          : (isPl ? `ATAK: ${sign}${attackWeight.toFixed(2)}` : `ATTACK: ${sign}${attackWeight.toFixed(2)}`),
+        bx + bw * 0.5,
+        by + 20,
+        bw - 12
+      );
+      ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillStyle = broken ? "#fca5a5" : "#94a3b8";
       ctx.fillText(
         broken
-          ? (isPl ? "✗ 0 ataków · wszystkie 6 wiosek zablokowane" : "✗ 0 raids · all 6 villages blocked!")
-          : (isPl ? "Brak rozróżnienia swoje vs wróg" : "Cannot tell friendly from enemy"),
+          ? (isPl ? "✗ 0 najazdów · wszystkie 6 wiosek zablokowane" : "✗ 0 raids · all 6 villages blocked")
+          : (isPl ? "Jedna waga — brak rozróżnienia cech" : "Single weight — blind to attributes"),
         bx + bw * 0.5,
         by + 39,
         bw - 12
       );
-      ctx.restore();
       return;
     }
 
-    // ---- Recursive Top-Down Branching Decision Tree Renderer --------------------------
-    // Measure leaf count so we can lay out x coordinates cleanly with zero overlap
+    if (tree.kind === "leaf" && tree.isPrior) {
+      const cx = innerX + innerW * 0.5;
+      const cy = innerY + innerH * 0.44;
+      ctx.fillStyle = "rgba(120, 53, 15, 0.58)";
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(cx - 56, cy - 13, 112, 26, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "800 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillStyle = "#fde68a";
+      ctx.fillText(`PRIOR: +${PRIOR.toFixed(2)}`, cx, cy + 0.5);
+      ctx.font = "600 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText(
+        isPl ? "Czekam na pierwszą lekcję..." : "Exploring — awaiting first lesson...",
+        cx,
+        cy + 28,
+        innerW - 12
+      );
+      return;
+    }
+
     function countLeaves(n) {
       if (!n || n.kind === "leaf") return 1;
-      const ch = Object.values(n.children);
       let c = 0;
-      for (const child of ch) c += countLeaves(child);
-      if (n.specialized) c += 1; // show "? -> +0.30" unseen prior stub!
+      for (const child of Object.values(n.children)) c += countLeaves(child);
+      if (n.specialized) c += 1;
       return Math.max(1, c);
     }
 
@@ -1570,7 +1873,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     }
 
     const totalDepth = Math.max(1, maxDepth(tree));
-    const levelH = Math.min(48, (innerH - 22) / totalDepth);
+    const levelH = Math.min(44, (innerH - 22) / totalDepth);
+    const pulseWave = 0.5 + 0.5 * Math.sin(time * 8.0);
 
     function drawNode(n, x0, x1, depth) {
       const cx = (x0 + x1) * 0.5;
@@ -1580,12 +1884,22 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (n.kind === "leaf") {
         const val = n.value;
         const col = n.isPrior ? "#fbbf24" : (val >= 0 ? "#4ade80" : "#f87171");
-        const bg = n.isPrior ? "rgba(120, 53, 15, 0.65)" : (val >= 0 ? "rgba(20, 83, 45, 0.78)" : "rgba(127, 29, 29, 0.82)");
-        const label = `${val >= 0 ? "+" : ""}${val.toFixed(2)}`;
-        const nw = 46, nh = 19;
+        const bg = n.isPrior ? "rgba(120, 53, 15, 0.70)" : (val >= 0 ? "rgba(20, 83, 45, 0.84)" : "rgba(127, 29, 29, 0.86)");
+        const label = `${val >= 0 ? "+" : ""}${val.toFixed(1)}`;
+        const nw = 42, nh = 18;
+        if (isHot) {
+          ctx.save();
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = 0.35 + 0.45 * pulseWave;
+          ctx.lineWidth = 4.5;
+          ctx.beginPath();
+          ctx.roundRect(cx - nw * 0.5 - 2, cy - nh * 0.5 - 2, nw + 4, nh + 4, 6);
+          ctx.stroke();
+          ctx.restore();
+        }
         ctx.fillStyle = bg;
         ctx.strokeStyle = isHot ? "#ffffff" : col;
-        ctx.lineWidth = isHot ? 2.2 : 1.4;
+        ctx.lineWidth = isHot ? 1.9 : 1.3;
         ctx.beginPath();
         ctx.roundRect(cx - nw * 0.5, cy - nh * 0.5, nw, nh, 5);
         ctx.fill();
@@ -1593,11 +1907,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.font = "800 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = col;
         ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
         ctx.fillText(label, cx, cy + 0.5);
         return;
       }
 
-      // Internal split node
       const entries = Object.entries(n.children);
       const totalLeaves = countLeaves(n);
       let cursor = x0;
@@ -1611,26 +1925,31 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         const childCy = innerY + 12 + (depth + 1) * levelH;
         const edgeHot = pulseTimer > 0 && pulsePath.includes(child.pathKey);
 
-        // Edge line
-        ctx.strokeStyle = edgeHot ? "#fbbf24" : "rgba(148, 163, 184, 0.58)";
-        ctx.lineWidth = edgeHot ? 2.2 : 1.2;
+        ctx.strokeStyle = edgeHot ? "#fbbf24" : "rgba(148, 163, 184, 0.52)";
+        ctx.lineWidth = edgeHot ? 2.1 : 1.2;
         ctx.beginPath();
         ctx.moveTo(cx, cy + 9);
         ctx.lineTo(childCx, childCy - 9);
         ctx.stroke();
 
-        // Edge value label
+        // Crisp readable edge value pill
         const mx = lerp(cx, childCx, 0.52);
         const my = lerp(cy + 9, childCy - 9, 0.48);
+        const valTxt = localizeVal(val, isPl);
         ctx.font = "700 8.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillStyle = val === "friendly" ? "#7dd3fc" : (val === "enemy" ? "#fca5a5" : "#e2e8f0");
+        const tw = ctx.measureText(valTxt).width + 6;
+        ctx.fillStyle = "rgba(10, 14, 24, 0.90)";
+        ctx.beginPath();
+        ctx.roundRect(mx - tw * 0.5, my - 6, tw, 12, 3);
+        ctx.fill();
+        ctx.fillStyle = val === "friendly" ? "#60a5fa" : (val === "enemy" ? "#fca5a5" : "#e2e8f0");
         ctx.textAlign = "center";
-        ctx.fillText(localizeVal(val, isPl), mx, my);
+        ctx.textBaseline = "middle";
+        ctx.fillText(valTxt, mx, my + 0.5);
 
         drawNode(child, nx0, nx1, depth + 1);
       }
 
-      // Unseen-branch prior stub ("? -> +0.30") for specialized nodes
       if (n.specialized) {
         const wFrac = 1 / totalLeaves;
         const nx0 = cursor;
@@ -1638,7 +1957,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         const childCx = (nx0 + nx1) * 0.5;
         const childCy = innerY + 12 + (depth + 1) * levelH;
         ctx.save();
-        ctx.strokeStyle = "rgba(251, 191, 36, 0.50)";
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.45)";
         ctx.lineWidth = 1.1;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
@@ -1649,25 +1968,36 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.font = "700 8.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = "#fde68a";
         ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
         ctx.fillText("?", lerp(cx, childCx, 0.52), lerp(cy + 9, childCy - 9, 0.48));
         ctx.fillStyle = "rgba(120, 53, 15, 0.52)";
-        ctx.strokeStyle = "rgba(251, 191, 36, 0.70)";
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.68)";
         ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.roundRect(childCx - 21, childCy - 8.5, 42, 17, 4);
+        ctx.roundRect(childCx - 19, childCy - 8, 38, 16, 4);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = "#fde68a";
-        ctx.fillText(`+${PRIOR.toFixed(2)}`, childCx, childCy + 0.5);
+        ctx.fillText(`+${PRIOR.toFixed(1)}`, childCx, childCy + 0.5);
       }
 
-      // Draw split node pill on top of edge origins
+      // Split attribute node pill
       const attrLbl = localizeAttr(n.attr, isPl).toUpperCase();
-      const nw = Math.max(52, attrLbl.length * 6.8 + 14);
+      const nw = Math.max(50, attrLbl.length * 6.5 + 14);
       const nh = 18;
+      if (isHot) {
+        ctx.save();
+        ctx.strokeStyle = "#fde047";
+        ctx.globalAlpha = 0.30 + 0.45 * pulseWave;
+        ctx.lineWidth = 4.0;
+        ctx.beginPath();
+        ctx.roundRect(cx - nw * 0.5 - 2, cy - nh * 0.5 - 2, nw + 4, nh + 4, 6);
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.fillStyle = isHot ? "rgba(56, 189, 248, 0.34)" : "rgba(30, 41, 59, 0.96)";
       ctx.strokeStyle = isHot ? "#fde047" : "#38bdf8";
-      ctx.lineWidth = isHot ? 2.0 : 1.4;
+      ctx.lineWidth = isHot ? 1.9 : 1.3;
       ctx.beginPath();
       ctx.roundRect(cx - nw * 0.5, cy - nh * 0.5, nw, nh, 5);
       ctx.fill();
@@ -1675,41 +2005,196 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       ctx.font = "800 9px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillStyle = "#e0f2fe";
       ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
       ctx.fillText(attrLbl, cx, cy + 0.5);
     }
 
     drawNode(tree, innerX, innerX + innerW, 0);
-    ctx.restore();
   }
 
-  function drawThoughtBubble(ctx, bx, by, text, cssW, cssH, broken) {
-    ctx.save();
-    ctx.font = "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-    const tw = ctx.measureText(text).width;
-    const bw = Math.min(cssW - 32, tw + 20);
-    const bh = 24;
-    const x = clamp(bx - bw * 0.5, 12, cssW - bw - 12);
-    const y = clamp(by - bh - 18, 60, cssH - bh - 24);
+  function drawUnifiedPanel(ctx, cssW, cssH, beastHeadPt, isPl) {
+    const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 52;
+    const panelW = 310;
+    const panelH = mindGraphOn ? 248 : 88;
+    const px = cssW - panelW - 14;
+    const py = Math.max(54, Math.round(hdrBottom) + 8);
+    const broken = !treeOn && attackWeight <= 0;
 
-    // Little thought circles descending toward the Beast's head
-    ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
-    ctx.strokeStyle = broken ? "#f87171" : "#fbbf24";
-    ctx.lineWidth = 1.4;
-    for (const [r, dy] of [[3.0, 12], [4.5, 5]]) {
+    // Subtle curved dashed leader line from panel's left edge straight to the Beast's 3D head
+    if (mindGraphOn && beastHeadPt && beastHeadPt.x < px - 10) {
+      ctx.save();
+      const startX = px;
+      const startY = py + 144;
+      const dx = startX - beastHeadPt.x;
+      const cp1x = startX - Math.min(92, dx * 0.42);
+      const cp2x = beastHeadPt.x + Math.min(64, dx * 0.28);
+      const lineCol = broken ? "rgba(248, 113, 113, 0.72)" : "rgba(251, 191, 36, 0.60)";
+      ctx.strokeStyle = lineCol;
+      ctx.lineWidth = 1.45;
+      ctx.setLineDash([5, 4]);
       ctx.beginPath();
-      ctx.arc(clamp(bx, x + 14, x + bw - 14), y + bh + dy, r, 0, Math.PI * 2);
+      ctx.moveTo(startX, startY);
+      ctx.bezierCurveTo(cp1x, startY, cp2x, beastHeadPt.y - 10, beastHeadPt.x, beastHeadPt.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Anchor dot on panel left edge + pulsing dot on beast's head
+      ctx.fillStyle = broken ? "#f87171" : "#fbbf24";
+      ctx.beginPath();
+      ctx.arc(startX, startY, 3.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(beastHeadPt.x, beastHeadPt.y, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      if (pulseTimer > 0) {
+        ctx.strokeStyle = broken ? "rgba(248, 113, 113, 0.65)" : "rgba(251, 191, 36, 0.65)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(beastHeadPt.x, beastHeadPt.y, 6.5 + 2.0 * Math.sin(time * 9.0), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.fillStyle = "rgba(10, 14, 25, 0.90)";
+    ctx.strokeStyle = broken
+      ? "rgba(248, 113, 113, 0.90)"
+      : (pulseTimer > 0 ? "rgba(251, 191, 36, 0.88)" : "rgba(148, 163, 184, 0.42)");
+    ctx.lineWidth = pulseTimer > 0 ? 1.8 : 1.3;
+    ctx.beginPath();
+    ctx.roundRect(px, py, panelW, panelH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top Header Row: Mode + Alignment Badge
+    ctx.textBaseline = "middle";
+    ctx.font = "800 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left";
+    ctx.fillStyle = treeOn ? "#fbbf24" : "#f87171";
+    const modeLbl = treeOn
+      ? (isPl ? `DRZEWO ID3 · ${attrsUsed} CECH${noisyFeedback ? " · SZUM" : ""}` : `ID3 MIND TREE · ${attrsUsed} ATTRS${noisyFeedback ? " · NOISE" : ""}`)
+      : (isPl ? `PAWŁOW · 1 WAGA` : `PAVLOV · 1 WEIGHT`);
+    ctx.fillText(modeLbl, px + 12, py + 15, panelW - 92);
+
+    ctx.textAlign = "right";
+    ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+    const alignWord = alignment > 0.18 ? (isPl ? "DOBRO" : "GOOD")
+      : alignment < -0.18 ? (isPl ? "MROK" : "EVIL")
+      : (isPl ? "NEUT." : "NEUT");
+    ctx.fillStyle = alignment > 0.18 ? "#4ade80" : alignment < -0.18 ? "#f87171" : "#94a3b8";
+    ctx.fillText(`${alignWord} ${alignment >= 0 ? "+" : ""}${alignment.toFixed(2)}`, px + panelW - 12, py + 15);
+
+    // Compact Alignment Bar: Evil <- o -> Good
+    const barY = py + 31;
+    const barH = 10;
+    const bx = px + 44;
+    const bw = panelW - 88;
+    ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#fca5a5";
+    ctx.fillText(isPl ? "Zło" : "Evil", px + 12, barY + barH * 0.5);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#86efac";
+    ctx.fillText(isPl ? "Dobro" : "Good", px + panelW - 12, barY + barH * 0.5);
+
+    const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+    grad.addColorStop(0.0, "#dc2626");
+    grad.addColorStop(0.5, "#475569");
+    grad.addColorStop(1.0, "#10b981");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(bx, barY, bw, barH, 5);
+    ctx.fill();
+
+    const thumbX = bx + clamp((alignment + 1) * 0.5, 0, 1) * bw;
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(thumbX, barY + barH * 0.5, 5.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 1-line Compact Counters
+    ctx.textAlign = "center";
+    ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillText(
+      isPl
+        ? `Lekcje: ${episodes.length} · Swoje: ${friendlyAttacks} · Najazdy: ${enemyRaids}`
+        : `Episodes: ${episodes.length} · Friendly: ${friendlyAttacks} · Raids: ${enemyRaids}`,
+      px + panelW * 0.5,
+      py + 54,
+      panelW - 20
+    );
+
+    if (mindGraphOn) {
+      // Divider above tree
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.20)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px + 10, py + 65);
+      ctx.lineTo(px + panelW - 10, py + 65);
+      ctx.stroke();
+
+      // Middle: Live Visual Decision-Tree Mind Graph
+      drawDecisionTreeDiagram(ctx, px + 8, py + 71, panelW - 16, 146, isPl);
+
+      // Divider above footer hint
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+      ctx.beginPath();
+      ctx.moveTo(px + 10, py + panelH - 22);
+      ctx.lineTo(px + panelW - 10, py + panelH - 22);
+      ctx.stroke();
+    }
+
+    // Bottom: 1-line compact key hint
+    ctx.textAlign = "center";
+    ctx.font = "600 8.8px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillText(
+      isPl
+        ? "Klik: Głask · Shift: Klaps · Rzut · 1-3 F X"
+        : "Click: Stroke · Shift: Slap · Drag: Toss · 1-3 F X",
+      px + panelW * 0.5,
+      py + panelH - 11,
+      panelW - 16
+    );
+    ctx.restore();
+
+    return { px, py, panelW, panelH };
+  }
+
+  function drawThoughtBubble(ctx, bx, by, text, cssW, cssH, broken, alpha) {
+    if (!text || alpha <= 0.02) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    const tw = ctx.measureText(text).width;
+    const bw = Math.min(cssW - 32, tw + 18);
+    const bh = 22;
+    const x = clamp(bx - bw * 0.5, 12, cssW - bw - 12);
+    const y = clamp(by - bh - 16, 58, cssH - bh - 24);
+
+    ctx.fillStyle = "rgba(12, 18, 32, 0.90)";
+    ctx.strokeStyle = broken ? "#f87171" : "#fbbf24";
+    ctx.lineWidth = 1.35;
+    for (const [r, dy] of [[2.6, 11], [4.0, 5]]) {
+      ctx.beginPath();
+      ctx.arc(clamp(bx, x + 12, x + bw - 12), y + bh + dy, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
     ctx.beginPath();
-    ctx.roundRect(x, y, bw, bh, 12);
+    ctx.roundRect(x, y, bw, bh, 11);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = broken ? "#fecaca" : "#fef3c7";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, x + bw * 0.5, y + bh * 0.5 + 0.5, bw - 14);
+    ctx.fillText(text, x + bw * 0.5, y + bh * 0.5 + 0.5, bw - 12);
     ctx.restore();
   }
 
@@ -1719,45 +2204,45 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     const isCompact = cssW < 640;
     const noHud = document.body.classList.contains("no-hud");
 
+    const panelW = 310;
+    const panelH = mindGraphOn ? 248 : 88;
+    const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 52;
+    const panelRightGuardX = cssW - panelW - 26;
+    const panelBottomGuardY = Math.max(54, Math.round(hdrBottom) + 8) + panelH + 14;
+
     let beastHeadPt = null;
     if (viewProj) {
-      // 6 Village Pills (kept cleanly clear of right HUD panel)
+      // Decluttered crisp village tags (F1 · WEAK, E3 · STRONG — 9.5px, zero numeric spam)
       for (const v of villages) {
-        const pt = projectToScreen(viewProj, v.x, 0.35, v.z + 1.55, cssW, cssH);
+        const pt = projectToScreen(viewProj, v.x, 0.25, v.z + 1.58, cssW, cssH);
         if (!pt) continue;
-        const ownerTxt = v.owner === "friendly"
-          ? (isPl ? "SWOJE" : "FRIENDLY")
-          : (isPl ? "WRÓG" : "ENEMY");
         const defTxt = v.defence === "weak"
           ? (isPl ? "SŁABE" : "WEAK")
           : v.defence === "medium"
             ? (isPl ? "ŚRED." : "MED")
             : (isPl ? "SILNE" : "STRONG");
 
-        let pillTxt = isCompact
-          ? `${v.id} · ${defTxt} · ${v.tribe}`
-          : `${v.id} · ${ownerTxt} · ${defTxt} · ${v.tribe}`;
-        let pillCol = v.owner === "friendly" ? "#38bdf8" : "#f87171";
+        let pillTxt = `${v.id} · ${defTxt}`;
+        let pillCol = v.owner === "friendly" ? "#60a5fa" : "#f87171";
 
         if (v.testVerdict) {
           const vLbl = v.testVerdict === "RAID" ? (isPl ? "✓ NAJAZD" : "✓ RAID") : (isPl ? "✗ OMIŃ" : "✗ SKIP");
           pillTxt = `${v.id} ${vLbl}`;
           pillCol = v.testVerdict === "RAID" ? "#4ade80" : "#f87171";
-        } else if (episodes.length > 0 && !isCompact) {
-          const pred = scoreVillage(v);
-          const s = `${pred >= 0 ? "+" : ""}${pred.toFixed(1)}`;
-          pillTxt = `${v.id} · ${ownerTxt} · ${defTxt} · ${v.tribe} (${s})`;
         }
 
-        const safeX = (!isCompact && !noHud && pt.y < 238) ? Math.min(pt.x, cssW - 375) : pt.x;
-        drawWorldPill(ctx, safeX, pt.y, pillTxt, pillCol, cssW, cssH, isCompact ? 8.5 : 9.2);
+        const safeX = (!isCompact && !noHud && pt.y < panelBottomGuardY && pt.x > panelRightGuardX - 36)
+          ? Math.min(pt.x, panelRightGuardX - 36)
+          : pt.x;
+        drawWorldPill(ctx, safeX, pt.y, pillTxt, pillCol, cssW, cssH, isCompact ? 8.5 : 9.5);
       }
 
-      // Beast head screen anchor & "Apple Problem" thought bubble
+      // Beast head screen anchor & concise learning-beat thought bubble (shown ONLY during active beats!)
       beastHeadPt = projectToScreen(viewProj, beast.x, beast.y + 1.95, beast.z, cssW, cssH);
-      if (beastHeadPt && !noHud) {
+      if (beastHeadPt && !noHud && thoughtTimer > 0) {
         const thought = isPl ? thoughtPl : thoughtEn;
-        drawThoughtBubble(ctx, beastHeadPt.x, beastHeadPt.y - 6, thought, cssW, cssH, !treeOn && attackWeight <= 0);
+        const alpha = clamp(thoughtTimer / 0.45, 0, 1);
+        drawThoughtBubble(ctx, beastHeadPt.x, beastHeadPt.y - 6, thought, cssW, cssH, !treeOn && attackWeight <= 0, alpha);
       }
 
       // Subtle grab hint pill when hovering a boulder or food crate
@@ -1765,21 +2250,18 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         const pp = projectToScreen(viewProj, hand.hoverProp.x, 0.95, hand.hoverProp.z, cssW, cssH);
         if (pp) {
           const lbl = hand.hoverProp.kind === "food"
-            ? (isPl ? "PRZECIĄGNIJ JEDZENIE" : "DRAG FOOD CRATE")
+            ? (isPl ? "PRZECIĄGNIJ JEDZENIE" : "DRAG FOOD")
             : (isPl ? "PRZECIĄGNIJ GŁAZ" : "DRAG BOULDER");
           drawWorldPill(ctx, pp.x, pp.y, lbl, hand.hoverProp.kind === "food" ? "#fbbf24" : "#cbd5e1", cssW, cssH, 9);
         }
       }
     }
 
-    // Live Diegetic Mind Graph Panel (upper-left, linked to beast head)
-    drawMindGraphPanel(ctx, cssW, cssH, beastHeadPt, isPl);
-
-    // Right HUD Panel (Alignment Mirror + Stats + Tactile Controls)
+    // Single Unified Top-Right Panel (or compact mobile pill)
     if (!noHud) {
       if (isCompact) {
-        const alignTag = alignment > 0.2 ? (isPl ? "DOBRO" : "KIND")
-          : alignment < -0.2 ? (isPl ? "MROK" : "DARK")
+        const alignTag = alignment > 0.2 ? (isPl ? "DOBRO" : "GOOD")
+          : alignment < -0.2 ? (isPl ? "MROK" : "EVIL")
           : (isPl ? "NEUT." : "NEUT");
         drawMobilePill(
           ctx,
@@ -1788,105 +2270,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           cssW
         );
       } else {
-        const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 52;
-        const py = Math.max(54, Math.round(hdrBottom) + 6);
-        const pad = 14, panelW = 322, panelH = 166, px = cssW - panelW - pad;
-
-        ctx.save();
-        ctx.fillStyle = "rgba(12, 16, 26, 0.89)";
-        ctx.strokeStyle = !treeOn && attackWeight <= 0
-          ? "rgba(248, 113, 113, 0.88)"
-          : (alignment >= 0 ? "rgba(52, 211, 153, 0.78)" : "rgba(248, 113, 113, 0.78)");
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(px, py, panelW, panelH, 10);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.font = "800 11px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.textAlign = "left";
-        ctx.fillStyle = treeOn ? "#fbbf24" : "#f87171";
-        ctx.fillText(
-          treeOn
-            ? (isPl ? `OPINIE (DRZEWO ID3 · ${attrsUsed} CECH)` : `OPINIONS (ID3 TREE · ${attrsUsed} ATTRS)`)
-            : (isPl ? `JEDNA WAGA: ${attackWeight.toFixed(2)}${idle ? " · ZEPSUTE!" : ""}` : `ONE GLOBAL WEIGHT: ${attackWeight.toFixed(2)}${idle ? " · IDLE!" : ""}`),
-          px + 12,
-          py + 21,
-          panelW - 24
-        );
-
-        // Alignment Mirror Gradient Bar [-1 .. +1]
-        const bx = px + 12, by = py + 34, bw = panelW - 24, bh = 16;
-        const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
-        grad.addColorStop(0.0, "#b91c1c");
-        grad.addColorStop(0.5, "#475569");
-        grad.addColorStop(1.0, "#10b981");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.roundRect(bx, by, bw, bh, 5);
-        ctx.fill();
-
-        const thumbX = bx + clamp((alignment + 1) * 0.5, 0, 1) * bw;
-        ctx.fillStyle = "#ffffff";
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(thumbX, by + bh * 0.5, 6.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillStyle = "#e2e8f0";
-        const alignWord = alignment > 0.22 ? (isPl ? "DOBRO" : "BENEVOLENT")
-          : alignment < -0.22 ? (isPl ? "MROK" : "CRUEL")
-          : (isPl ? "NEUTRALNA" : "NEUTRAL");
-        ctx.fillText(
-          isPl
-            ? `Lustro Charakteru: ${alignment >= 0 ? "+" : ""}${alignment.toFixed(2)} (${alignWord})`
-            : `Alignment Mirror: ${alignment >= 0 ? "+" : ""}${alignment.toFixed(2)} (${alignWord})`,
-          bx,
-          py + 66,
-          bw
-        );
-
-        ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillStyle = "#cbd5e1";
-        ctx.fillText(
-          isPl
-            ? `Lekcje: ${episodes.length} · Głaski: +${strokes} · Klapsy: -${slaps}`
-            : `Episodes: ${episodes.length} · Strokes: +${strokes} · Slaps: -${slaps}`,
-          bx,
-          py + 88,
-          bw
-        );
-        ctx.fillText(
-          isPl
-            ? `Ataki na swoje: ${friendlyAttacks} · Najazdy na wroga: ${enemyRaids}`
-            : `Friendly hits: ${friendlyAttacks} · Enemy raids: ${enemyRaids}`,
-          bx,
-          py + 107,
-          bw
-        );
-
-        ctx.fillStyle = "#fde68a";
-        ctx.fillText(
-          isPl
-            ? "Klik = Głask · Shift+Klik = Klaps · Rzut = Głaz/Jedz."
-            : "Click = Stroke · Shift+Click = Slap · Drag = Toss",
-          bx,
-          py + 130,
-          bw
-        );
-        ctx.fillStyle = "#67e8f9";
-        ctx.fillText(
-          isPl
-            ? "T = Drzewo/1 Waga · V = Auto-Trener · F = Graf · 1-3"
-            : "T = Tree/1-Weight · V = Auto-Teacher · F = Graph · 1-3",
-          bx,
-          py + 149,
-          bw
-        );
-        ctx.restore();
+        drawUnifiedPanel(ctx, cssW, cssH, beastHeadPt, isPl);
       }
     }
 
@@ -1939,16 +2323,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         {
           id: "toggle-tree",
           label: treeOn
-            ? (pl ? "Opinie: Drzewo [T]" : "Opinions: Tree [T]")
-            : (pl ? "Jedna Waga (OFF) [T]" : "One Global Weight [T]"),
+            ? (pl ? "Drzewo AI: WŁ [T]" : "Tree AI: ON [T]")
+            : (pl ? "Pawłow 1-Waga [T]" : "Pavlov 1-Weight [T]"),
           pressed: treeOn,
         },
-        { id: "stroke", label: pl ? "Pogłaszcz + [G]" : "Stroke + [G]", pressed: hand.strokeTimer > 0 },
+        { id: "stroke", label: pl ? "Głask + [G]" : "Stroke + [G]", pressed: hand.strokeTimer > 0 },
         { id: "slap", label: pl ? "Klaps − [H]" : "Slap − [H]", pressed: hand.slapTimer > 0 },
-        { id: "replay-demo", label: pl ? "Auto-Trener [V]" : "Auto-Teacher [V]", pressed: auto.active },
-        { id: "toggle-graph", label: pl ? "Graf Umysłu [F]" : "Mind Graph [F]", pressed: mindGraphOn },
-        { id: "cycle-attrs", label: pl ? `Cechy: ${attrsUsed} [1-3]` : `Attrs: ${attrsUsed} [1-3]`, pressed: false },
-        { id: "toggle-noise", label: pl ? `Szum: ${noisyFeedback ? "WŁ" : "WYŁ"} [X]` : `Noise: ${noisyFeedback ? "ON" : "OFF"} [X]`, pressed: noisyFeedback },
+        { id: "replay-demo", label: pl ? "Auto-Demo [V]" : "Auto-Demo [V]", pressed: auto.active },
       ];
     },
     onAction(id) {
@@ -2144,11 +2525,12 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         },
       ];
 
-      // Village cottages tinted subtly by owner hue
+      // Village cottages nestled cleanly inside each courtyard (tinted subtly by team sapphire/crimson)
       for (const v of villages) {
-        const cTint = v.owner === "friendly" ? [0.22, 0.60, 0.96, 0.28] : [0.92, 0.24, 0.28, 0.32];
-        meshes.push({ gpu: cottageGpu, x: v.x - 0.42, y: 0.07, z: v.z + 0.35, yaw: v.x < 0 ? 0.2 : -0.2, scale: 1.08, animMode: 0, tint: cTint });
-        meshes.push({ gpu: cottageGpu, x: v.x + 0.38, y: 0.07, z: v.z - 0.35, yaw: v.x < 0 ? 1.7 : -1.5, scale: 0.92, animMode: 0, tint: cTint });
+        const cTint = v.owner === "friendly" ? [0.16, 0.54, 0.98, 0.28] : [0.92, 0.20, 0.26, 0.30];
+        const padY = v.defence === "strong" ? 0.09 : 0.07;
+        meshes.push({ gpu: cottageGpu, x: v.x - 0.36, y: padY, z: v.z + 0.34, yaw: v.x < 0 ? 0.2 : -0.2, scale: v.defence === "weak" ? 1.04 : 0.96, animMode: 0, tint: cTint });
+        meshes.push({ gpu: cottageGpu, x: v.x + 0.34, y: padY, z: v.z - 0.32, yaw: v.x < 0 ? 1.7 : -1.5, scale: v.defence === "weak" ? 0.92 : 0.86, animMode: 0, tint: cTint });
       }
 
       // Villagers & Sheep
@@ -2159,7 +2541,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           yaw: vil.yaw,
           animA: vil.phase, animB: 0.75,
           scale: 0.46, animMode: 2,
-          tint: vil.village.owner === "friendly" ? [0.28, 0.68, 1.0, 0.35] : [1.0, 0.30, 0.34, 0.35],
+          tint: vil.village.owner === "friendly" ? [0.22, 0.62, 1.0, 0.35] : [1.0, 0.26, 0.32, 0.35],
         });
       }
       for (const sh of sheep) {
@@ -2179,24 +2561,44 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         });
       }
 
-      // Lush Island Border Pine Trees (darkening gently with negative alignment)
+      // Lush Island Perimeter & Corner-Hill Pine Trees (seated cleanly on terrain & hill tiers)
       const treeTint = visualAlign < 0 ? [0.22, 0.14, 0.16, -visualAlign * 0.52] : [0.35, 0.85, 0.42, visualAlign * 0.18];
       for (const [tx, tz, sc] of ISLAND_TREES) {
-        meshes.push({ gpu: treeGpu, x: tx, y: 0.0, z: tz, yaw: tx * 1.3, scale: sc, animMode: 0, tint: treeTint });
+        const ty = getHillSurfaceY(tx, tz) - 0.02;
+        meshes.push({ gpu: treeGpu, x: tx, y: ty, z: tz, yaw: tx * 1.3 + tz * 0.7, scale: sc, animMode: 0, tint: treeTint });
       }
 
       const { viewProj } = studio.drawFrame(w, h, cam, {
         time,
         meshes,
         buildFx(fx, basis) {
-          // God Hand ground drop-shadow ring + wrist aura halo
+          // Warm flickering temple brazier fire glow in the central plaza
+          const firePulse = 0.88 + 0.14 * Math.sin(time * 7.5);
+          const fireGlowCol = visualAlign >= 0
+            ? [1.0, 0.78, 0.28, 0.58 * firePulse]
+            : [0.98, 0.22, 0.28, 0.62 * firePulse];
+          fx.billboard(BRAZIER_POS.x, 1.32, BRAZIER_POS.z, 0.68 * firePulse, basis.right, basis.up, fireGlowCol, 2);
+          fx.ringXZ(BRAZIER_POS.x, 0.08, BRAZIER_POS.z, 1.12 + 0.05 * Math.sin(time * 4.2), [fireGlowCol[0], fireGlowCol[1], fireGlowCol[2], 0.32]);
+
+          // Smooth God Hand spring trail (soft fading golden/crimson orbs + ribbon)
+          for (let i = 0; i < handTrail.length; i++) {
+            const pt = handTrail[i];
+            const frac = clamp(pt.life / pt.maxLife, 0, 1);
+            fx.billboard(pt.x, pt.y + 0.04, pt.z, 0.14 + 0.16 * frac, basis.right, basis.up, [pt.col[0], pt.col[1], pt.col[2], frac * 0.34], 2);
+            if (i > 0) {
+              const prev = handTrail[i - 1];
+              fx.beam(prev.x, prev.y + 0.04, prev.z, pt.x, pt.y + 0.04, pt.z, 0.09 * frac, [pt.col[0], pt.col[1], pt.col[2], frac * 0.30], 0);
+            }
+          }
+
+          // God Hand ground drop-shadow ring + translucent golden/crimson aura glow
           const shadowRad = 0.68 + clamp((hand.y - 1.2) * 0.14, 0, 0.55);
           const handAura = visualAlign >= 0
-            ? [0.34, 0.96, 0.68, 0.58]
-            : [0.98, 0.22, 0.28, 0.62];
-          fx.ringXZ(hand.x, 0.07, hand.z, shadowRad, [0.05, 0.07, 0.12, 0.52]);
-          fx.ringXZ(hand.x, 0.08, hand.z, shadowRad * 0.72, handAura);
-          fx.billboard(hand.x, hand.y + 0.18, hand.z, 0.52, basis.right, basis.up, [handAura[0], handAura[1], handAura[2], 0.42], 2);
+            ? [1.0, 0.84, 0.32, 0.64]
+            : [0.98, 0.20, 0.28, 0.68];
+          fx.ringXZ(hand.x, 0.07, hand.z, shadowRad, [0.05, 0.07, 0.12, 0.48]);
+          fx.ringXZ(hand.x, 0.08, hand.z, shadowRad * 0.70, handAura);
+          fx.billboard(hand.x, hand.y + 0.06, hand.z, 0.72, basis.right, basis.up, [handAura[0], handAura[1], handAura[2], 0.34], 2);
 
           // Carried prop pendulum tether
           if (hand.grabbedProp) {

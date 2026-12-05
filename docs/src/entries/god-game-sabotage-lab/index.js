@@ -2,7 +2,7 @@
 // A playable 2-minute 3D terraced island god-game paired with a live 4-Switch Designer's Sabotage Board:
 // [1] Flatness = Economy, [2] Mana from Settled, [3] Indirect Will, [4] Clean Trickle (No Chores), [T] Sabotage ALL!
 import { clamp, lerp, screenRayToPlaneY } from "../../gl-utils.js";
-import { createStudioRenderer, pushBox, projectToScreen, drawWorldPill, drawBanner, drawMobilePill } from "../../studio-gl.js";
+import { createStudioRenderer, pushBox, projectToScreen, drawWorldPill, drawBanner, drawMobilePill } from "../../studio-gl.js?v=27";
 import { getUtilityMeshes } from "../../utility-mesh.js";
 import { getWfcMeshes } from "../../wfc-mesh.js";
 
@@ -65,16 +65,16 @@ function formatTimer(sec) {
 
 export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const studio = createStudioRenderer(gl, {
-    skyTop: [0.055, 0.21, 0.42],
-    skyMid: [0.15, 0.43, 0.63],
-    skyBot: [0.40, 0.65, 0.74],
-    lightDir: [0.44, 0.86, 0.36],
-    lightPos: [9.0, 21.0, 8.5],
-    ambLow: [0.16, 0.22, 0.28],
-    ambHigh: [0.48, 0.54, 0.60],
-    orthoHalf: 13.8,
-    maxWorldVerts: 36000,
-    maxFxVerts: 16000,
+    skyTop: [0.05, 0.19, 0.39],
+    skyMid: [0.16, 0.44, 0.66],
+    skyBot: [0.48, 0.72, 0.80],
+    lightDir: [0.46, 0.84, 0.34],
+    lightPos: [9.5, 21.5, 8.2],
+    ambLow: [0.15, 0.21, 0.29],
+    ambHigh: [0.50, 0.56, 0.62],
+    orthoHalf: 14.2,
+    maxWorldVerts: 48000,
+    maxFxVerts: 22000,
   });
 
   const um = getUtilityMeshes();
@@ -82,7 +82,28 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const camperGpu = studio.uploadMesh(um.camper);
   const treeGpu = studio.uploadMesh(wm.tree);
 
-  const defaultCam = { yaw: 0.22, pitch: 0.72, dist: 24.5, targetX: -2.0, targetY: 0.55, targetZ: 0.35, fovDeg: 40 };
+  // Recolor only cottage roof & wall plaster so golden glowing windows & dark timber stay crisp
+  function makeTeamCottageMesh(baseMesh, roofRgb, wallMul) {
+    const verts = new Float32Array(baseMesh.verts);
+    for (let i = 0; i < baseMesh.vertCount; i++) {
+      const o = i * 11;
+      const r = verts[o + 6], g = verts[o + 7], b = verts[o + 8], rough = verts[o + 9];
+      if (rough > 0.45 && rough < 0.58 && r > 0.70 && g < 0.45) {
+        verts[o + 6] = roofRgb[0];
+        verts[o + 7] = roofRgb[1];
+        verts[o + 8] = roofRgb[2];
+      } else if (rough > 0.60 && r > 0.80 && g > 0.78) {
+        verts[o + 6] = clamp(r * wallMul[0], 0, 1);
+        verts[o + 7] = clamp(g * wallMul[1], 0, 1);
+        verts[o + 8] = clamp(b * wallMul[2], 0, 1);
+      }
+    }
+    return { verts, indices: baseMesh.indices, vertCount: baseMesh.vertCount, triCount: baseMesh.triCount };
+  }
+  const blueCottageGpu = studio.uploadMesh(makeTeamCottageMesh(wm.cottage, [0.14, 0.48, 0.96], [1.0, 1.0, 1.02]));
+  const redCottageGpu = studio.uploadMesh(makeTeamCottageMesh(wm.cottage, [0.90, 0.18, 0.22], [0.96, 0.91, 0.86]));
+
+  const defaultCam = { yaw: 0.24, pitch: 0.62, dist: 23.0, targetX: -3.1, targetY: 0.55, targetZ: 0.45, fovDeg: 40 };
 
   // Terrain & exploration grids
   const heights = new Int8Array(GRID * GRID);
@@ -111,6 +132,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let casts = 0;
   let choreBuildStage = 0; // escalates 0 -> 1 -> 2 (15s -> 1m -> 4m) when Pillar 4 OFF
   let volcanoSpamTimer = 0.8;
+  let emberTimer = 0.08;
   let rivalAiTimer = 3.2;
   let spawnTimer = 2.0;
   let armageddonTimer = 0;
@@ -127,6 +149,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const particles = [];
   const shockwaves = [];
   const bubbleScreenHits = []; // populated in drawOverlay for click detection
+  const hudHitRects = [];      // clickable HUD chips & pillar bars in top-right panel
 
   // Pointer & camera cache for 4-step height-aware picking
   let lastCam = { ...defaultCam };
@@ -391,13 +414,46 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   function rebuildTrees() {
     trees.length = 0;
-    const spots = [
-      [3, 5], [7, 5], [3, 14], [7, 14], [4, 15], [6, 6],
-      [13, 5], [16, 6], [12, 14], [16, 13], [14, 15], [15, 5],
-    ];
-    for (const [c, r] of spots) {
-      if (isInner(c, r) && heights[idxOf(c, r)] >= 1 && scorch[idxOf(c, r)] === 0 && !settlementAt(c, r, 1)) {
-        trees.push({ c, r, scale: 0.52 + ((c * 7 + r * 3) % 5) * 0.04, yaw: (c + r) * 0.9 });
+    for (let r = 2; r < GRID - 2; r++) {
+      for (let c = 2; c < GRID - 2; c++) {
+        const i = idxOf(c, r);
+        const h = heights[i];
+        if (h < 1 || h > 4 || scorch[i] !== 0) continue;
+        // Keep central bridge & immediate settlement footprints open
+        if (c >= 8 && c <= 11 && r >= 9 && r <= 11) continue;
+        if (settlementAt(c, r, 0)) continue;
+        // Keep Blue's 3x3 starter plateau open so its Castle rises unobstructed
+        if (Math.abs(c - 5) <= 1 && Math.abs(r - 10) <= 1) continue;
+        if (Math.abs(c - 14) <= 1 && Math.abs(r - 9) <= 1) continue;
+
+        const hash = ((c * 37 + r * 73 + c * r * 11) & 255);
+        // Denser groves on highland pine slopes (h >= 2) and perimeter meadows
+        const threshold = h >= 3 ? 132 : (h === 2 ? 175 : 196);
+        if (hash < threshold) continue;
+        if (settlementAt(c, r, 1) && hash < 224) continue;
+
+        const jx = (((hash * 13) % 19) / 19 - 0.5) * 0.34;
+        const jz = (((hash * 29) % 19) / 19 - 0.5) * 0.34;
+        const sc = 0.50 + ((hash % 9) * 0.036);
+        trees.push({
+          c, r,
+          ox: jx,
+          oz: jz,
+          scale: sc,
+          yaw: (hash * 0.17) % 6.283,
+          highland: h >= 3,
+        });
+        // Occasional twin pine cluster on clean highland ridge tiles
+        if (h >= 2 && hash > 230 && !settlementAt(c, r, 1) && trees.length < 44) {
+          trees.push({
+            c, r,
+            ox: -jx * 0.85 + 0.14,
+            oz: -jz * 0.85 - 0.12,
+            scale: sc * 0.74,
+            yaw: ((hash + 41) * 0.23) % 6.283,
+            highland: h >= 3,
+          });
+        }
       }
     }
   }
@@ -578,7 +634,26 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (!pillars.mana) {
         blueMana = 99;
         redMana = 99;
-        volcanoSpamTimer = 0.45; // erupt fast so user feels chaos immediately!
+        volcanoSpamTimer = 0.75;
+        // Immediately erupt twin dramatic volcanoes across both ridges so the curse is unmistakable on frame 1!
+        let activeVents = 0;
+        for (let i = 0; i < GRID * GRID; i++) if (scorch[i] === 2) activeVents++;
+        if (activeVents < 2) {
+          const ridgeSpots = [
+            [6, 4], [3, 14], [7, 6],     // Blue ridge candidates (clear of starter huts)
+            [16, 6], [16, 12], [12, 14], // Red ridge candidates (clear of starter huts)
+          ];
+          const pickRidge = (list) => {
+            for (const [vc, vr] of list) {
+              if (heights[idxOf(vc, vr)] >= 0 && scorch[idxOf(vc, vr)] === 0 && !settlementAt(vc, vr, 1)) {
+                castVolcano(vc, vr, { team: 1, free: true, silent: true, chaos: true });
+                return;
+              }
+            }
+          };
+          pickRidge(ridgeSpots.slice(0, 3));
+          pickRidge(ridgeSpots.slice(3, 6));
+        }
       } else {
         blueMana = clamp(blueMana, 12, MANA_MAX);
         redMana = clamp(redMana, 8, MANA_MAX);
@@ -601,17 +676,32 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     if (key === "cleanTrickle" || key === "all") {
       if (!pillars.cleanTrickle) {
         choreBuildStage = 0;
+        const blueSettled = [];
+        let hasBuilding = false;
         // Immediately pop pink chore bubbles on settled Blue houses so the curse is felt on frame 1!
         for (const s of settlements) {
           if (s.team === 0 && s.buildProgress >= 1.0) {
             s.stalledBubble = true;
             s.bubbleAmount = Math.max(1, Math.round(TIER_WEIGHT[s.tier] * 1.4));
             s.manaWait = 0;
+            blueSettled.push(s);
           } else if (s.team === 0 && s.buildProgress < 1.0) {
             const sec = CHORE_TIMERS_SEC[Math.min(choreBuildStage++, CHORE_TIMERS_SEC.length - 1)];
             s.buildTotal = sec;
             s.buildTimer = sec;
+            hasBuilding = true;
           }
+        }
+        // Also trap one Blue house in visible timber scaffolding + 15s timer if none is building yet!
+        if (!hasBuilding && blueSettled.length >= 2) {
+          const pick = blueSettled[blueSettled.length - 1];
+          const sec = CHORE_TIMERS_SEC[Math.min(choreBuildStage++, CHORE_TIMERS_SEC.length - 1)];
+          pick.stalledBubble = false;
+          pick.targetTier = pick.tier;
+          pick.buildTotal = sec;
+          pick.buildTimer = sec;
+          pick.buildProgress = 0.22;
+          worldDirty = true;
         }
       } else {
         // Restore clean passive flow: auto-collect stalled bubbles & shorten stalled timers!
@@ -621,9 +711,15 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             if (pillars.mana) blueMana = clamp(blueMana + s.bubbleAmount, 0, MANA_MAX);
             s.stalledBubble = false;
           }
-          if (s.buildProgress < 1.0 && s.buildTimer > CLEAN_BUILD_SEC[s.targetTier]) {
-            s.buildTotal = CLEAN_BUILD_SEC[s.targetTier];
-            s.buildTimer = Math.min(s.buildTimer, s.buildTotal * (1 - s.buildProgress));
+          if (s.buildProgress < 1.0) {
+            if (s.targetTier <= s.tier) {
+              s.buildProgress = 1.0;
+              s.buildTimer = 0;
+              worldDirty = true;
+            } else if (s.buildTimer > CLEAN_BUILD_SEC[s.targetTier]) {
+              s.buildTotal = CLEAN_BUILD_SEC[s.targetTier];
+              s.buildTimer = Math.min(s.buildTimer, s.buildTotal * (1 - s.buildProgress));
+            }
           }
         }
       }
@@ -716,15 +812,20 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     heights[idxOf(7, 12)] = 1;
     heights[idxOf(4, 12)] = 1;
 
-    // Carve a crisp 3x3 Red starter terrace around (14, 9) at height 2 + high rocky peak behind it
+    // Carve a crisp 3x3 Red starter terrace around (14, 9) at height 2 + dramatic charcoal slate mountain ridge behind it
     for (let dr = -1; dr <= 1; dr++) {
       for (let dc = -1; dc <= 1; dc++) {
         heights[idxOf(14 + dc, 9 + dr)] = 2;
       }
     }
-    heights[idxOf(16, 7)] = 4;
-    heights[idxOf(16, 8)] = 4;
-    heights[idxOf(15, 7)] = 3;
+    heights[idxOf(16, 5)] = 5;
+    heights[idxOf(17, 6)] = 5;
+    heights[idxOf(16, 6)] = 4;
+    heights[idxOf(17, 7)] = 4;
+    // Scenic rugged highland slate peak on Blue's northern shoulder
+    heights[idxOf(4, 4)] = 5;
+    heights[idxOf(5, 4)] = 4;
+    heights[idxOf(3, 5)] = 3;
 
     // Ensure clean terracing across whole island
     for (let r = 1; r < GRID - 1; r++) {
@@ -732,7 +833,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         if (heights[idxOf(c, r)] >= 0) enforceTerraces(c, r);
       }
     }
-    // Re-apply the 4 imperfect rim tiles around Blue (5,10) so the first 5x5 Castle is earned via terraforming!
+    // Re-apply Red starter 3x3 terrace & Blue 5x5 rim tiles so both start as Houses and Blue's first Castle is earned via terraforming!
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        heights[idxOf(14 + dc, 9 + dr)] = 2;
+      }
+    }
+    for (let dr = -2; dr <= 2; dr++) {
+      for (let dc = -2; dc <= 2; dc++) {
+        heights[idxOf(5 + dc, 10 + dr)] = 2;
+      }
+    }
     heights[idxOf(3, 8)] = 1;
     heights[idxOf(7, 8)] = 3;
     heights[idxOf(3, 12)] = 1;
@@ -806,10 +917,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   // ---- Build Static + Dynamic Terraced Island + Buildings World Buffer ----
   function rebuildWorldMesh() {
     const buf = [];
-    // Wide sunlit shimmering ocean plane (matId = 3)
-    pushBox(buf, -14.0, 14.0, -0.42, 0.0, -14.0, 14.0, [0.09, 0.42, 0.66], 3);
+    // Wide sunlit shimmering ocean plane stretching cleanly beyond viewport edges (matId = 3)
+    pushBox(buf, -36.0, 36.0, -0.45, 0.0, -36.0, 36.0, [0.08, 0.40, 0.64], 3);
 
-    // 20x20 Terraced Columns
+    // 20x20 Terraced Columns — Bad-North / Populous elevation ramp
     for (let r = 0; r < GRID; r++) {
       for (let c = 0; c < GRID; c++) {
         const i = idxOf(c, r);
@@ -821,88 +932,181 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         const z1 = z0 + TILE;
         const y1 = BASE_Y + h * STEP_Y;
         const sc = scorch[i];
-        const chk = ((c + r) & 1) ? 1.03 : 0.96;
+        // Smooth organic per-tile modulation (no rigid chessboard look)
+        const v = 0.96 + 0.08 * (0.5 + 0.5 * Math.sin(c * 2.3 + r * 3.7));
 
         let col, mat = 4;
         if (sc > 0) {
-          col = sc === 2 ? [0.20, 0.16, 0.18] : [0.30, 0.27, 0.28];
+          col = sc === 2 ? [0.16, 0.13, 0.16] : [0.26, 0.23, 0.25];
           mat = 1;
         } else if (h === 0) {
-          col = [0.85 * chk, 0.76 * chk, 0.52 * chk];
+          // Warm wet shoreline sand
+          col = [0.85 * v, 0.75 * v, 0.50 * v];
         } else if (h === 1) {
-          col = [0.34 * chk, 0.65 * chk, 0.30 * chk];
+          // Sunlit meadow emerald
+          col = [0.32 * v, 0.67 * v, 0.30 * v];
         } else if (h === 2) {
-          col = [0.27 * chk, 0.58 * chk, 0.26 * chk];
+          // Lush terraced pasture emerald
+          col = [0.25 * v, 0.58 * v, 0.25 * v];
         } else if (h === 3) {
-          col = [0.37 * chk, 0.60 * chk, 0.26 * chk];
+          // Deep highland pine green
+          col = [0.19 * v, 0.45 * v, 0.23 * v];
         } else if (h === 4) {
-          col = [0.46 * chk, 0.54 * chk, 0.31 * chk];
+          // Dark mossy alpine highland
+          col = [0.16 * v, 0.36 * v, 0.21 * v];
         } else if (h === 5) {
-          col = [0.50 * chk, 0.49 * chk, 0.48 * chk];
+          // Rugged charcoal slate mountain crest
+          col = [0.27 * v, 0.29 * v, 0.34 * v];
           mat = 1;
         } else if (h === 6) {
-          col = [0.60 * chk, 0.60 * chk, 0.63 * chk];
+          // High dark charcoal slate crag
+          col = [0.22 * v, 0.24 * v, 0.29 * v];
           mat = 1;
         } else {
-          col = [0.88 * chk, 0.91 * chk, 0.96 * chk];
+          // Snow-dusted slate summit
+          col = [0.22 * v, 0.24 * v, 0.29 * v];
+          mat = 1;
         }
         pushBox(buf, x0, x1, -0.18, y1, z0, z1, col, mat);
 
-        // Glowing lava pool inside active volcano cones
+        // Crisp snow cap on h >= 7 summits
+        if (sc === 0 && h >= 7) {
+          pushBox(buf, x0 + 0.04, x1 - 0.04, y1, y1 + 0.08, z0 + 0.04, z1 - 0.04, [0.85, 0.89, 0.95], 4);
+        }
+
+        // Ancient cobblestone causeway paving across the central land bridge
+        if (sc === 0 && c >= 8 && c <= 11 && r === 10) {
+          pushBox(buf, x0 + 0.04, x1 - 0.04, y1, y1 + 0.05, z0 + 0.08, z1 - 0.08, [0.58, 0.56, 0.54], 1);
+          pushBox(buf, x0 + 0.06, x1 - 0.06, y1 + 0.05, y1 + 0.13, z0 + 0.04, z0 + 0.12, [0.46, 0.45, 0.46], 1);
+          pushBox(buf, x0 + 0.06, x1 - 0.06, y1 + 0.05, y1 + 0.13, z1 - 0.12, z1 - 0.04, [0.46, 0.45, 0.46], 1);
+        }
+
+        // Dramatic sculpted erupting volcano cone with glowing molten orange lava cap & rivulets
         if (sc === 2) {
-          pushBox(buf, x0 + 0.16, x1 - 0.16, y1, y1 + 0.14, z0 + 0.16, z1 - 0.16, [1.0, 0.36, 0.06], 2);
+          const cx = (x0 + x1) * 0.5;
+          const cz = (z0 + z1) * 0.5;
+          pushBox(buf, cx - 0.38, cx + 0.38, y1, y1 + 0.24, cz - 0.38, cz + 0.38, [0.16, 0.13, 0.16], 1);
+          pushBox(buf, cx - 0.27, cx + 0.27, y1 + 0.24, y1 + 0.44, cz - 0.27, cz + 0.27, [0.13, 0.10, 0.13], 1);
+          // Glowing molten orange lava cap & crater core
+          pushBox(buf, cx - 0.20, cx + 0.20, y1 + 0.41, y1 + 0.54, cz - 0.20, cz + 0.20, [1.0, 0.38, 0.05], 2);
+          pushBox(buf, cx - 0.11, cx + 0.11, y1 + 0.52, y1 + 0.61, cz - 0.11, cz + 0.11, [1.0, 0.66, 0.12], 2);
+          // Molten lava rivulets spilling down two flanks
+          pushBox(buf, cx - 0.06, cx + 0.06, y1 + 0.04, y1 + 0.46, cz + 0.24, cz + 0.39, [1.0, 0.34, 0.04], 2);
+          pushBox(buf, cx + 0.24, cx + 0.39, y1 + 0.06, y1 + 0.42, cz - 0.06, cz + 0.06, [1.0, 0.30, 0.04], 2);
         }
       }
     }
 
-    // 3D Architectural Settlements (Hut / House / Castle)
+    // 3D Architectural Settlements (Stone Plinths, Grand Multi-Tower Castles & Scaffolding)
+    // Note: Tier 1 Huts & Tier 2 Houses render detailed team cottages via blueCottageGpu/redCottageGpu in render()!
     for (const s of settlements) {
       const wx = tileCenterX(s.c);
       const wz = tileCenterZ(s.r);
       const y0 = tileTopY(s.c, s.r);
-      const roof = s.team === 0 ? [0.18, 0.50, 0.96] : [0.90, 0.24, 0.24];
-      const trim = s.team === 0 ? [0.42, 0.78, 1.0] : [1.0, 0.54, 0.32];
-      const wall = s.team === 0 ? [0.84, 0.82, 0.76] : [0.76, 0.70, 0.66];
-      const stone = [0.64, 0.65, 0.70];
-      const prog = s.buildProgress < 1.0 ? clamp(0.32 + 0.68 * s.buildProgress, 0.32, 1.0) : 1.0;
+      const roof = s.team === 0 ? [0.15, 0.48, 0.96] : [0.90, 0.18, 0.22];
+      const trim = s.team === 0 ? [0.46, 0.80, 1.0] : [1.0, 0.56, 0.30];
+      const stone = s.team === 0 ? [0.68, 0.70, 0.75] : [0.64, 0.60, 0.60];
+      const darkStone = [0.45, 0.46, 0.51];
+      const goldWin = [1.0, 0.82, 0.30];
+      const prog = s.buildProgress < 1.0 ? clamp(0.45 + 0.55 * s.buildProgress, 0.45, 1.0) : 1.0;
       const tier = s.tier;
 
       if (tier === 1) {
-        // Cozy Hut
-        const hw = 0.26, hh = 0.34 * prog;
-        pushBox(buf, wx - hw, wx + hw, y0, y0 + hh, wz - hw, wz + hw, [0.58, 0.44, 0.28], 4);
-        pushBox(buf, wx - hw - 0.05, wx + hw + 0.05, y0 + hh, y0 + hh + 0.16 * prog, wz - hw - 0.05, wz + hw + 0.05, roof, 4);
+        // Cozy Hut stone threshold pad
+        const pw = pillars.flatness ? 0.34 : 0.28;
+        pushBox(buf, wx - pw, wx + pw, y0, y0 + 0.05, wz - pw, wz + pw, darkStone, 1);
       } else if (tier === 2) {
-        // Timber & Stone House
-        const hw = 0.38, hh = 0.52 * prog;
-        pushBox(buf, wx - hw, wx + hw, y0, y0 + hh, wz - hw, wz + hw, wall, 1);
-        pushBox(buf, wx - hw - 0.06, wx + hw + 0.06, y0 + hh, y0 + hh + 0.22 * prog, wz - hw - 0.06, wz + hw + 0.06, roof, 4);
-        pushBox(buf, wx - 0.22, wx + 0.22, y0 + hh + 0.22 * prog, y0 + hh + 0.34 * prog, wz - 0.22, wz + 0.22, trim, 4);
-        // Warm lantern glow
+        // Dressed stone homestead terrace + warm glowing village lantern post
+        const pw = 0.43;
+        pushBox(buf, wx - pw, wx + pw, y0, y0 + 0.09, wz - pw, wz + pw, stone, 1);
+        pushBox(buf, wx - pw + 0.04, wx - pw + 0.11, y0 + 0.09, y0 + 0.17, wz + pw - 0.10, wz + pw - 0.03, darkStone, 1);
         if (s.buildProgress >= 1.0) {
-          pushBox(buf, wx - 0.10, wx + 0.10, y0 + 0.16, y0 + 0.32, wz + hw - 0.02, wz + hw + 0.04, [1.0, 0.80, 0.32], 2);
+          pushBox(buf, wx - pw + 0.05, wx - pw + 0.10, y0 + 0.17, y0 + 0.36, wz + pw - 0.09, wz + pw - 0.04, [0.34, 0.24, 0.16], 4);
+          pushBox(buf, wx - pw + 0.03, wx - pw + 0.12, y0 + 0.35, y0 + 0.44, wz + pw - 0.11, wz + pw - 0.02, goldWin, 2);
         }
       } else {
-        // Grand 5x5 Plateau Castle!
-        const kw = 0.56, kh = 0.78 * prog;
-        pushBox(buf, wx - kw, wx + kw, y0, y0 + kh, wz - kw, wz + kw, stone, 1);
-        // 4 Corner Turrets
+        // Grand 5x5 Plateau Multi-Tower Stone Castle with Golden Window Lights!
+        const bw = 0.68, baseH = 0.16;
+        const kw = 0.54, kh = 0.66 * prog;
+        const ky0 = y0 + baseH;
+        // Stepped dark stone bastion foundation
+        pushBox(buf, wx - bw, wx + bw, y0, ky0, wz - bw, wz + bw, darkStone, 1);
+        // Main dressed stone curtain keep
+        pushBox(buf, wx - kw, wx + kw, ky0, ky0 + kh, wz - kw, wz + kw, stone, 1);
+
+        // Battlement merlons along the 4 curtain walls
+        for (const m of [-0.22, 0.0, 0.22]) {
+          pushBox(buf, wx + m - 0.06, wx + m + 0.06, ky0 + kh, ky0 + kh + 0.10, wz + kw - 0.08, wz + kw + 0.01, stone, 1);
+          pushBox(buf, wx + m - 0.06, wx + m + 0.06, ky0 + kh, ky0 + kh + 0.10, wz - kw - 0.01, wz - kw + 0.08, stone, 1);
+          pushBox(buf, wx + kw - 0.08, wx + kw + 0.01, ky0 + kh, ky0 + kh + 0.10, wz + m - 0.06, wz + m + 0.06, stone, 1);
+          pushBox(buf, wx - kw - 0.01, wx - kw + 0.08, ky0 + kh, ky0 + kh + 0.10, wz + m - 0.06, wz + m + 0.06, stone, 1);
+        }
+
+        // Front arched gatehouse + warm torchlight
+        pushBox(buf, wx - 0.16, wx + 0.16, ky0, ky0 + 0.34 * prog, wz + kw - 0.04, wz + kw + 0.11, darkStone, 1);
+        pushBox(buf, wx - 0.09, wx + 0.09, ky0, ky0 + 0.24 * prog, wz + kw + 0.04, wz + kw + 0.13, [0.30, 0.20, 0.12], 4);
+        pushBox(buf, wx - 0.14, wx - 0.09, ky0 + 0.20 * prog, ky0 + 0.28 * prog, wz + kw + 0.09, wz + kw + 0.14, goldWin, 2);
+        pushBox(buf, wx + 0.09, wx + 0.14, ky0 + 0.20 * prog, ky0 + 0.28 * prog, wz + kw + 0.09, wz + kw + 0.14, goldWin, 2);
+
+        // 4 Tall Corner Stone Turrets + Peaked Team Roofs + Glowing Golden Windows
+        const th = kh + 0.36 * prog;
         for (const sx of [-kw, kw]) {
           for (const sz of [-kw, kw]) {
-            pushBox(buf, wx + sx - 0.16, wx + sx + 0.16, y0, y0 + (kh + 0.32 * prog), wz + sz - 0.16, wz + sz + 0.16, stone, 1);
-            pushBox(buf, wx + sx - 0.18, wx + sx + 0.18, y0 + (kh + 0.32 * prog), y0 + (kh + 0.44 * prog), wz + sz - 0.18, wz + sz + 0.18, roof, 4);
+            const tx = wx + sx, tz = wz + sz;
+            pushBox(buf, tx - 0.17, tx + 0.17, ky0, ky0 + th, tz - 0.17, tz + 0.17, stone, 1);
+            pushBox(buf, tx - 0.20, tx + 0.20, ky0 + th - 0.06, ky0 + th + 0.03, tz - 0.20, tz + 0.20, darkStone, 1);
+            // Stepped peaked sapphire/crimson roof cap
+            pushBox(buf, tx - 0.21, tx + 0.21, ky0 + th + 0.03, ky0 + th + 0.15 * prog, tz - 0.21, tz + 0.21, roof, 4);
+            pushBox(buf, tx - 0.13, tx + 0.13, ky0 + th + 0.15 * prog, ky0 + th + 0.26 * prog, tz - 0.13, tz + 0.13, roof, 4);
+            pushBox(buf, tx - 0.05, tx + 0.05, ky0 + th + 0.26 * prog, ky0 + th + 0.34 * prog, tz - 0.05, tz + 0.05, trim, 4);
+            // Warm glowing golden tower window on front/outer sides
+            const wyWin = ky0 + th * 0.62;
+            if (sz > 0) {
+              pushBox(buf, tx - 0.05, tx + 0.05, wyWin, wyWin + 0.14 * prog, tz + 0.15, tz + 0.19, goldWin, 2);
+            }
+            if (sx > 0) {
+              pushBox(buf, tx + 0.15, tx + 0.19, wyWin, wyWin + 0.14 * prog, tz - 0.05, tz + 0.05, goldWin, 2);
+            } else {
+              pushBox(buf, tx - 0.19, tx - 0.15, wyWin, wyWin + 0.14 * prog, tz - 0.05, tz + 0.05, goldWin, 2);
+            }
           }
         }
-        // Central Keep Spire + Golden Banner Crown
-        pushBox(buf, wx - 0.28, wx + 0.28, y0 + kh, y0 + kh + 0.52 * prog, wz - 0.28, wz + 0.28, roof, 4);
-        pushBox(buf, wx - 0.11, wx + 0.11, y0 + kh + 0.52 * prog, y0 + kh + 0.74 * prog, wz - 0.11, wz + 0.11, trim, 2);
+
+        // Tall Central Stone Keep Spire + 4 Glowing Golden Lancet Windows + Peaked Crown + Flagpole
+        const keepTop = ky0 + kh + 0.48 * prog;
+        pushBox(buf, wx - 0.28, wx + 0.28, ky0 + kh, keepTop, wz - 0.28, wz + 0.28, stone, 1);
+        // Warm golden keep windows on front, right, left, back
+        const kwy = ky0 + kh + 0.14 * prog;
+        pushBox(buf, wx - 0.07, wx + 0.07, kwy, kwy + 0.18 * prog, wz + 0.26, wz + 0.30, goldWin, 2);
+        pushBox(buf, wx - 0.07, wx + 0.07, kwy, kwy + 0.18 * prog, wz - 0.30, wz - 0.26, goldWin, 2);
+        pushBox(buf, wx + 0.26, wx + 0.30, kwy, kwy + 0.18 * prog, wz - 0.07, wz + 0.07, goldWin, 2);
+        pushBox(buf, wx - 0.30, wx - 0.26, kwy, kwy + 0.18 * prog, wz - 0.07, wz + 0.07, goldWin, 2);
+        // Stepped roof crown
+        pushBox(buf, wx - 0.32, wx + 0.32, keepTop, keepTop + 0.16 * prog, wz - 0.32, wz + 0.32, roof, 4);
+        pushBox(buf, wx - 0.20, wx + 0.20, keepTop + 0.16 * prog, keepTop + 0.30 * prog, wz - 0.20, wz + 0.20, roof, 4);
+        pushBox(buf, wx - 0.09, wx + 0.09, keepTop + 0.30 * prog, keepTop + 0.40 * prog, wz - 0.09, wz + 0.09, trim, 4);
+        // Central flagpole (animated fluttering banner drawn in buildFx!)
+        pushBox(buf, wx - 0.025, wx + 0.025, keepTop + 0.38 * prog, keepTop + 0.92 * prog, wz - 0.025, wz + 0.025, [0.85, 0.74, 0.42], 1);
       }
 
-      // Scaffolding frame when upgrading to a higher tier
-      if (s.buildProgress < 1.0 && s.targetTier > s.tier) {
-        const sw = 0.46;
-        pushBox(buf, wx - sw, wx - sw + 0.06, y0, y0 + 0.85, wz - sw, wz - sw + 0.06, [0.76, 0.56, 0.30], 4);
-        pushBox(buf, wx + sw - 0.06, wx + sw, y0, y0 + 0.85, wz + sw - 0.06, wz + sw, [0.76, 0.56, 0.30], 4);
+      // Full 4-Post Timber Scaffolding Cage when upgrading OR trapped under Pillar 4 Chore Timer
+      if (s.buildProgress < 1.0) {
+        const sw = tier >= 3 ? 0.66 : 0.44;
+        const sh = tier >= 3 ? 1.35 : 0.92;
+        const wood = [0.82, 0.60, 0.30];
+        // 4 vertical corner poles
+        for (const sx of [-sw, sw]) {
+          for (const sz of [-sw, sw]) {
+            pushBox(buf, wx + sx - 0.035, wx + sx + 0.035, y0, y0 + sh, wz + sz - 0.035, wz + sz + 0.035, wood, 4);
+          }
+        }
+        // Horizontal ledger crossbars at mid & top height
+        for (const ry of [y0 + sh * 0.46, y0 + sh * 0.88]) {
+          pushBox(buf, wx - sw, wx + sw, ry, ry + 0.055, wz + sw - 0.03, wz + sw + 0.03, wood, 4);
+          pushBox(buf, wx - sw, wx + sw, ry, ry + 0.055, wz - sw - 0.03, wz - sw + 0.03, wood, 4);
+          pushBox(buf, wx + sw - 0.03, wx + sw + 0.03, ry, ry + 0.055, wz - sw, wz + sw, wood, 4);
+          pushBox(buf, wx - sw - 0.03, wx - sw + 0.03, ry, ry + 0.055, wz - sw, wz + sw, wood, 4);
+        }
       }
     }
 
@@ -1371,7 +1575,35 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
     }
 
-    // 7. Particles & Shockwaves
+    // 7. Continuous Volcano Embers + Particles & Shockwaves
+    emberTimer -= h;
+    if (emberTimer <= 0) {
+      emberTimer = 0.11;
+      for (let r = 1; r < GRID - 1; r++) {
+        for (let c = 1; c < GRID - 1; c++) {
+          if (scorch[idxOf(c, r)] === 2) {
+            const wx = tileCenterX(c), wz = tileCenterZ(r), wy = tileTopY(c, r) + 0.58;
+            const a = Math.random() * Math.PI * 2;
+            const sp = 0.35 + Math.random() * 0.85;
+            particles.push({
+              x: wx + (Math.random() - 0.5) * 0.22,
+              y: wy,
+              z: wz + (Math.random() - 0.5) * 0.22,
+              vx: Math.cos(a) * sp,
+              vy: 2.3 + Math.random() * 2.4,
+              vz: Math.sin(a) * sp,
+              col: Math.random() < 0.45 ? [1.0, 0.74, 0.18] : [1.0, 0.34, 0.06],
+              rad: 0.10 + Math.random() * 0.09,
+              life: 0.75 + Math.random() * 0.55,
+              maxLife: 1.3,
+              ember: true,
+            });
+          }
+        }
+      }
+      if (particles.length > 220) particles.splice(0, particles.length - 220);
+    }
+
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= h;
@@ -1379,7 +1611,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       p.x += p.vx * h;
       p.y += p.vy * h;
       p.z += p.vz * h;
-      p.vy -= 9.5 * h;
+      p.vy -= (p.ember ? 2.6 : 9.5) * h;
     }
     for (let i = shockwaves.length - 1; i >= 0; i--) {
       const sw = shockwaves[i];
@@ -1489,9 +1721,27 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     return best;
   }
 
+  function tryClickHudHit(ndcX, ndcY) {
+    if (hudHitRects.length === 0 || document.body.classList.contains("no-hud")) return false;
+    const sx = (ndcX * 0.5 + 0.5) * lastCssW;
+    const sy = (0.5 - ndcY * 0.5) * lastCssH;
+    for (const r of hudHitRects) {
+      if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) {
+        onAction(r.actionId);
+        return true;
+      }
+    }
+    return false;
+  }
+
   function onPointerDown({ world, button, shiftKey }) {
     const { tile, hit, ndcX, ndcY } = pickTileHeightAware(world);
     hoverTile = tile;
+
+    // Priority 0: Clickable compact top-right HUD pillar bars & miracle chips
+    if (button === 0 && world && tryClickHudHit(ndcX, ndcY)) {
+      return true;
+    }
 
     // Priority 1: Click a floating pink Chore Bubble when Pillar 4 is OFF!
     if (button === 0 && !pillars.cleanTrickle && tryPopChoreBubble(ndcX, ndcY)) {
@@ -1657,114 +1907,101 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     lastLang = lang;
     ctx.clearRect(0, 0, cssW, cssH);
     bubbleScreenHits.length = 0;
+    hudHitRects.length = 0;
 
     const isPl = lang === "pl";
     const isCompact = cssW < 640;
     const stats = computeMetrics();
 
     if (viewProj) {
-      // Tribe Stronghold Labels (placed cleanly on outer edges)
-      const bp = projectToScreen(viewProj, tileCenterX(4.2), 2.55, tileCenterZ(10.0), cssW, cssH);
+      // Minimal, Zero-Overlap Tribe Badges (BLUE / RED)
+      const bp = projectToScreen(viewProj, tileCenterX(4.6), 2.45, tileCenterZ(10.0), cssW, cssH);
       if (bp) {
         drawWorldPill(
           ctx, bp.x, bp.y,
-          isPl ? `NIEBIESCY · POP ${stats.bluePop}` : `BLUE TRIBE · POP ${stats.bluePop}`,
-          "#38bdf8", cssW, cssH, isCompact ? 9 : 10
+          isPl ? `NIEBIESCY · ${stats.bluePop}` : `BLUE · ${stats.bluePop}`,
+          "#38bdf8", cssW, cssH, isCompact ? 9 : 9.8
         );
       }
-      const rp = projectToScreen(viewProj, tileCenterX(14.8), 2.65, tileCenterZ(9.0), cssW, cssH);
+      const rp = projectToScreen(viewProj, tileCenterX(14.6), 2.55, tileCenterZ(9.0), cssW, cssH);
       if (rp) {
-        const safeRx = (!isCompact && !document.body.classList.contains("no-hud") && rp.y < 320)
-          ? Math.min(rp.x, cssW - 375) : rp.x;
+        const safeRx = (!isCompact && !document.body.classList.contains("no-hud") && rp.y < 252)
+          ? Math.min(rp.x, cssW - 315) : rp.x;
         drawWorldPill(
           ctx, safeRx, rp.y,
-          isPl ? `CZERWONI · POP ${stats.redPop}` : `RED RIVAL · POP ${stats.redPop}`,
-          "#f87171", cssW, cssH, isCompact ? 9 : 10
+          isPl ? `CZERWONI · ${stats.redPop}` : `RED · ${stats.redPop}`,
+          "#f87171", cssW, cssH, isCompact ? 9 : 9.8
         );
       }
 
       // Active Influence Beacon Pill
       if (beacon) {
-        const p = projectToScreen(viewProj, tileCenterX(beacon.c), tileTopY(beacon.c, beacon.r) + 1.85, tileCenterZ(beacon.r), cssW, cssH);
+        const p = projectToScreen(viewProj, tileCenterX(beacon.c), tileTopY(beacon.c, beacon.r) + 1.95, tileCenterZ(beacon.r), cssW, cssH);
         if (p) {
           drawWorldPill(
             ctx, p.x, p.y,
             pillars.indirect
-              ? (isPl ? "SYGNAŁ WPŁYWU ✦" : "INFLUENCE BEACON ✦")
-              : (isPl ? "SYGNAŁ ZIGNOROWANY ✗" : "BEACON IGNORED ✗"),
+              ? (isPl ? "SYGNAŁ ✦" : "BEACON ✦")
+              : (isPl ? "IGNOROWANY ✗" : "IGNORED ✗"),
             pillars.indirect ? "#facc15" : "#f87171",
-            cssW, cssH, 9.5
+            cssW, cssH, 9.2
           );
         }
       }
 
-      // Floating Pink Tap-to-Collect Chore Bubbles (Pillar 4 OFF) + Escalating Build Timers!
+      // Sabotaged Pillar 4: Floating Pink Tap-to-Collect Chore Bubbles + Scaffolding ⏳ Timers!
       for (const s of settlements) {
         const wx = tileCenterX(s.c), wz = tileCenterZ(s.r), wy = tileTopY(s.c, s.r);
         if (s.team === 0 && !pillars.cleanTrickle && s.stalledBubble) {
-          const bob = Math.sin(s.bubblePhase) * 0.14;
-          const sp = projectToScreen(viewProj, wx, wy + 1.45 + bob, wz, cssW, cssH);
+          const bob = Math.sin(s.bubblePhase) * 0.16;
+          const sp = projectToScreen(viewProj, wx, wy + 1.55 + bob, wz, cssW, cssH);
           if (sp) {
             bubbleScreenHits.push({ x: sp.x, y: sp.y, settlement: s });
             drawWorldPill(
               ctx, sp.x, sp.y,
               isPl ? `KLIK +${s.bubbleAmount}✦` : `TAP +${s.bubbleAmount}✦`,
-              "#f472b6", cssW, cssH, 10
+              "#f472b6", cssW, cssH, 9.4
             );
           }
-        } else if (s.team === 0 && s.buildProgress < 1.0) {
-          const sp = projectToScreen(viewProj, wx, wy + 1.25, wz, cssW, cssH);
+        } else if (s.team === 0 && s.buildProgress < 1.0 && !pillars.cleanTrickle) {
+          const sp = projectToScreen(viewProj, wx, wy + 1.38, wz, cssW, cssH);
           if (sp) {
-            const label = pillars.cleanTrickle
-              ? `${Math.round(s.buildProgress * 100)}%`
-              : `⏳ ${formatTimer(s.buildTimer)}`;
-            drawWorldPill(ctx, sp.x, sp.y, label, pillars.cleanTrickle ? "#7dd3fc" : "#fb7185", cssW, cssH, 9.5);
+            drawWorldPill(ctx, sp.x, sp.y, `⏳ ${formatTimer(s.buildTimer)}`, "#fb7185", cssW, cssH, 9.5);
           }
         }
       }
 
-      // Idle RTS Unit Callouts when Pillar 3 (Indirect Will) is OFF (limit to 4 nearest so screen stays clean)
+      // Sabotaged Pillar 3: Crisp Blinking "IDLE" Markers over Frozen Blue RTS Units (well-spaced)
       if (!pillars.indirect && armageddonTimer <= 0) {
-        let shown = 0;
+        const blinkOn = Math.sin(time * 6.0) > -0.35;
+        const placed = [];
         for (const f of followers) {
           if (f.team !== 0 || f.rtsTarget) continue;
-          if (shown >= 4 && f.id !== selectedUnitId) continue;
-          const fp = projectToScreen(viewProj, f.x, f.y + 1.15, f.z, cssW, cssH);
-          if (fp) {
-            const isSel = f.id === selectedUnitId;
+          const isSel = f.id === selectedUnitId;
+          if (!isSel && placed.length >= 4) continue;
+          const fp = projectToScreen(viewProj, f.x, f.y + 1.12, f.z, cssW, cssH);
+          if (!fp) continue;
+          if (!isSel && placed.some((q) => Math.hypot(q.x - fp.x, q.y - fp.y) < 52)) continue;
+          if (isSel || blinkOn) {
             drawWorldPill(
               ctx, fp.x, fp.y,
-              isSel ? (isPl ? "WYBRANY ▶ KLIK CEL" : "SELECTED ▶ CLICK TILE") : (isPl ? "BEZCZYNNY (RTS)" : "IDLE (CLICK!)"),
+              isSel ? (isPl ? "WYBRANY ▶" : "MOVE ▶") : "IDLE",
               isSel ? "#22d3ee" : "#4ade80", cssW, cssH, 8.8
             );
-            shown++;
           }
-        }
-      }
-
-      // Hover Tile Elevation & Flatness Tooltip
-      if (hoverTile && isInner(hoverTile.c, hoverTile.r) && !isCompact) {
-        const hi = heights[idxOf(hoverTile.c, hoverTile.r)];
-        const wx = tileCenterX(hoverTile.c), wz = tileCenterZ(hoverTile.r), wy = tileTopY(hoverTile.c, hoverTile.r);
-        const hp = projectToScreen(viewProj, wx, wy + 0.55, wz, cssW, cssH);
-        if (hp && hi >= 0) {
-          const f5 = Math.round(flatFraction(hoverTile.c, hoverTile.r, 2) * 100);
-          const lbl = pillars.flatness
-            ? (isPl ? `H:${hi} · 5×5 Płaskie: ${f5}%` : `H:${hi} · 5×5 Flat: ${f5}%`)
-            : (isPl ? `H:${hi} · Płaskość IGNOROWANA` : `H:${hi} · Flatness IGNORED`);
-          drawWorldPill(ctx, hp.x, hp.y - 16, lbl, pillars.flatness ? (f5 >= 84 ? "#4ade80" : "#cbd5e1") : "#f87171", cssW, cssH, 8.8);
+          placed.push(fp);
         }
       }
     }
 
-    // ---- Right-Side 4-Pillar Genre Health HUD Panel ----
+    // ---- Compact Top-Right 4-Pillar Genre Health HUD Panel (286px, Zero Bloat) ----
     if (!document.body.classList.contains("no-hud")) {
       if (isCompact) {
         const col = stats.genreHealth === 100 ? "#4ade80" : stats.genreHealth >= 50 ? "#fbbf24" : "#f87171";
-        const manaTxt = pillars.mana ? `M:${Math.floor(blueMana)}` : "M:∞";
+        const manaTxt = pillars.mana ? `✦${Math.floor(blueMana)}` : "✦∞";
         drawMobilePill(
           ctx,
-          `${isPl ? "ZDROWIE" : "HEALTH"}:${stats.genreHealth}% · ${manaTxt} · ${isPl ? "N" : "B"}:${stats.bluePop} ${isPl ? "C" : "R"}:${stats.redPop} · 🏰${stats.castles}`,
+          `${isPl ? "ZDROWIE" : "HEALTH"}:${stats.genreHealth}% · ${manaTxt} · ${isPl ? "N" : "B"}:${stats.bluePop} ${isPl ? "C" : "R"}:${stats.redPop}`,
           col,
           cssW
         );
@@ -1772,144 +2009,144 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 52;
         const py = Math.max(54, Math.round(hdrBottom) + 6);
         const pad = 14;
-        const panelW = 342;
-        const panelH = 268;
+        const panelW = 286;
+        const panelH = 186;
         const px = cssW - panelW - pad;
         const healthCol = stats.genreHealth === 100 ? "#4ade80" : stats.genreHealth >= 50 ? "#fbbf24" : "#f87171";
 
         ctx.save();
-        ctx.fillStyle = "rgba(11, 15, 26, 0.90)";
-        ctx.strokeStyle = stats.allHealthy ? "rgba(74, 222, 128, 0.80)" : "rgba(248, 113, 113, 0.85)";
-        ctx.lineWidth = 1.6;
+        ctx.fillStyle = "rgba(10, 14, 24, 0.88)";
+        ctx.strokeStyle = stats.allHealthy ? "rgba(74, 222, 128, 0.72)" : "rgba(248, 113, 113, 0.84)";
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.roundRect(px, py, panelW, panelH, 10);
         ctx.fill();
         ctx.stroke();
 
         // Title + Genre Health %
-        ctx.font = "800 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.font = "800 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "left";
         ctx.fillStyle = healthCol;
         ctx.fillText(
-          isPl ? `ZDROWIE GATUNKU (4 FILARY): ${stats.genreHealth}%` : `4-PILLAR GENRE HEALTH: ${stats.genreHealth}%`,
-          px + 12, py + 21, panelW - 24
+          isPl ? `ZDROWIE GATUNKU: ${stats.genreHealth}%` : `GENRE HEALTH: ${stats.genreHealth}%`,
+          px + 11, py + 19
+        );
+        ctx.textAlign = "right";
+        ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = stats.allHealthy ? "#86efac" : "#fda4af";
+        ctx.fillText(
+          stats.allHealthy ? "4/4 OK" : (isPl ? `RUINA ${stats.ruinedPct}%` : `RUIN ${stats.ruinedPct}%`),
+          px + panelW - 11, py + 19
         );
 
-        // 4 Live Pillar Bars
+        // 4 Crisp Clickable Pillar Health Bars
         const rows = [
           {
+            id: "p1-flatness",
             on: pillars.flatness,
-            val: stats.m1 / 100,
-            lbl: isPl ? "[1] Płaskość = Ekonomia" : "[1] Flatness = Economy",
-            sub: pillars.flatness ? (isPl ? "Teren 100%" : "Terrain 100%") : (isPl ? "0% BEZUŻYT." : "0% USELESS"),
+            lbl: isPl ? "[1] Płaskość" : "[1] Flatness",
+            sub: pillars.flatness ? "100%" : (isPl ? "BRAK" : "DEAD"),
           },
           {
+            id: "p2-mana",
             on: pillars.mana,
-            val: stats.m2 / 100,
-            lbl: isPl ? "[2] Mana z Osad" : "[2] Mana from Settled",
-            sub: pillars.mana ? (isPl ? "Napięcie 100%" : "Tension 100%") : (isPl ? "0% SPAM!" : "0% CHAOS!"),
+            lbl: "[2] Mana",
+            sub: pillars.mana ? "100%" : (isPl ? "∞ SPAM" : "∞ CHAOS"),
           },
           {
+            id: "p3-indirect",
             on: pillars.indirect,
-            val: stats.m3 / 100,
-            lbl: isPl ? "[3] Pośrednia Wola" : "[3] Indirect Will",
-            sub: pillars.indirect ? (isPl ? "Żywy Świat" : "Living 100%") : (isPl ? `${stats.idleRtsUnits} BEZCZYN.` : `${stats.idleRtsUnits} IDLE RTS`),
+            lbl: isPl ? "[3] Wola" : "[3] Will",
+            sub: pillars.indirect ? "100%" : `${stats.idleRtsUnits} IDLE`,
           },
           {
+            id: "p4-trickle",
             on: pillars.cleanTrickle,
-            val: stats.m4 / 100,
-            lbl: isPl ? "[4] Czysty Przepływ" : "[4] Clean Trickle",
-            sub: pillars.cleanTrickle ? (isPl ? "Flow 100%" : "Flow 100%") : (isPl ? `${stats.choreBubbles} BĄBLI!` : `${stats.choreBubbles} CHORES!`),
+            lbl: isPl ? "[4] Przepływ" : "[4] Trickle",
+            sub: pillars.cleanTrickle ? "100%" : (isPl ? `${stats.choreBubbles} BĄBL.` : `${stats.choreBubbles} TAP`),
           },
         ];
 
-        const bx = px + 12, bw = panelW - 24;
+        const bx = px + 11, bw = panelW - 22;
         rows.forEach((row, idx) => {
-          const by = py + 32 + idx * 24;
-          ctx.fillStyle = row.on ? "rgba(22, 42, 36, 0.92)" : "rgba(62, 20, 28, 0.92)";
-          ctx.beginPath(); ctx.roundRect(bx, by, bw, 19, 4); ctx.fill();
+          const by = py + 28 + idx * 20;
+          hudHitRects.push({ x: bx, y: by, w: bw, h: 16, actionId: row.id });
+          ctx.fillStyle = row.on ? "rgba(20, 42, 34, 0.90)" : "rgba(62, 18, 28, 0.92)";
+          ctx.beginPath(); ctx.roundRect(bx, by, bw, 16, 4); ctx.fill();
           ctx.fillStyle = row.on ? "#22c55e" : "#ef4444";
-          ctx.beginPath(); ctx.roundRect(bx, by, Math.max(8, bw * (row.on ? row.val : 0.08)), 19, 4); ctx.fill();
-          ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.beginPath(); ctx.roundRect(bx, by, row.on ? bw : 16, 16, 4); ctx.fill();
+          ctx.font = "800 9.6px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillStyle = "#ffffff";
           ctx.textAlign = "left";
-          ctx.fillText(`${row.on ? "✓" : "✗"} ${row.lbl}`, bx + 6, by + 13, bw - 92);
+          ctx.fillText(`${row.on ? "✓" : "✗"} ${row.lbl}`, bx + 6, by + 11.5);
           ctx.textAlign = "right";
-          ctx.fillStyle = row.on ? "#dcfce7" : "#fecaca";
-          ctx.fillText(row.sub, bx + bw - 6, by + 13, 86);
+          ctx.fillStyle = row.on ? "#ecfdf5" : "#fecaca";
+          ctx.fillText(row.sub, bx + bw - 6, by + 11.5);
         });
 
-        // Tribe Pop & Architecture Strip
+        // Divider
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bx, py + 113);
+        ctx.lineTo(bx + bw, py + 113);
+        ctx.stroke();
+
+        // Compact 1-Line Blue/Red Pop · Mana Readout + Slim Mana Bar
+        const infoY = py + 128;
+        ctx.font = "800 10px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "left";
-        ctx.font = "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = "#38bdf8";
-        ctx.fillText(isPl ? `NIEBIESCY: ${stats.bluePop}` : `BLUE: ${stats.bluePop}`, bx, py + 144);
+        ctx.fillText(isPl ? `N ${stats.bluePop}` : `BLUE ${stats.bluePop}`, bx, infoY);
+        ctx.fillStyle = "#64748b";
+        ctx.fillText("·", bx + 54, infoY);
         ctx.fillStyle = "#f87171";
-        ctx.fillText(isPl ? `CZERWONI: ${stats.redPop}` : `RED: ${stats.redPop}`, bx + 102, py + 144);
+        ctx.fillText(isPl ? `C ${stats.redPop}` : `RED ${stats.redPop}`, bx + 64, infoY);
         ctx.fillStyle = "#fde68a";
+        ctx.fillText(`🏰${stats.castles}`, bx + 116, infoY);
         ctx.textAlign = "right";
+        ctx.fillStyle = pillars.mana ? "#7dd3fc" : "#fb923c";
         ctx.fillText(
-          isPl ? `Zamki:${stats.castles} Domy:${stats.houses} Chaty:${stats.huts}` : `Castles:${stats.castles} H:${stats.houses} Hut:${stats.huts}`,
-          bx + bw, py + 144, 150
+          pillars.mana ? `✦ ${Math.floor(blueMana)}/${MANA_MAX}` : "✦ ∞",
+          bx + bw, infoY
         );
 
-        // Mana Bar + Price Ladder
-        const my = py + 154;
-        ctx.fillStyle = "rgba(24, 34, 58, 0.95)";
-        ctx.beginPath(); ctx.roundRect(bx, my, bw, 18, 4); ctx.fill();
+        // Slim Mana Fill Bar
+        const barY = py + 135;
+        ctx.fillStyle = "rgba(30, 41, 59, 0.95)";
+        ctx.beginPath(); ctx.roundRect(bx, barY, bw, 5, 2.5); ctx.fill();
         const manaFill = pillars.mana ? clamp(blueMana / MANA_MAX, 0, 1) : 1.0;
         ctx.fillStyle = pillars.mana ? "#38bdf8" : "#f97316";
-        ctx.beginPath(); ctx.roundRect(bx, my, Math.max(6, bw * manaFill), 18, 4); ctx.fill();
-        ctx.font = "800 10px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillStyle = "#ffffff";
-        ctx.textAlign = "left";
-        ctx.fillText(
-          pillars.mana
-            ? (isPl ? `MANA: ${blueMana.toFixed(1)} / ${MANA_MAX}` : `MANA: ${blueMana.toFixed(1)} / ${MANA_MAX}`)
-            : (isPl ? "MANA: ∞ (DARMOWY CHAOS WULKANÓW!)" : "MANA: ∞ (FREE VOLCANO CHAOS!)"),
-          bx + 6, my + 12.5, bw - 74
-        );
-        ctx.textAlign = "right";
-        ctx.fillStyle = stats.ruinedPct > 25 ? "#fca5a5" : "#cbd5e1";
-        ctx.fillText(isPl ? `Ruina:${stats.ruinedPct}%` : `Ruined:${stats.ruinedPct}%`, bx + bw - 6, my + 12.5);
+        ctx.beginPath(); ctx.roundRect(bx, barY, Math.max(4, bw * manaFill), 5, 2.5); ctx.fill();
 
-        // Price Ladder & Hotkeys
-        ctx.textAlign = "left";
-        ctx.font = "600 9.8px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillStyle = "#94a3b8";
-        ctx.fillText(
-          isPl
-            ? "Rzeźba 1 · Trzęsienie[Q] 6 · Wulkan[W] 18 · Armag[E] 50"
-            : "Raise 1 · Quake[Q] 6 · Volcano[W] 18 · Armag[E] 50",
-          bx, py + 190, bw
-        );
-        ctx.fillStyle = "#67e8f9";
-        ctx.fillText(
-          isPl
-            ? "LPM=Podnieś · PPM/Shift=Obniż · [F]=Sygnał · [1-4/T]=Sabotaż"
-            : "L-Drag=Raise · R/Shift=Lower · [F]=Beacon · [1-4/T]=Sabotage",
-          bx, py + 208, bw
-        );
-
-        // Active Curse Status Badge
-        const activeCurses = [];
-        if (!pillars.flatness) activeCurses.push(isPl ? "BRAK EKONOMII TERENU" : "DEAD TERRAFORMING");
-        if (!pillars.mana) activeCurses.push(isPl ? "SPAM WULKANÓW" : "CRATER SPAM");
-        if (!pillars.indirect) activeCurses.push(isPl ? "MIKRO-RTS" : "RTS CHORE");
-        if (!pillars.cleanTrickle) activeCurses.push(isPl ? "BĄBLE+TIMERY" : "TAP CHORES");
-
-        const cy = py + 220;
-        ctx.fillStyle = activeCurses.length === 0 ? "rgba(22, 64, 44, 0.90)" : "rgba(76, 18, 30, 0.92)";
-        ctx.strokeStyle = activeCurses.length === 0 ? "#4ade80" : "#fb7185";
-        ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.roundRect(bx, cy, bw, 34, 6); ctx.fill(); ctx.stroke();
-        ctx.font = "800 10px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.fillStyle = activeCurses.length === 0 ? "#86efac" : "#fda4af";
-        ctx.textAlign = "center";
-        const statusLine = activeCurses.length === 0
-          ? (isPl ? "WSZYSTKIE 4 FILARY ZDROWE — KLIKNIJ [1–4] LUB [T]!" : "ALL 4 PILLARS HEALTHY — TOGGLE [1–4] OR [T] TO BREAK!")
-          : `${isPl ? "KLĄTWA" : "ACTIVE CURSE"}: ${activeCurses.join(" + ")}`;
-        ctx.fillText(statusLine, bx + bw * 0.5, cy + 21, bw - 12);
+        // Compact 1-Row Clickable Miracle & Tool Chips (Q / W / E / F / V)
+        const chips = [
+          { id: "cast-quake", lbl: "Q Quake", plLbl: "Q Trzęs", ready: !pillars.mana || blueMana >= COST_QUAKE, active: false },
+          { id: "cast-volcano", lbl: "W Volc", plLbl: "W Wulk", ready: !pillars.mana || blueMana >= COST_VOLCANO, active: false },
+          { id: "cast-armageddon", lbl: "E Armg", plLbl: "E Armg", ready: !pillars.mana || blueMana >= COST_ARMAGEDDON, active: armageddonTimer > 0 },
+          { id: "place-beacon", lbl: "F Bcn", plLbl: "F Sygn", ready: true, active: beaconMode || !!beacon },
+          { id: "toggle-auto", lbl: "V Auto", plLbl: "V Auto", ready: true, active: autoPlay },
+        ];
+        const gap = 4;
+        const chipW = (bw - gap * (chips.length - 1)) / chips.length;
+        const chipY = py + 149;
+        const chipH = 25;
+        chips.forEach((ch, idx) => {
+          const cx = bx + idx * (chipW + gap);
+          hudHitRects.push({ x: cx, y: chipY, w: chipW, h: chipH, actionId: ch.id });
+          ctx.fillStyle = ch.active
+            ? "rgba(250, 204, 21, 0.22)"
+            : (ch.ready ? "rgba(30, 41, 59, 0.92)" : "rgba(15, 23, 42, 0.65)");
+          ctx.strokeStyle = ch.active
+            ? "#facc15"
+            : (ch.ready ? "rgba(125, 211, 252, 0.45)" : "rgba(100, 116, 139, 0.28)");
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.roundRect(cx, chipY, chipW, chipH, 5); ctx.fill(); ctx.stroke();
+          ctx.font = "700 8.6px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = ch.active ? "#fef08a" : (ch.ready ? "#e2e8f0" : "#64748b");
+          ctx.textAlign = "center";
+          ctx.fillText(isPl ? ch.plLbl : ch.lbl, cx + chipW * 0.5, chipY + 15.5, chipW - 4);
+        });
         ctx.restore();
       }
     }
@@ -1935,19 +2172,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const pl = lang === "pl";
       const allOn = pillars.flatness && pillars.mana && pillars.indirect && pillars.cleanTrickle;
       return [
-        { id: "p1-flatness", label: pl ? "1 Płaskość [1]" : "1 Flatness [1]", pressed: pillars.flatness },
-        { id: "p2-mana", label: pl ? "2 Mana [2]" : "2 Mana Econ [2]", pressed: pillars.mana },
-        { id: "p3-indirect", label: pl ? "3 Wola [3]" : "3 Indirect AI [3]", pressed: pillars.indirect },
-        { id: "p4-trickle", label: pl ? "4 Bez Harówki [4]" : "4 Clean Flow [4]", pressed: pillars.cleanTrickle },
+        { id: "p1-flatness", label: pl ? "[1] Płaskość" : "[1] Flatness", pressed: pillars.flatness },
+        { id: "p2-mana", label: "[2] Mana", pressed: pillars.mana },
+        { id: "p3-indirect", label: pl ? "[3] Wola" : "[3] Will", pressed: pillars.indirect },
+        { id: "p4-trickle", label: pl ? "[4] Przepływ" : "[4] Trickle", pressed: pillars.cleanTrickle },
         {
           id: "toggle-all",
           label: allOn
-            ? (pl ? "Sabotuj WSZYSTKO [T]" : "Sabotage ALL [T]")
-            : (pl ? "Przywróć WSZYSTKO [T]" : "Restore ALL [T]"),
+            ? (pl ? "Sabotuj ALL [T]" : "Sabotage ALL [T]")
+            : (pl ? "Przywróć ALL [T]" : "Restore ALL [T]"),
           pressed: !allOn,
         },
-        { id: "cast-volcano", label: pl ? "Wulkan [W]" : "Cast Volcano [W]", pressed: false },
-        { id: "toggle-auto", label: pl ? "Auto-Gra [V]" : "Auto-Play [V]", pressed: autoPlay },
       ];
     },
     onAction,
@@ -1963,19 +2198,85 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       lastCssH = cssH;
 
       const meshes = [];
-      // Pine Trees on clean highland tiles
+      // Lush Pine Tree Groves across clean meadow & highland tiles
       for (const tr of trees) {
         const y = tileTopY(tr.c, tr.r);
         meshes.push({
           gpu: treeGpu,
-          x: tileCenterX(tr.c),
+          x: tileCenterX(tr.c) + (tr.ox || 0),
           y,
-          z: tileCenterZ(tr.r),
+          z: tileCenterZ(tr.r) + (tr.oz || 0),
           yaw: tr.yaw,
           scale: tr.scale,
           animMode: 0,
+          tint: tr.highland ? [0.14, 0.34, 0.22, 0.24] : [0.22, 0.52, 0.26, 0.10],
         });
       }
+
+      // Detailed Team Settlements using WFC Cottage Meshes (Sapphire Blue vs Crimson Red)
+      for (const s of settlements) {
+        const wx = tileCenterX(s.c);
+        const wz = tileCenterZ(s.r);
+        const y0 = tileTopY(s.c, s.r);
+        const cottageGpu = s.team === 0 ? blueCottageGpu : redCottageGpu;
+        const prog = s.buildProgress < 1.0 ? clamp(0.48 + 0.52 * s.buildProgress, 0.48, 1.0) : 1.0;
+        const baseYaw = ((s.c * 3 + s.r * 5) % 4) * (Math.PI * 0.5) + 0.16;
+        const stuntedTint = !pillars.flatness ? [0.46, 0.48, 0.52, 0.36] : [1, 1, 1, 0];
+
+        if (s.tier === 1) {
+          meshes.push({
+            gpu: cottageGpu,
+            x: wx,
+            y: y0 + 0.05,
+            z: wz,
+            yaw: baseYaw,
+            scale: (!pillars.flatness ? 0.50 : 0.64) * prog,
+            animMode: 0,
+            tint: stuntedTint,
+          });
+        } else if (s.tier === 2) {
+          // Homestead cluster: main cottage + angled outbuilding on stone courtyard
+          meshes.push({
+            gpu: cottageGpu,
+            x: wx - 0.09,
+            y: y0 + 0.09,
+            z: wz - 0.06,
+            yaw: baseYaw,
+            scale: 0.88 * prog,
+            animMode: 0,
+          });
+          meshes.push({
+            gpu: cottageGpu,
+            x: wx + 0.24,
+            y: y0 + 0.09,
+            z: wz + 0.20,
+            yaw: baseYaw + Math.PI * 0.5,
+            scale: 0.52 * prog,
+            animMode: 0,
+          });
+        } else {
+          // Flanking bailey cottages nestled right outside the 5x5 stone Castle walls!
+          meshes.push({
+            gpu: cottageGpu,
+            x: wx - 0.78,
+            y: y0 + 0.01,
+            z: wz + 0.58,
+            yaw: 0.45,
+            scale: 0.52 * prog,
+            animMode: 0,
+          });
+          meshes.push({
+            gpu: cottageGpu,
+            x: wx + 0.78,
+            y: y0 + 0.01,
+            z: wz - 0.56,
+            yaw: -1.15,
+            scale: 0.50 * prog,
+            animMode: 0,
+          });
+        }
+      }
+
       // Autonomous Blue & Red Followers (getUtilityMeshes().camper, animMode: 2)
       for (const f of followers) {
         const isChamp = armageddonTimer > 0;
@@ -2014,7 +2315,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             if (heights[idxOf(hoverTile.c, hoverTile.r)] >= 0) {
               const f5 = flatFraction(hoverTile.c, hoverTile.r, 2);
               const guideCol = !pillars.flatness
-                ? [0.95, 0.30, 0.32, 0.28]
+                ? [0.76, 0.80, 0.86, 0.32]
                 : (f5 >= 0.84 ? [0.28, 0.95, 0.52, 0.55] : [0.95, 0.82, 0.32, 0.28]);
               const gx0 = (hoverTile.c - 2) * TILE - HALF;
               const gx1 = (hoverTile.c + 3) * TILE - HALF;
@@ -2024,6 +2325,26 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
               fx.beam(gx1, hy + 0.04, gz0, gx1, hy + 0.04, gz1, 0.07, guideCol, 4);
               fx.beam(gx1, hy + 0.04, gz1, gx0, hy + 0.04, gz1, 0.07, guideCol, 4);
               fx.beam(gx0, hy + 0.04, gz1, gx0, hy + 0.04, gz0, 0.07, guideCol, 4);
+            }
+          }
+
+          // Fluttering Team Banners on Tier 3 Castles!
+          for (const s of settlements) {
+            if (s.tier < 3) continue;
+            const wx = tileCenterX(s.c), wz = tileCenterZ(s.r), y0 = tileTopY(s.c, s.r);
+            const prog = s.buildProgress < 1.0 ? clamp(0.45 + 0.55 * s.buildProgress, 0.45, 1.0) : 1.0;
+            const flagY = y0 + 0.16 + 0.66 * prog + 1.32 * prog;
+            const bCol = s.team === 0 ? [0.18, 0.64, 1.0, 0.96] : [1.0, 0.22, 0.24, 0.96];
+            const tipCol = [1.0, 0.84, 0.28, 0.96];
+            let px0 = wx, pz0 = wz;
+            for (let seg = 1; seg <= 3; seg++) {
+              const t = seg / 3;
+              const wave = Math.sin(time * 5.6 - seg * 1.15 + s.id) * 0.09 * t;
+              const px1 = wx + t * 0.58;
+              const pz1 = wz + wave;
+              fx.beam(px0, flagY - t * 0.03, pz0, px1, flagY - t * 0.04, pz1, 0.22 * (1.0 - t * 0.28), seg === 3 ? tipCol : bCol, 0);
+              px0 = px1;
+              pz0 = pz1;
             }
           }
 
@@ -2053,29 +2374,71 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             fx.beam(0, 0.6, 0.35, 0, 4.4, 0.36, 0.32, [1.0, 0.56, 0.16, 0.82], 0);
           }
 
-          // Sabotaged Pillar 3: Bright Green RTS Selection Rings & Move Lines!
-          if (!pillars.indirect && armageddonTimer <= 0) {
-            for (const f of followers) {
-              if (f.team !== 0) continue;
-              const isSel = f.id === selectedUnitId;
-              const rCol = isSel ? [0.18, 0.95, 1.0, 0.96] : [0.16, 1.0, 0.36, 0.90];
-              fx.ringXZ(f.x, f.y + 0.07, f.z, isSel ? 0.56 : 0.44, rCol);
-              if (isSel) fx.ringXZ(f.x, f.y + 0.09, f.z, 0.72 + 0.08 * Math.sin(time * 9), rCol);
-              if (f.rtsTarget) {
-                const tx = tileCenterX(f.rtsTarget.c), tz = tileCenterZ(f.rtsTarget.r), ty = tileTopY(f.rtsTarget.c, f.rtsTarget.r);
-                fx.beam(f.x, f.y + 0.25, f.z, tx, ty + 0.25, tz, 0.08, [0.22, 1.0, 0.46, 0.85], 4);
-                fx.ringXZ(tx, ty + 0.08, tz, 0.42, [0.22, 1.0, 0.46, 0.85]);
+          // Sabotaged Pillar 1 (Flatness OFF): Sloped rough tiles & stunted huts pulse faint grey warning rings!
+          if (!pillars.flatness) {
+            const pulse = 0.5 + 0.5 * Math.sin(time * 3.8);
+            for (const s of settlements) {
+              const wx = tileCenterX(s.c), wz = tileCenterZ(s.r), wy = tileTopY(s.c, s.r);
+              fx.ringXZ(wx, wy + 0.06, wz, 0.50 + 0.12 * pulse, [0.78, 0.82, 0.88, 0.42 + 0.26 * pulse]);
+            }
+            for (let r = 2; r < GRID - 2; r += 2) {
+              for (let c = 2; c < GRID - 2; c += 2) {
+                const i = idxOf(c, r);
+                if (heights[i] < 0 || scorch[i] > 0) continue;
+                if (flatFraction(c, r, 1) < 0.88) {
+                  const p2 = 0.5 + 0.5 * Math.sin(time * 3.2 + c * 0.7 + r * 0.5);
+                  fx.ringXZ(tileCenterX(c), tileTopY(c, r) + 0.05, tileCenterZ(r), 0.34 + 0.08 * p2, [0.70, 0.74, 0.80, 0.22 + 0.18 * p2]);
+                }
               }
             }
           }
 
-          // Sabotaged Pillar 4: Floating Pink Tap-to-Collect Chore Orbs!
+          // Active Volcano Cones (especially dramatic when Pillar 2 Mana is OFF!): molten orange glow + magma plumes
+          for (let r = 1; r < GRID - 1; r++) {
+            for (let c = 1; c < GRID - 1; c++) {
+              if (scorch[idxOf(c, r)] !== 2) continue;
+              const vx = tileCenterX(c), vz = tileCenterZ(r), vy = tileTopY(c, r);
+              const pulse = 0.5 + 0.5 * Math.sin(time * 6.5 + c + r);
+              fx.ringXZ(vx, vy + 0.54, vz, 0.44 + 0.16 * pulse, [1.0, 0.36, 0.06, 0.72]);
+              fx.billboard(vx, vy + 0.78 + 0.10 * pulse, vz, 0.52 + 0.14 * pulse, b.right, b.up, [1.0, 0.44, 0.08, 0.82], 2);
+              fx.billboard(vx, vy + 1.25 + ((time * 0.9 + c * 0.3) % 0.65), vz, 0.30, b.right, b.up, [1.0, 0.68, 0.18, 0.55], 2);
+            }
+          }
+
+          // Sabotaged Pillar 3 (Indirect Will OFF): Bright Neon-Green RTS Selection Rings & Move Lines!
+          if (!pillars.indirect && armageddonTimer <= 0) {
+            const pulse = 0.5 + 0.5 * Math.sin(time * 6.0);
+            for (const f of followers) {
+              if (f.team !== 0) continue;
+              const isSel = f.id === selectedUnitId;
+              const rCol = isSel ? [0.16, 0.96, 1.0, 0.98] : [0.10, 1.0, 0.32, 0.96];
+              fx.ringXZ(f.x, f.y + 0.07, f.z, isSel ? 0.58 : (0.45 + 0.04 * pulse), rCol);
+              if (isSel) fx.ringXZ(f.x, f.y + 0.09, f.z, 0.76 + 0.08 * Math.sin(time * 9), rCol);
+              if (f.rtsTarget) {
+                const tx = tileCenterX(f.rtsTarget.c), tz = tileCenterZ(f.rtsTarget.r), ty = tileTopY(f.rtsTarget.c, f.rtsTarget.r);
+                fx.beam(f.x, f.y + 0.25, f.z, tx, ty + 0.25, tz, 0.08, [0.22, 1.0, 0.46, 0.88], 4);
+                fx.ringXZ(tx, ty + 0.08, tz, 0.42, [0.22, 1.0, 0.46, 0.88]);
+              }
+            }
+          }
+
+          // Sabotaged Pillar 4 (Clean Trickle OFF): Vivid Bobbing Pink Translucent Chore Bubbles!
           if (!pillars.cleanTrickle) {
             for (const s of settlements) {
               if (s.team !== 0 || !s.stalledBubble) continue;
               const wx = tileCenterX(s.c), wz = tileCenterZ(s.r), wy = tileTopY(s.c, s.r);
-              const bob = Math.sin(s.bubblePhase) * 0.14;
-              fx.billboard(wx, wy + 1.25 + bob, wz, 0.42, b.right, b.up, [1.0, 0.28, 0.72, 0.94], 2);
+              const bob = Math.sin(s.bubblePhase) * 0.16;
+              const by = wy + 1.28 + bob;
+              // Translucent soft pink bubble body + glossy bubble rim + bright specular highlight
+              fx.billboard(wx, by, wz, 0.46, b.right, b.up, [1.0, 0.28, 0.72, 0.46], 2);
+              fx.billboard(wx, by, wz, 0.44, b.right, b.up, [1.0, 0.56, 0.88, 0.95], 1);
+              fx.billboard(
+                wx - b.right[0] * 0.14 + b.up[0] * 0.14,
+                by - b.right[1] * 0.14 + b.up[1] * 0.14,
+                wz - b.right[2] * 0.14 + b.up[2] * 0.14,
+                0.12, b.right, b.up, [1.0, 0.92, 0.98, 0.85], 2
+              );
+              fx.ringXZ(wx, wy + 0.07, wz, 0.56 + 0.06 * Math.sin(s.bubblePhase), [1.0, 0.36, 0.78, 0.52]);
             }
           }
 

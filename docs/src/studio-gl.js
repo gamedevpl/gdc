@@ -153,16 +153,35 @@ void main() {
     emissive = base * 1.25 * p;
     rough = 0.14;
   } else if (vMat < 3.5) {
-    // 3: Shimmering sunlit ocean water
-    float w = sin(vPos.x * 2.2 + uTime * 2.4) * cos(vPos.z * 2.0 - uTime * 1.9);
-    albedo = base * (0.90 + 0.14 * w);
-    emissive = vec3(0.04, 0.24, 0.32) * smoothstep(0.35, 0.95, w);
-    rough = 0.16;
+    // 3: Stylized sunlit ocean with multi-directional waves, Fresnel & delicate caustic glints
+    vec2 wp = vPos.xz;
+    float w1 = sin(dot(wp, vec2(1.45, 0.92)) + uTime * 1.7);
+    float w2 = sin(dot(wp, vec2(-1.12, 1.85)) - uTime * 1.35);
+    float w3 = sin(dot(wp, vec2(2.65, -2.10)) + uTime * 2.25);
+    float w4 = sin(dot(wp, vec2(-3.20, -1.75)) + uTime * 2.8);
+    float swell = (w1 + w2) * 0.5;
+    float ridge = smoothstep(0.62, 0.98, abs(w1 * 0.45 + w3 * 0.35 + w4 * 0.20));
+    N = normalize(N + vec3((w1 - w3) * 0.06, 0.0, (w2 + w4) * 0.06));
+    float fres = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+    vec3 deep = base * vec3(0.72, 0.86, 1.02);
+    vec3 shallow = base * vec3(1.08, 1.18, 1.14);
+    albedo = mix(deep, shallow, 0.45 + 0.35 * swell);
+    albedo = mix(albedo, uAmbHigh * 0.95 + vec3(0.08, 0.16, 0.24), fres * 0.42);
+    emissive = vec3(0.06, 0.22, 0.28) * ridge * 0.42;
+    rough = 0.14;
   } else if (vMat < 4.5) {
-    // 4: Organic grass / wood / matte matte terrain
-    float g = 0.92 + 0.08 * sin(vPos.x * 4.5 + vPos.z * 3.7);
-    albedo = base * g;
-    rough = 0.76;
+    // 4: Organic terrain with soft meadow variation & stratified cliff sides
+    float n1 = sin(vPos.x * 2.9 + vPos.z * 2.1) * cos(vPos.x * 1.7 - vPos.z * 3.3);
+    float n2 = sin(vPos.x * 7.3 - vPos.z * 6.1) * 0.5;
+    if (N.y > 0.65) {
+      albedo = base * (0.94 + 0.07 * n1 + 0.03 * n2);
+      rough = 0.78;
+    } else {
+      float strata = 0.86 + 0.14 * sin(vPos.y * 16.0 + n1 * 1.4);
+      vec3 earthSide = mix(base * 0.62, vec3(0.24, 0.18, 0.13), 0.45);
+      albedo = earthSide * strata;
+      rough = 0.86;
+    }
   } else {
     // 5: Safety chevron trim
     float stripe = step(0.5, fract((vPos.x + vPos.z) * 1.25));

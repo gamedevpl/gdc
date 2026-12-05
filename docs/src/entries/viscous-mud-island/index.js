@@ -23,12 +23,12 @@ import {
   SEA_LEVEL,
   VOLCANO_POS,
   SPRING_POS,
-} from "./sim-wgpu.js?v=26";
+} from "./sim-wgpu.js?v=27";
 
 const CPU_N = 48; // [H] CPU fallback grid resolution (48x48 = 2,304 cells)
 const BRUSH_NAMES = ["earth", "water", "lava", "flatten"];
 const BRUSH_RADIUS = [1.35, 1.20, 1.05, 1.55]; // [H] tuned sculpting brush radii (world units)
-const MAX_PROPS = 512;
+const MAX_PROPS = 768;
 const DEMO_LOOP_SEC = 45.0; // [H] 45 s looping auto-demo choreography
 
 // ============================================================================
@@ -84,7 +84,7 @@ function createCpuIslandSim() {
         const mud = geo[o + 2];
         const water = geo[o + 3];
         const lava = dyn[o];
-        if (mud > 0.015) mudCells++;
+        if (mud > 0.028) mudCells++;
         if (aux[o + 1] > 0.22) basaltCells++;
 
         const hL = geo[o - 4] + geo[o - 3] + geo[o - 2];
@@ -183,9 +183,11 @@ function createCpuIslandSim() {
         const slope = Math.hypot((sR - sL) / (2 * dx), (sB - sT) / (2 * dx));
 
         let sedAct = 0;
+        const adjWaterPre = Math.max(geo[oL + 3], geo[oR + 3], geo[oT + 3], geo[oB + 3]);
         if (mudOn) {
-          const shear = speed * clamp(water * 3.8, 0, 1) * (0.30 + Math.min(2.5, slope));
-          const mobilize = Math.min(soil * 0.25, shear * dt * 0.45);
+          const wetFlow = clamp((water - 0.014) / 0.06, 0, 1) * clamp((speed - 0.05) / 0.25, 0, 1);
+          const shear = speed * wetFlow * (0.26 + Math.min(2.2, slope));
+          const mobilize = Math.min(soil * 0.20, shear * dt * 0.36);
           soil -= mobilize;
           mud += mobilize;
           sedAct += mobilize * 40;
@@ -197,8 +199,9 @@ function createCpuIslandSim() {
           const sBL = geo[oBL] + geo[oBL + 1] + geo[oBL + 2];
           const sBR = geo[oBR] + geo[oBR + 1] + geo[oBR + 2];
 
-          const mudRate = clamp(dt * 3.8, 0, 0.14);
-          const mudThresh = 0.006;
+          const mudMob = clamp((Math.max(water, adjWaterPre * 0.55) + mud * 0.25 - 0.010) / 0.045, 0, 1);
+          const mudRate = clamp(dt * 3.8, 0, 0.13) * mudMob;
+          const mudThresh = 0.014;
           const pairMud = (sN, mN, wFrac, rate) => {
             const diff = sN - sC;
             return diff > 0
@@ -216,11 +219,15 @@ function createCpuIslandSim() {
             pairMud(sBR, geo[oBR + 2], 0.08, mudRate * 0.72);
           const advIn = (flux[oL + 1] * geo[oL + 2] + flux[oR] * geo[oR + 2] + flux[oT + 3] * geo[oT + 2] + flux[oB + 2] * geo[oB + 2]) * dt * 0.18;
           const advOut = outFlow * mud * dt * 0.18;
-          mud = clamp(mud + dMud + clamp(advIn - advOut, -mud * 0.35, 0.08), 0, 3.5);
+          mud = clamp(mud + dMud + clamp(advIn - advOut, -mud * 0.35, 0.08), 0, 2.2);
           sedAct += Math.abs(dMud) * 25;
 
-          if (speed < 0.35 && mud > 0.008 && slope < 0.34) {
-            const settle = mud * dt * 0.18;
+          if (water < 0.018 && adjWaterPre < 0.028 && mud > 0.002) {
+            const drySettle = mud * Math.min(1, dt * 0.65);
+            mud -= drySettle;
+            soil += drySettle;
+          } else if (speed < 0.30 && mud > 0.012 && slope < 0.30) {
+            const settle = mud * dt * 0.22;
             mud -= settle;
             soil += settle;
           }
@@ -291,9 +298,9 @@ function createCpuIslandSim() {
         // Vegetation growth / lava burn
         const wetness = clamp(Math.max(aux[o + 3] * (1 - dt * 0.06), clamp(water * 3.5 + mud * 2.5 + adjWater * 1.4, 0, 1)), 0, 1);
         if (lava > 0.006) veg = Math.max(0, veg - dt * (3.5 + lava * 14));
-        else if (water > 0.18 || sC < SEA_LEVEL + 0.02) veg = Math.max(0, veg - dt * 0.45);
-        else if ((soil + mud) > 0.08 && slope < 0.85 && wetness > 0.12) {
-          veg = Math.min(1, veg + dt * 0.14 * clamp((soil + mud * 1.8) * wetness, 0, 1));
+        else if (water > 0.18 || sC < SEA_LEVEL + 0.04) veg = Math.max(0, veg - dt * 0.45);
+        else if (soil > 0.10 && slope < 0.72 && freshBasalt < 0.35) {
+          veg = Math.min(1, veg + dt * 0.10 * clamp(soil * (0.55 + wetness * 0.65) + mud * 0.8, 0, 1));
         }
 
         // Springs, volcano & monsoon
@@ -440,15 +447,18 @@ precision highp float;
 in vec2 vUv;
 uniform float uClinical;
 out vec4 fragColor;
+vec3 evalSky(vec2 uv, float clinical) {
+  vec3 baseSea = mix(vec3(0.06, 0.16, 0.28), vec3(0.020, 0.048, 0.095), clinical);
+  vec3 horizon = mix(vec3(0.08, 0.22, 0.36), vec3(0.024, 0.062, 0.120), clinical);
+  vec3 zenith  = mix(vec3(0.03, 0.10, 0.22), vec3(0.012, 0.028, 0.062), clinical);
+  vec3 col = mix(baseSea, horizon, smoothstep(0.45, 0.80, uv.y));
+  col = mix(col, zenith, smoothstep(0.76, 1.0, uv.y));
+  float sunD = length((uv - vec2(0.84, 0.88)) * vec2(1.3, 1.0));
+  col += vec3(0.18, 0.13, 0.07) * exp(-sunD * 4.2) * (1.0 - clinical * 0.85);
+  return col;
+}
 void main() {
-  vec3 top = mix(vec3(0.045, 0.155, 0.300), vec3(0.015, 0.035, 0.075), uClinical);
-  vec3 mid = mix(vec3(0.135, 0.365, 0.515), vec3(0.030, 0.070, 0.140), uClinical);
-  vec3 bot = mix(vec3(0.360, 0.560, 0.625), vec3(0.035, 0.105, 0.175), uClinical);
-  vec3 col = mix(bot, mid, smoothstep(0.0, 0.48, vUv.y));
-  col = mix(col, top, smoothstep(0.42, 1.0, vUv.y));
-  float sunD = length((vUv - vec2(0.76, 0.78)) * vec2(1.4, 1.0));
-  col += vec3(0.24, 0.18, 0.10) * exp(-sunD * 3.8) * (1.0 - uClinical * 0.8);
-  fragColor = vec4(col, 1.0);
+  fragColor = vec4(evalSky(vUv, uClinical), 1.0);
 }
 `;
 
@@ -473,11 +483,26 @@ in vec3 vPos; in vec3 vNorm; in vec4 vGeo; in vec4 vDyn; in vec4 vAux;
 uniform vec3 uCamPos;
 uniform vec3 uLightDir;
 uniform vec4 uFlags; // x = xray, y = sliceActive, z = sliceZ, w = time
-uniform float uSea;
+uniform vec4 uViewInfo; // x = sea, y = worldSize, z = viewW, w = viewH
 out vec4 fragColor;
 
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3(0.0), vec3(1.0));
+}
+vec3 evalSky(vec2 uv, float clinical) {
+  vec3 baseSea = mix(vec3(0.06, 0.16, 0.28), vec3(0.020, 0.048, 0.095), clinical);
+  vec3 horizon = mix(vec3(0.08, 0.22, 0.36), vec3(0.024, 0.062, 0.120), clinical);
+  vec3 zenith  = mix(vec3(0.03, 0.10, 0.22), vec3(0.012, 0.028, 0.062), clinical);
+  vec3 col = mix(baseSea, horizon, smoothstep(0.45, 0.80, uv.y));
+  col = mix(col, zenith, smoothstep(0.76, 1.0, uv.y));
+  float sunD = length((uv - vec2(0.84, 0.88)) * vec2(1.3, 1.0));
+  col += vec3(0.18, 0.13, 0.07) * exp(-sunD * 4.2) * (1.0 - clinical * 0.85);
+  return col;
+}
+float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
 void main() {
@@ -490,19 +515,27 @@ void main() {
   float rock = vGeo.x, soil = vGeo.y, mud = vGeo.z, water = vGeo.w;
   float lava = vDyn.x, veg = vDyn.y, speed = length(vDyn.zw);
   float steam = vAux.x, freshBasalt = vAux.y, sedFlux = vAux.z, wetness = vAux.w;
-  float t = uFlags.w;
+  float t = uFlags.w, uSea = uViewInfo.x, halfW = uViewInfo.y * 0.5;
+  vec2 screenUv = gl_FragCoord.xy / max(vec2(1.0), uViewInfo.zw);
+  float clinical = max(uFlags.x, uFlags.y * 0.55);
+  vec3 skyBg = evalSky(screenUv, clinical);
+  float edgeBox = max(abs(vPos.x), abs(vPos.z)) / halfW;
+  float edgeRad = length(vPos.xz) / halfW;
+  float rFade = smoothstep(0.74, 0.99, max(edgeBox, edgeRad * 0.94));
+
   vec3 N = normalize(vNorm);
   vec3 V = normalize(uCamPos - vPos);
   vec3 L = normalize(uLightDir);
   float solidY = rock + soil + mud + lava;
-  float contour = 1.0 - smoothstep(0.0, 0.055, abs(fract(solidY * 3.0 + 0.5) - 0.5));
+  float slopeVal = length(N.xz) / max(0.08, N.y);
+  float contour = 1.0 - smoothstep(0.0, 0.050, abs(fract(solidY * 3.0 + 0.5) - 0.5));
 
   if (uFlags.x > 0.5) {
     float baseSlope = 1.0 - N.y;
     vec3 xCol = vec3(0.045, 0.068, 0.115) * (0.75 + 0.5 * N.y);
     xCol += vec3(0.06, 0.14, 0.22) * contour * 0.55;
-    xCol = mix(xCol, vec3(0.82, 0.24, 0.34), smoothstep(0.32, 0.72, baseSlope) * 0.65);
-    float mudGlow = clamp(mud * 4.8 + sedFlux * 0.8, 0.0, 1.0);
+    xCol = mix(xCol, vec3(0.82, 0.24, 0.34), smoothstep(0.28, 0.68, baseSlope) * 0.65);
+    float mudGlow = clamp(mud * 5.2 + sedFlux * 0.85, 0.0, 1.0);
     xCol = mix(xCol, vec3(0.98, 0.74, 0.16), mudGlow * 0.88);
     float flowMag = clamp(speed * 0.75, 0.0, 1.0) * smoothstep(0.008, 0.06, water);
     float pulse = 0.5 + 0.5 * sin(dot(vPos.xz, normalize(vDyn.zw + vec2(0.001, 0.0))) * 12.0 - t * 9.0);
@@ -512,70 +545,81 @@ void main() {
     float lavaGlow = clamp(lava * 5.0, 0.0, 1.0);
     xCol = mix(xCol, vec3(1.0, 0.32, 0.08) + vec3(0.4, 0.35, 0.0) * lavaGlow, lavaGlow);
     xCol += vec3(0.35, 0.92, 1.0) * sliceRim * 0.6;
-    fragColor = vec4(clamp(xCol, 0.0, 1.0), 1.0);
+    fragColor = vec4(mix(clamp(xCol, 0.0, 1.0), skyBg, rFade), 1.0);
     return;
   }
 
-  float strata = 0.88 + 0.12 * sin(solidY * 18.0 + vPos.x * 1.4);
-  vec3 matCol = mix(vec3(0.24, 0.22, 0.24) * strata, vec3(0.09, 0.085, 0.10), clamp(freshBasalt * 1.25, 0.0, 1.0));
-  float rough = 0.78;
+  float detailN = vnoise(vPos.xz * 3.6);
+  float microN = vnoise(vPos.xz * 12.5);
+  float strata = 0.84 + 0.16 * sin(solidY * 22.0 + vPos.x * 1.6 + detailN * 1.8);
+  float basaltFactor = clamp(freshBasalt * 1.25 + smoothstep(0.32, 0.72, slopeVal) * 0.75, 0.0, 1.0);
+  vec3 matCol = mix(vec3(0.055, 0.060, 0.072) * strata, vec3(0.032, 0.038, 0.048) * (0.85 + 0.30 * detailN) * strata, basaltFactor);
+  float rough = 0.66;
   vec3 emissive = vec3(0.0);
-  if (freshBasalt > 0.35 && lava < 0.02) {
-    float crack = smoothstep(0.84, 0.97, abs(sin(vPos.x * 16.0 + vPos.z * 11.0) * cos(vPos.z * 19.0 - vPos.x * 9.0)));
-    emissive += vec3(1.1, 0.30, 0.05) * crack * (freshBasalt - 0.35) * 1.2;
+  if (freshBasalt > 0.10 && lava < 0.025) {
+    float c1 = abs(sin(vPos.x * 14.0 + vPos.z * 9.5 + detailN * 3.0));
+    float c2 = abs(cos(vPos.z * 16.0 - vPos.x * 8.0 - detailN * 2.5));
+    float crack = smoothstep(0.86, 0.985, max(1.0 - c1, 1.0 - c2));
+    emissive += vec3(2.4, 0.52, 0.06) * crack * smoothstep(0.10, 0.75, freshBasalt) * 0.95;
   }
-  float soilMask = smoothstep(0.02, 0.20, soil);
-  float beachMask = smoothstep(uSea + 0.24, uSea - 0.04, solidY);
-  vec3 soilCol = mix(vec3(0.62, 0.45, 0.26), vec3(0.84, 0.73, 0.50), beachMask * 0.75) * mix(1.0, 0.62, wetness * 0.75);
+  float cliffExpose = smoothstep(0.35, 0.78, slopeVal);
+  float soilMask = smoothstep(0.03, 0.22, soil) * (1.0 - cliffExpose * 0.88) * (1.0 - smoothstep(0.45, 0.85, freshBasalt) * 0.75);
+  float beachMask = smoothstep(uSea + 0.26, uSea - 0.03, solidY);
+  vec3 soilCol = mix(vec3(0.24, 0.15, 0.075), vec3(0.54, 0.39, 0.18), beachMask * 0.86) * (0.90 + 0.18 * microN) * mix(1.0, 0.64, wetness * 0.65);
   matCol = mix(matCol, soilCol, soilMask);
-  rough = mix(rough, 0.72, soilMask);
+  rough = mix(rough, 0.78, soilMask);
 
-  float vegMask = clamp(veg * smoothstep(0.50, 0.82, N.y), 0.0, 1.0);
-  vec3 vegCol = mix(vec3(0.18, 0.44, 0.16), vec3(0.34, 0.56, 0.20), 0.90 + 0.12 * sin(vPos.x * 3.8 + vPos.z * 4.3));
-  matCol = mix(matCol, vegCol, vegMask * 0.92);
-  rough = mix(rough, 0.84, vegMask);
+  float vegMask = clamp(veg * (1.0 - cliffExpose * 0.92) * smoothstep(uSea + 0.06, uSea + 0.22, solidY), 0.0, 1.0);
+  float canopyN = 0.55 * vnoise(vPos.xz * 7.8) + 0.45 * microN;
+  vec3 vegCol = mix(vec3(0.022, 0.115, 0.028), vec3(0.078, 0.265, 0.052), smoothstep(0.18, 0.86, canopyN));
+  matCol = mix(matCol, vegCol, vegMask * 0.95);
+  rough = mix(rough, 0.86, vegMask);
 
-  float mudMask = smoothstep(0.012, 0.11, mud);
-  vec3 mudCol = mix(vec3(0.42, 0.27, 0.13), vec3(0.58, 0.38, 0.17), clamp(mud * 2.5, 0.0, 1.0));
-  matCol = mix(matCol, mudCol, mudMask * 0.94);
-  rough = mix(rough, 0.24, mudMask);
-  matCol = mix(matCol, matCol * 0.84, contour * 0.26 * (1.0 - smoothstep(0.02, 0.12, water)));
+  float mudMask = smoothstep(0.03, 0.14, mud);
+  vec3 mudCol = mix(vec3(0.13, 0.068, 0.028), vec3(0.24, 0.135, 0.055), clamp(mud * 3.0, 0.0, 1.0) * (0.85 + 0.25 * detailN));
+  matCol = mix(matCol, mudCol, mudMask * 0.96);
+  rough = mix(rough, 0.25, mudMask);
+  matCol = mix(matCol, matCol * 0.82, contour * 0.18 * (1.0 - smoothstep(0.02, 0.10, water)));
 
-  float lavaMask = smoothstep(0.004, 0.045, lava);
+  float lavaMask = smoothstep(0.005, 0.042, lava);
   if (lavaMask > 0.01) {
-    float heat = clamp(lava * 3.4, 0.0, 1.0) * (0.86 + 0.14 * sin(t * 4.2 + vPos.x * 3.1 - vPos.z * 2.7));
-    vec3 magma = mix(vec3(1.15, 0.24, 0.03), vec3(1.65, 0.92, 0.22), smoothstep(0.25, 0.95, heat));
-    matCol = mix(matCol, vec3(0.16, 0.04, 0.02), lavaMask);
-    emissive = mix(emissive, magma, lavaMask * (0.55 + 0.45 * heat));
-    rough = mix(rough, 0.35, lavaMask);
+    float flowWarp = vnoise(vPos.xz * 4.8 - vec2(t * 0.45, t * 0.35));
+    float crustPattern = vnoise(vPos.xz * 10.5 + vec2(flowWarp * 2.2, -t * 0.6));
+    float coreHeat = clamp(lava * 3.6, 0.0, 1.0) * (0.88 + 0.12 * sin(t * 4.5 + vPos.x * 3.2 - vPos.z * 2.8));
+    float crustRidge = smoothstep(0.58, 0.84, crustPattern) * (1.0 - coreHeat * 0.48);
+    vec3 magmaCore = mix(vec3(1.85, 0.32, 0.03), vec3(3.2, 0.95, 0.12), smoothstep(0.20, 0.90, coreHeat));
+    matCol = mix(matCol, vec3(0.04, 0.014, 0.008), lavaMask);
+    emissive = mix(emissive, magmaCore * (1.0 - crustRidge * 0.82), lavaMask * (0.62 + 0.38 * coreHeat));
+    rough = mix(rough, 0.30, lavaMask);
   }
 
   float ndl = max(dot(N, L), 0.0);
   vec3 H = normalize(L + V);
-  float spec = pow(max(dot(N, H), 0.0), mix(12.0, 64.0, 1.0 - rough)) * (1.0 - rough) * 0.48;
-  vec3 amb = mix(vec3(0.14, 0.18, 0.26), vec3(0.44, 0.52, 0.62), N.y * 0.5 + 0.5);
-  vec3 lit = matCol * (amb + vec3(1.24, 1.16, 1.04) * ndl) + vec3(1.0, 0.96, 0.90) * spec + emissive;
+  float spec = pow(max(dot(N, H), 0.0), mix(16.0, 92.0, 1.0 - rough)) * (1.0 - rough) * (0.52 + 0.38 * mudMask);
+  vec3 amb = mix(vec3(0.045, 0.085, 0.155), vec3(0.15, 0.23, 0.34), N.y * 0.5 + 0.5);
+  vec3 lit = matCol * (amb + vec3(1.68, 1.50, 1.24) * ndl) + vec3(1.0, 0.95, 0.86) * spec + emissive;
 
-  if (water > 0.008) {
-    float wAlpha = smoothstep(0.008, 0.075, water);
-    float rip = sin(vPos.x * 4.6 + t * 2.8) * cos(vPos.z * 4.2 - t * 2.3);
-    vec3 Nw = normalize(vec3(rip * 0.05, 1.0, -rip * 0.05));
-    float fresnel = pow(1.0 - max(dot(Nw, V), 0.0), 3.6);
-    float depthTint = clamp(water * 1.45, 0.0, 1.0);
-    vec3 waterCol = mix(vec3(0.10, 0.62, 0.64), vec3(0.025, 0.18, 0.34), depthTint);
-    waterCol = mix(waterCol, vec3(0.36, 0.34, 0.20), clamp(mud * 2.8 + sedFlux * 0.45, 0.0, 0.55));
-    float wSpec = pow(max(dot(Nw, normalize(L + V)), 0.0), 96.0) * 1.35;
-    float foam = clamp(smoothstep(0.09, 0.015, water) * smoothstep(0.006, 0.022, water) * 0.42 + clamp((speed - 0.55) * 0.55, 0.0, 0.72), 0.0, 0.85);
-    vec3 wLit = mix(lit, waterCol * (0.45 + 0.68 * max(dot(Nw, L), 0.0)), clamp(0.42 + depthTint * 0.52, 0.0, 0.94));
-    vec3 wFinal = mix(wLit, vec3(0.42, 0.68, 0.84), fresnel * 0.58) + vec3(1.0, 0.98, 0.92) * wSpec + vec3(0.92, 0.97, 1.0) * foam * 0.68;
+  if (water > 0.006) {
+    float wAlpha = smoothstep(0.006, 0.055, water);
+    float rip = sin(vPos.x * 5.2 + t * 2.6) * cos(vPos.z * 4.8 - t * 2.2);
+    vec3 Nw = normalize(vec3(rip * 0.042, 1.0, -rip * 0.042));
+    float fresnel = pow(1.0 - max(dot(Nw, V), 0.0), 3.8);
+    float depthTint = smoothstep(0.02, 0.62, water);
+    vec3 waterCol = mix(vec3(0.015, 0.30, 0.34), vec3(0.006, 0.036, 0.105), depthTint);
+    waterCol = mix(waterCol, vec3(0.18, 0.15, 0.075), clamp(mud * 2.6 + sedFlux * 0.35, 0.0, 0.52));
+    float wSpec = pow(max(dot(Nw, normalize(L + V)), 0.0), 128.0) * 1.45;
+    float foam = clamp(smoothstep(0.058, 0.010, water) * smoothstep(0.004, 0.014, water) * 0.58 + clamp((speed - 1.1) * 0.24, 0.0, 0.36), 0.0, 0.68);
+    vec3 wLit = mix(lit, waterCol * (0.34 + 0.95 * max(dot(Nw, L), 0.0)), clamp(0.32 + depthTint * 0.62, 0.0, 0.94));
+    vec3 wFinal = mix(wLit, vec3(0.14, 0.32, 0.48), fresnel * 0.42) + vec3(1.0, 0.97, 0.90) * wSpec + vec3(0.92, 0.97, 1.0) * foam * 0.62;
     lit = mix(lit, wFinal, wAlpha);
   }
 
-  if (steam > 0.02) {
-    lit = mix(lit, vec3(1.15, 1.18, 1.24), clamp(steam * 0.82, 0.0, 0.88));
+  if (steam > 0.04) {
+    lit = mix(lit, vec3(1.05, 1.08, 1.12), clamp(steam * 0.55, 0.0, 0.62));
   }
   lit += vec3(0.25, 0.90, 1.0) * sliceRim * 0.55;
-  fragColor = vec4(pow(aces(lit), vec3(1.0 / 2.2)), 1.0);
+  vec3 srgb = pow(aces(lit), vec3(1.0 / 2.2));
+  fragColor = vec4(mix(srgb, skyBg, rFade), 1.0);
 }
 `;
 
@@ -600,9 +644,9 @@ uniform vec4 uSlice; // x = active, y = sliceZ, z = unlit (0/1)
 out vec4 fragColor;
 void main() {
   if (uSlice.x > 0.5 && vPos.z > uSlice.y + 0.03) discard;
-  if (uSlice.z > 0.5) { fragColor = vCol; return; }
+  if (uSlice.z > 0.5 || vNorm.y > 1.5) { fragColor = vCol; return; }
   float ndl = max(dot(normalize(vNorm), normalize(uLightDir)), 0.0);
-  fragColor = vec4(clamp(vCol.rgb * (0.44 + 0.70 * ndl), 0.0, 1.0), vCol.a);
+  fragColor = vec4(clamp(vCol.rgb * (0.38 + 0.78 * ndl), 0.0, 1.0), vCol.a);
 }
 `;
 
@@ -646,7 +690,7 @@ function createWebGlFallbackRenderer(gl, cpuSim) {
   gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, strideB, 56);
 
   // Dynamic batched buffer for slice cap, 3D props & brush ring (10 floats/vert: pos3 + norm3 + rgba4)
-  const MAX_SIMP_VERTS = 24000;
+  const MAX_SIMP_VERTS = 36000;
   const simpData = new Float32Array(MAX_SIMP_VERTS * 10);
   const simpVao = gl.createVertexArray();
   const simpVbo = gl.createBuffer();
@@ -664,7 +708,7 @@ function createWebGlFallbackRenderer(gl, cpuSim) {
     tCam: gl.getUniformLocation(terProg, "uCamPos"),
     tL: gl.getUniformLocation(terProg, "uLightDir"),
     tFlags: gl.getUniformLocation(terProg, "uFlags"),
-    tSea: gl.getUniformLocation(terProg, "uSea"),
+    tView: gl.getUniformLocation(terProg, "uViewInfo"),
     sVP: gl.getUniformLocation(simpProg, "uViewProj"),
     sL: gl.getUniformLocation(simpProg, "uLightDir"),
     sSlice: gl.getUniformLocation(simpProg, "uSlice"),
@@ -696,14 +740,18 @@ function createWebGlFallbackRenderer(gl, cpuSim) {
       const r = propData[f + 8], g = propData[f + 9], b = propData[f + 10], a = propData[f + 11];
       const cy = Math.cos(yaw), syw = Math.sin(yaw);
       const isPy = kind > 0.5 && kind < 1.5;
+      const isEm = kind > 1.5 && kind < 2.5;
+      const isTree = kind >= 2.5;
       for (const [p0, p1, p2, p3, nm] of CUBE_FACES) {
         const xform = (p) => {
-          const t = isPy && p[1] > 0.5 ? 0.06 : 1;
+          const t = isPy && p[1] > 0.5 ? 0.06 : isTree ? (p[1] > 0.5 ? 0.34 : 0.78) : 1;
           const lx = p[0] * t * sx, ly = p[1] * sy, lz = p[2] * t * sz;
           return [ox + lx * cy + lz * syw, oy + ly, oz - lx * syw + lz * cy];
         };
         const q0 = xform(p0), q1 = xform(p1), q2 = xform(p2), q3 = xform(p3);
-        const nx = nm[0] * cy + nm[2] * syw, ny = isPy ? 0.65 : nm[1], nz = -nm[0] * syw + nm[2] * cy;
+        const nx = isEm ? 0 : nm[0] * cy + nm[2] * syw;
+        const ny = isEm ? 2.0 : (isPy ? 0.65 : isTree ? 0.75 : nm[1]);
+        const nz = isEm ? 0 : -nm[0] * syw + nm[2] * cy;
         vc = pushVert(simpData, vc, q0[0], q0[1], q0[2], nx, ny, nz, r, g, b, a);
         vc = pushVert(simpData, vc, q1[0], q1[1], q1[2], nx, ny, nz, r, g, b, a);
         vc = pushVert(simpData, vc, q2[0], q2[1], q2[2], nx, ny, nz, r, g, b, a);
@@ -786,7 +834,7 @@ function createWebGlFallbackRenderer(gl, cpuSim) {
     const basis = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist, cam.targetX, cam.targetY, cam.targetZ);
     const proj = makePerspective((cam.fovDeg * Math.PI) / 180, aspect, 0.2, 140.0);
     const viewProj = mulMat4(proj, makeLookAt(basis.pos, basis.target, [0, 1, 0]));
-    const light = [0.46, 0.78, 0.42];
+    const light = [0.80, 0.54, -0.26];
     const ll = Math.hypot(...light);
     const L = [light[0] / ll, light[1] / ll, light[2] / ll];
 
@@ -838,7 +886,7 @@ function createWebGlFallbackRenderer(gl, cpuSim) {
     gl.uniform3fv(U.tCam, basis.pos);
     gl.uniform3fv(U.tL, L);
     gl.uniform4f(U.tFlags, s.xray ? 1 : 0, s.sliceMode ? 1 : 0, s.sliceZ ?? 0, s.time || 0);
-    gl.uniform1f(U.tSea, SEA_LEVEL);
+    gl.uniform4f(U.tView, SEA_LEVEL, WORLD_SIZE, w, h);
     gl.bindVertexArray(terVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, terVbo);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, terVerts);
@@ -912,7 +960,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let isActive = true;
 
   // Shared game & visualization state
-  const defaultCam = { yaw: 0.42, pitch: 0.68, dist: 21.5, targetX: -1.6, targetY: 1.05, targetZ: 0.2, fovDeg: 40 };
+  const defaultCam = { yaw: 0.48, pitch: 0.56, dist: 19.2, targetX: -2.0, targetY: 0.95, targetZ: 0.25, fovDeg: 40 };
   let mudOn = true;      // [T] Viscous Mud + Angle of Repose ON vs Raw Grid Erosion OFF
   let xray = false;      // [X] Flow / Sediment / Thermal X-Ray
   let sliceMode = false; // [C] Live Geological Cross-Section Slice
@@ -937,9 +985,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let bannerTimer = 0;
   function setBanner(t, c = "#f59e0b", dur = 2.0) { bannerText = t; bannerColor = c; bannerTimer = dur; }
 
-  // Autonomous settlers & delta settlements (From Dust + Populous E1)
+  // Autonomous settlers, delta settlements, tropical trees & steam puffs
   const settlers = [];
   const settlements = [];
+  const trees = [];
   const steamPuffs = [];
   const propData = new Float32Array(MAX_PROPS * 12);
   let propCount = 0;
@@ -952,7 +1001,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   function seedSettlers() {
     settlers.length = 0;
     settlements.length = 0;
+    trees.length = 0;
     steamPuffs.length = 0;
+    const sim = activeSim();
     // Place 20 autonomous settlers around the sunlit southern/eastern fertile lowlands
     for (let i = 0; i < 20; i++) {
       const ang = (i / 20) * Math.PI * 1.45 - 0.45;
@@ -970,12 +1021,39 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         hue: i % 3, // tunic palette
       });
     }
-    // Seed 2 starting coastal huts on the initial fertile southern terrace
-    const starters = [[1.55, 2.75], [-0.45, 3.35]];
-    for (const [sx, sz] of starters) {
-      const sm = activeSim().sampleAtWorld(sx, sz);
+    // Seed 3 visible starting coastal settlements (1 terracotta house + 2 thatched huts)
+    const starters = [[1.75, 2.55, 2], [-0.45, 3.25, 1], [3.15, 0.85, 1]];
+    for (const [sx, sz, tier] of starters) {
+      const sm = sim.sampleAtWorld(sx, sz);
       if (sm.solidH > SEA_LEVEL + 0.06 && sm.water < 0.14 && sm.lava < 0.01) {
-        settlements.push({ x: sx, z: sz, tier: 1, growth: 0.35, hp: 1.0, yaw: sx * 0.7 });
+        settlements.push({ x: sx, z: sz, tier, growth: 0.35, hp: 1.0, yaw: sx * 0.65 });
+      }
+    }
+    // Deterministically scatter ~44 lush tropical trees across vegetated hillsides & terraces
+    const hash1 = (n) => {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+      return s - Math.floor(s);
+    };
+    for (let i = 0; i < 160 && trees.length < 44; i++) {
+      const rx = (hash1(i * 3.1 + 1.7) - 0.5) * 11.4;
+      const rz = (hash1(i * 5.7 + 9.2) - 0.5) * 11.4;
+      const dv = Math.hypot(rx - VOLCANO_POS[0], rz - VOLCANO_POS[1]);
+      if (dv < 2.25) continue;
+      if (settlements.some((b) => Math.hypot(b.x - rx, b.z - rz) < 1.05)) continue;
+      if (trees.some((tr) => Math.hypot(tr.x - rx, tr.z - rz) < 0.72)) continue;
+      const sm = sim.sampleAtWorld(rx, rz);
+      if (sm.solidH > SEA_LEVEL + 0.14 && sm.solidH < 2.25 && sm.veg > 0.35 && sm.water < 0.08 && sm.lava < 0.008 && sm.slope < 0.72) {
+        const szVar = 0.82 + hash1(i * 7.3 + 2.1) * 0.50;
+        trees.push({
+          x: rx,
+          z: rz,
+          scale: 1.0,
+          maxH: 0.58 * szVar,
+          canopyR: 0.50 * szVar,
+          yaw: hash1(i * 11.1) * Math.PI * 2,
+          tint: hash1(i * 13.7),
+          burning: 0,
+        });
       }
     }
   }
@@ -1188,6 +1266,21 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
     }
 
+    // Dynamic tropical trees: burn if lava hits, drown if flooded, gently regrow on lush green slopes!
+    for (const tr of trees) {
+      const sm = sim.sampleAtWorld(tr.x, tr.z);
+      if (sm.lava > 0.008) {
+        tr.burning = Math.min(1, tr.burning + dt * 3.2);
+        tr.scale = Math.max(0, tr.scale - dt * 1.4);
+      } else if (sm.water > 0.20 || sm.solidH < SEA_LEVEL + 0.03 || sm.slope > 0.92) {
+        tr.burning = Math.max(0, tr.burning - dt * 1.5);
+        tr.scale = Math.max(0, tr.scale - dt * 0.55);
+      } else if (sm.veg > 0.30 && sm.water < 0.12) {
+        tr.burning = Math.max(0, tr.burning - dt * 1.2);
+        tr.scale = Math.min(1, tr.scale + dt * 0.10);
+      }
+    }
+
     // Emit rising 3D steam puffs above active lava-near-water cooling spots
     settlerTimer += dt;
     if (settlerTimer > 0.14) {
@@ -1232,45 +1325,91 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     propCount = 0;
     const sim = activeSim();
 
-    // Settlements: Tier 1 Hut, Tier 2 House, Tier 3 Castle!
+    // Lush Tropical Trees (~44 dynamic instanced trees across emerald slopes!)
+    for (const tr of trees) {
+      if (tr.scale < 0.08) continue;
+      const sm = sim.sampleAtWorld(tr.x, tr.z);
+      const y = sm.solidH - 0.03;
+      const sc = tr.scale;
+      const trunkH = tr.maxH * 0.52 * sc;
+      const cr = tr.canopyR * sc;
+      const ch = tr.maxH * 0.56 * sc;
+      const b = tr.burning;
+      // Warm woody trunk
+      pushProp(tr.x, y, tr.z, tr.yaw, 0.10 * sc, trunkH, 0.10 * sc, 0, lerp(0.36, 0.14, b), lerp(0.24, 0.09, b), lerp(0.14, 0.07, b));
+      // Lower fuller tropical canopy crown (kind 3)
+      const g1r = lerp(lerp(0.08, 0.16, tr.tint), 0.72, b);
+      const g1g = lerp(lerp(0.34, 0.46, tr.tint), 0.24, b);
+      const g1b = lerp(lerp(0.11, 0.15, tr.tint), 0.06, b);
+      pushProp(tr.x, y + trunkH * 0.85, tr.z, tr.yaw, cr, ch, cr, 3, g1r, g1g, g1b);
+      // Upper sunlit crown tier (rotated 45 deg for rich multi-tiered palm/jungle silhouette!)
+      const g2r = lerp(lerp(0.16, 0.26, tr.tint), 0.95, b);
+      const g2g = lerp(lerp(0.48, 0.62, tr.tint), 0.42, b);
+      const g2b = lerp(lerp(0.14, 0.18, tr.tint), 0.08, b);
+      pushProp(tr.x, y + trunkH * 0.85 + ch * 0.58, tr.z, tr.yaw + 0.785, cr * 0.76, ch * 0.78, cr * 0.76, 3, g2r, g2g, g2b);
+    }
+
+    // Settlements (~1.8x larger & richer: stone plinths, thatched/terracotta roofs, warm glowing amber windows, castle towers!)
     for (const b of settlements) {
-      const y = sim.sampleAtWorld(b.x, b.z).solidH - 0.02;
+      const y = sim.sampleAtWorld(b.x, b.z).solidH - 0.04;
       const dmg = 1 - b.hp;
+      const cy = Math.cos(b.yaw), sy = Math.sin(b.yaw);
+      const toW = (lx, lz) => [b.x + lx * cy + lz * sy, b.z - lx * sy + lz * cy];
+
       if (b.tier === 1) {
-        // Cozy timber hut + thatched pyramid roof
-        pushProp(b.x, y, b.z, b.yaw, 0.34, 0.24, 0.34, 0, lerp(0.68, 0.35, dmg), lerp(0.50, 0.22, dmg), 0.32);
-        pushProp(b.x, y + 0.23, b.z, b.yaw, 0.44, 0.22, 0.44, 1, 0.86, 0.70, 0.32);
+        // Cozy Timber Hut (~1.8x scale) + stone plinth + overhanging golden thatched roof + glowing amber window
+        pushProp(b.x, y, b.z, b.yaw, 0.68, 0.10, 0.68, 0, 0.46, 0.44, 0.42);
+        pushProp(b.x, y + 0.09, b.z, b.yaw, 0.60, 0.42, 0.60, 0, lerp(0.74, 0.36, dmg), lerp(0.56, 0.24, dmg), 0.36);
+        pushProp(b.x, y + 0.50, b.z, b.yaw, 0.80, 0.42, 0.80, 1, 0.90, 0.72, 0.30);
+        // Warm glowing amber cottage window on front & side
+        const [wx1, wz1] = toW(0.0, 0.31);
+        pushProp(wx1, y + 0.22, wz1, b.yaw, 0.16, 0.15, 0.04, 2, 1.0, 0.78, 0.28);
+        const [wx2, wz2] = toW(0.31, 0.0);
+        pushProp(wx2, y + 0.22, wz2, b.yaw + Math.PI * 0.5, 0.14, 0.14, 0.04, 2, 1.0, 0.74, 0.24);
       } else if (b.tier === 2) {
-        // Stone-and-timber house + terracotta roof + chimney
-        pushProp(b.x, y, b.z, b.yaw, 0.46, 0.34, 0.38, 0, lerp(0.84, 0.45, dmg), lerp(0.79, 0.34, dmg), 0.70);
-        pushProp(b.x, y + 0.33, b.z, b.yaw, 0.54, 0.28, 0.46, 1, 0.78, 0.30, 0.18);
-        pushProp(b.x + 0.13, y + 0.34, b.z - 0.06, b.yaw, 0.09, 0.24, 0.09, 0, 0.48, 0.45, 0.44);
-      } else {
-        // Fortified limestone castle keep + 4 corner turrets + golden banner!
-        pushProp(b.x, y, b.z, b.yaw, 0.62, 0.48, 0.62, 0, lerp(0.82, 0.48, dmg), lerp(0.81, 0.36, dmg), 0.76);
-        const cy = Math.cos(b.yaw), sy = Math.sin(b.yaw);
-        for (const [tx, tz] of [[-0.28, -0.28], [0.28, -0.28], [-0.28, 0.28], [0.28, 0.28]]) {
-          const wx = b.x + tx * cy + tz * sy;
-          const wz = b.z - tx * sy + tz * cy;
-          pushProp(wx, y, wz, b.yaw, 0.18, 0.62, 0.18, 0, 0.72, 0.72, 0.70);
-          pushProp(wx, y + 0.61, wz, b.yaw, 0.22, 0.18, 0.22, 1, 0.22, 0.42, 0.76);
+        // Limestone-and-Timber House (~1.8x scale) + rich terracotta roof + chimney + glowing warm windows
+        pushProp(b.x, y, b.z, b.yaw, 0.90, 0.12, 0.76, 0, 0.48, 0.46, 0.44);
+        pushProp(b.x, y + 0.11, b.z, b.yaw, 0.82, 0.56, 0.68, 0, lerp(0.88, 0.45, dmg), lerp(0.82, 0.35, dmg), 0.72);
+        pushProp(b.x, y + 0.66, b.z, b.yaw, 0.98, 0.50, 0.84, 1, 0.84, 0.31, 0.17);
+        // Stone chimney
+        const [cx, cz] = toW(0.24, -0.14);
+        pushProp(cx, y + 0.68, cz, b.yaw, 0.16, 0.42, 0.16, 0, 0.52, 0.48, 0.46);
+        // 3 warm glowing amber windows
+        for (const [lx, lz, rot] of [[-0.20, 0.35, 0], [0.20, 0.35, 0], [0.42, 0.0, Math.PI * 0.5]]) {
+          const [wx, wz] = toW(lx, lz);
+          pushProp(wx, y + 0.30, wz, b.yaw + rot, 0.16, 0.17, 0.04, 2, 1.0, 0.80, 0.30);
         }
-        // Central tower + bright banner
-        pushProp(b.x, y + 0.46, b.z, b.yaw, 0.26, 0.32, 0.26, 0, 0.88, 0.86, 0.80);
-        pushProp(b.x, y + 0.78, b.z, b.yaw, 0.05, 0.24, 0.05, 0, 0.98, 0.84, 0.24);
-        pushProp(b.x + 0.08, y + 0.90, b.z, b.yaw + Math.sin(time * 5 + b.x) * 0.25, 0.18, 0.10, 0.03, 0, 0.95, 0.24, 0.20);
+      } else {
+        // Fortified Limestone Castle Keep (~1.8x scale) + 4 corner towers + central spire + glowing windows + crimson banner!
+        pushProp(b.x, y, b.z, b.yaw, 1.24, 0.16, 1.24, 0, 0.46, 0.46, 0.48);
+        pushProp(b.x, y + 0.14, b.z, b.yaw, 1.08, 0.78, 1.08, 0, lerp(0.86, 0.48, dmg), lerp(0.84, 0.38, dmg), 0.78);
+        for (const [tx, tz] of [[-0.48, -0.48], [0.48, -0.48], [-0.48, 0.48], [0.48, 0.48]]) {
+          const [wx, wz] = toW(tx, tz);
+          pushProp(wx, y + 0.08, wz, b.yaw, 0.32, 1.08, 0.32, 0, 0.76, 0.75, 0.72);
+          pushProp(wx, y + 1.15, wz, b.yaw, 0.40, 0.34, 0.40, 1, 0.20, 0.44, 0.80);
+        }
+        // Central citadel tower + terracotta spire + waving crimson-gold banner
+        pushProp(b.x, y + 0.90, b.z, b.yaw, 0.48, 0.56, 0.48, 0, 0.90, 0.88, 0.82);
+        pushProp(b.x, y + 1.45, b.z, b.yaw, 0.56, 0.34, 0.56, 1, 0.84, 0.30, 0.18);
+        pushProp(b.x, y + 1.72, b.z, b.yaw, 0.06, 0.40, 0.06, 0, 0.98, 0.84, 0.24);
+        pushProp(b.x + 0.14, y + 1.94, b.z, b.yaw + Math.sin(time * 5 + b.x) * 0.25, 0.30, 0.16, 0.04, 0, 0.96, 0.22, 0.18);
+        // Warm glowing castle keep windows & arched lantern gate
+        for (const [lx, lz, rot] of [[0.0, 0.55, 0], [-0.26, 0.55, 0], [0.26, 0.55, 0], [0.55, 0.0, Math.PI * 0.5]]) {
+          const [wx, wz] = toW(lx, lz);
+          pushProp(wx, y + 0.44, wz, b.yaw + rot, 0.16, 0.22, 0.05, 2, 1.0, 0.80, 0.30);
+        }
       }
     }
 
-    // 20 Autonomous Settlers (tiny colorful villagers bobbing across slopes!)
-    const tunics = [[0.20, 0.68, 0.86], [0.92, 0.56, 0.18], [0.88, 0.28, 0.42]];
+    // 20 Autonomous Settlers (scaled up ~1.45x so they are crisp & readable!)
+    const tunics = [[0.20, 0.72, 0.90], [0.95, 0.58, 0.18], [0.90, 0.28, 0.44]];
     for (const s of settlers) {
       const sm = sim.sampleAtWorld(s.x, s.z);
-      const bob = Math.abs(Math.sin(s.phase)) * 0.045;
+      const bob = Math.abs(Math.sin(s.phase)) * 0.06;
       const y = sm.surfaceH + bob;
       const c = tunics[s.hue];
-      pushProp(s.x, y, s.z, s.yaw, 0.11, 0.17, 0.11, 0, c[0], c[1], c[2]);
-      pushProp(s.x, y + 0.17, s.z, s.yaw, 0.09, 0.09, 0.09, 0, 0.95, 0.80, 0.66);
+      pushProp(s.x, y, s.z, s.yaw, 0.16, 0.24, 0.16, 0, c[0], c[1], c[2]);
+      pushProp(s.x, y + 0.24, s.z, s.yaw, 0.13, 0.13, 0.13, 0, 0.96, 0.82, 0.68);
     }
 
     // Rising steam puffs above lava-meets-water basalt cooling zones
@@ -1426,87 +1565,62 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       } else {
         const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 52;
         const py = Math.max(54, Math.round(hdrBottom) + 6);
-        const panelW = 342;
-        const panelH = sliceMode ? 264 : 238;
+        const panelW = 270;
+        const panelH = sliceMode ? 158 : 134;
         const px = cssW - panelW - 14;
         const bw = panelW - 24;
 
         ctx.save();
-        ctx.fillStyle = "rgba(10, 14, 28, 0.88)";
+        ctx.fillStyle = "rgba(8, 13, 26, 0.84)";
         ctx.strokeStyle = !mudOn
-          ? "rgba(249, 115, 22, 0.88)"
-          : (useGpu ? "rgba(34, 211, 238, 0.88)" : "rgba(74, 222, 128, 0.85)");
-        ctx.lineWidth = 1.5;
+          ? "rgba(249, 115, 22, 0.85)"
+          : (useGpu ? "rgba(34, 211, 238, 0.82)" : "rgba(74, 222, 128, 0.82)");
+        ctx.lineWidth = 1.4;
         ctx.beginPath(); ctx.roundRect(px, py, panelW, panelH, 10); ctx.fill(); ctx.stroke();
 
         ctx.textAlign = "left";
-        ctx.font = "800 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.font = "800 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = !mudOn ? "#fdba74" : (useGpu ? "#67e8f9" : "#86efac");
         const title = !mudOn
-          ? (pl ? "SUROWA EROZJA SIATKI · BEZ LEPKOŚCI [T]" : "RAW GRID EROSION · ZERO VISCOSITY [T]")
-          : useGpu
-            ? (pl ? "WEBGPU 256×256 · LEPKIE BŁOTO I DELTY" : "WEBGPU 256×256 · VISCOUS MUD & DELTAS")
-            : (pl ? "CPU 48×48 · LEPKIE BŁOTO I DELTY" : "CPU 48×48 · VISCOUS MUD & DELTAS");
-        ctx.fillText(title, px + 12, py + 21, bw);
+          ? (pl ? "SUROWE KANIONY [T]" : "RAW CANYONS · NO MUD [T]")
+          : (pl ? "LEPKIE BŁOTO · ŻYWE DELTY" : "VISCOUS MUD · LIVING DELTAS");
+        ctx.fillText(title, px + 12, py + 20, bw);
 
         ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         const rows = [
-          [pl ? "Indeks kanionów" : "Canyon / Angularity", `${m.canyonScore} / 100`, m.canyonScore > 42 ? "#fca5a5" : "#86efac"],
-          [pl ? "Pokrycie błotem" : "Mud Coverage", `${m.mudPct}%`, "#fcd34d"],
-          [pl ? "Żyzne płaskie delty" : "Fertile Flat Deltas", `${m.flatDeltaPct}%`, "#4ade80"],
-          [pl ? "Zastygły bazalt" : "Cooled Basalt Rock", `${m.lavaRockPct}%`, "#a78bfa"],
-          [pl ? "Osady / Ludność" : "Settlements / Pop", `${settlements.length} · ${totalPop()} ${pl ? "os." : "pop"}`, "#fde68a"],
-          [pl ? "Aktywne komórki" : "Active Cells", `${sim.cells.toLocaleString("en-US")} (${useGpu ? "GPU" : "CPU"}) · ${fpsEstimate} fps`, useGpu ? "#67e8f9" : "#a5b4fc"],
+          [pl ? "Kaniony" : "Canyon", `${m.canyonScore} / 100`, m.canyonScore > 42 ? "#fca5a5" : "#86efac"],
+          [pl ? "Błoto / Delty" : "Mud / Deltas", `${m.mudPct}% · ${m.flatDeltaPct}%`, "#fcd34d"],
+          [pl ? "Osady" : "Villages", `${settlements.length} · ${totalPop()} ${pl ? "os." : "pop"}`, "#fde68a"],
+          [pl ? "Silnik" : "Engine", `${useGpu ? "GPU 256²" : "CPU 48²"} · ${fpsEstimate} fps`, useGpu ? "#67e8f9" : "#a5b4fc"],
         ];
         rows.forEach(([k, v, c], r) => {
-          const y = py + 43 + r * 19;
-          ctx.fillStyle = "#94a3b8"; ctx.fillText(k, px + 12, y, 148);
-          ctx.fillStyle = c; ctx.fillText(v, px + 166, y, bw - 154);
+          const y = py + 41 + r * 19;
+          ctx.fillStyle = "#94a3b8"; ctx.fillText(k, px + 12, y, 108);
+          ctx.fillStyle = c; ctx.fillText(v, px + 124, y, bw - 112);
         });
 
-        // Active brush & controls hints
-        ctx.fillStyle = "#67e8f9";
-        ctx.fillText(
-          pl
-            ? `Pędzel: ${bLbl} · LPM rzeźb (Shift usuń) · PPM obrót`
-            : `Brush: ${bLbl} · L-drag sculpt (Shift erode) · R-drag orbit`,
-          px + 12, py + 168, bw
-        );
-        ctx.fillStyle = "#cbd5e1";
-        ctx.fillText(
-          pl
-            ? "1-4 / F=pędzel · T=błoto · V=erupcja+monsun"
-            : "1-4 / F=brush · T=mud · V=erupt+monsoon",
-          px + 12, py + 186, bw
-        );
+        ctx.font = "600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = "#94a3b8";
         ctx.fillText(
           pl
-            ? "X=X-Ray przepływu · C=przekrój geolog. (K/L)"
-            : "X=Flow X-Ray · C=Geo Slice (K/L sweep)",
-          px + 12, py + 203, bw
+            ? `${bLbl} · LPM rzeźb · PPM obrót`
+            : `${bLbl} · L-drag sculpt · R-drag orbit`,
+          px + 12, py + 122, bw
         );
-        if (gpuAvailable) {
-          ctx.fillStyle = "#64748b";
-          ctx.fillText(
-            pl ? "E = przełącz WebGPU 256² ↔ CPU 48²" : "E = switch WebGPU 256² ↔ CPU 48²",
-            px + 12, py + 220, bw
-          );
-        }
 
         if (sliceMode) {
-          const ly = py + 247;
+          const ly = py + 144;
           const items = pl
             ? [["#475569", "Skała"], ["#b88245", "Gleba"], ["#d9942e", "Błoto"], ["#ff610f", "Lawa"], ["#29adeb", "Woda"]]
             : [["#475569", "Rock"], ["#b88245", "Soil"], ["#d9942e", "Mud"], ["#ff610f", "Lava"], ["#29adeb", "Water"]];
           let lx = px + 12;
-          ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
           for (const [col, lbl] of items) {
             ctx.fillStyle = col;
-            ctx.fillRect(lx, ly - 7, 7, 7);
+            ctx.fillRect(lx, ly - 7, 6, 6);
             ctx.fillStyle = "#cbd5e1";
-            ctx.fillText(lbl, lx + 9, ly);
-            lx += ctx.measureText(lbl).width + 18;
+            ctx.fillText(lbl, lx + 8, ly);
+            lx += ctx.measureText(lbl).width + 14;
           }
         }
         ctx.restore();
@@ -1554,26 +1668,40 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     },
     getActions(lang) {
       const pl = lang === "pl";
+      const brushName = (pl ? ["Ziemia", "Woda", "Lawa", "Wyrównaj"] : ["Earth", "Water", "Lava", "Flatten"])[brushIdx];
       const list = [
         {
           id: "toggle-mud",
           label: mudOn
             ? (pl ? "Lepkie błoto: WŁ [T]" : "Viscous Mud: ON [T]")
-            : (pl ? "Surowa siatka [T]" : "Raw Grid Erosion [T]"),
+            : (pl ? "Surowe kaniony [T]" : "Raw Canyons [T]"),
           pressed: mudOn,
         },
-        { id: "brush-earth", label: pl ? "Ziemia [1]" : "Earth [1]", pressed: brushIdx === 0 },
-        { id: "brush-water", label: pl ? "Woda [2]" : "Water [2]", pressed: brushIdx === 1 },
-        { id: "brush-lava", label: pl ? "Lawa [3]" : "Lava [3]", pressed: brushIdx === 2 },
-        { id: "brush-flatten", label: pl ? "Wyrównaj [4]" : "Flatten [4]", pressed: brushIdx === 3 },
-        { id: "erupt", label: pl ? "Erupcja + Monsun [V]" : "Erupt + Monsoon [V]", pressed: eruptTimer > 0 },
-        { id: "xray", label: xray ? (pl ? "X-Ray: WŁ [X]" : "Flow X-Ray: ON [X]") : (pl ? "X-Ray: WYŁ [X]" : "Flow X-Ray: OFF [X]"), pressed: xray },
-        { id: "slice", label: sliceMode ? (pl ? "Przekrój: WŁ [C]" : "Geo Slice: ON [C]") : (pl ? "Przekrój: WYŁ [C]" : "Geo Slice: OFF [C]"), pressed: sliceMode },
+        {
+          id: "cycle-brush",
+          label: pl ? `Pędzel: ${brushName} [1–4]` : `Brush: ${brushName} [1–4]`,
+          pressed: false,
+        },
+        {
+          id: "erupt",
+          label: pl ? "Erupcja + Deszcz [V]" : "Erupt + Rain [V]",
+          pressed: eruptTimer > 0,
+        },
+        {
+          id: "slice",
+          label: sliceMode ? (pl ? "Przekrój: WŁ [C]" : "Geo Slice: ON [C]") : (pl ? "Przekrój [C]" : "Geo Slice [C]"),
+          pressed: sliceMode,
+        },
+        {
+          id: "xray",
+          label: xray ? (pl ? "X-Ray: WŁ [X]" : "Flow X-Ray: ON [X]") : (pl ? "X-Ray [X]" : "Flow X-Ray [X]"),
+          pressed: xray,
+        },
       ];
       if (gpuAvailable) {
         list.push({
           id: "engine",
-          label: useGpu ? "WebGPU 256² [E]" : "CPU 48² [E]",
+          label: useGpu ? "GPU 256² [E]" : "CPU 48² [E]",
           pressed: useGpu,
         });
       }
@@ -1591,6 +1719,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           mudOn ? "#4ade80" : "#f97316",
           2.2
         );
+      } else if (id === "cycle-brush") {
+        selectBrush(brushIdx + 1);
       } else if (id === "brush-earth") {
         selectBrush(0);
       } else if (id === "brush-water") {

@@ -29,12 +29,12 @@ export const CODEX_ENTRIES = [
       pl: "Jak jedna reguła lepkiego mułu zamienia brzydkie kwadratowe kaniony w meandrujące rzeki, bazaltowe tamy i żyzne delty, na których rosną osady?",
     },
     note: {
-      en: "Drag on the island to scoop or pour Earth [1], Water [2], Lava [3], or Flatten [4] on a live 256×256 WebGPU heightfield (65,536 cells, with 48×48 CPU fallback [E]). With Viscous Mud + Repose ON [T], sediment spreads smoothly into wide deltas where autonomous settlers raise huts and castles, while lava cools into dark basalt dams on water contact. Toggle [T] OFF for raw grid erosion and razor-sharp square canyons; press [X] for Flow X-Ray, [C] for Geological Cross-Section (K/L to sweep), and [V] for a Volcanic Eruption.",
-      pl: "Przeciągnij po wyspie, by sypać Ziemię [1], lać Wodę [2], Lawę [3] lub Wyrównywać [4] na żywej siatce WebGPU 256×256 (65 536 komórek, z fallbackiem CPU 48×48 [E]). Z włączonym Lepkim Mułem i kątem usypu [T] osad rozpływa się jak miód, tworząc szerokie delty pod wioski i zamki, a lawa w kontakcie z wodą zastyga w bazalt. Wyłącz [T], by zobaczyć surowe kwadratowe kaniony; [X] = X-Ray przepływu, [C] = Przekrój geologiczny (K/L), [V] = Erupcja + Monsun.",
+      en: "Drag on the volcanic island to sculpt Earth, Water, or Lava on 65,536 live WebGPU cells. With Viscous Mud ON [T], rivers carve smooth banks and fertile green deltas where villages grow, while lava cools into dark basalt dams. Toggle [T] OFF for sharp square grid canyons; press [C] for a live geological slice.",
+      pl: "Przeciągnij po wulkanicznej wyspie, by rzeźbić Ziemię, Wodę i Lawę na 65 536 żywych komórkach WebGPU. Z Lepkim Mułem [T] rzeki tworzą miękkie zakola i żyzne delty pod wioski, a lawa zastyga w bazalt. Wyłącz [T], by zobaczyć kanciaste kaniony; [C] włącza przekrój geologiczny.",
     },
     hint: {
-      en: "Drag = Sculpt · Shift+Drag = Erode · 1–4 / F = Earth/Water/Lava/Flat · T = Mud+Repose / Raw Grid · X = Flow X-Ray · C = Geo Slice (K/L) · V = Eruption · E = GPU/CPU",
-      pl: "Przeciągnij = Rzeźb · Shift = Eroduj · 1–4 / F = Ziemia/Woda/Lawa/Płasko · T = Muł / Surowa siatka · X = X-Ray · C = Przekrój (K/L) · V = Erupcja · E = GPU/CPU",
+      en: "Drag = Sculpt · Shift = Erode · 1–4 = Earth/Water/Lava/Flat · T = Mud / Canyons · C = Slice · V = Erupt · E = GPU/CPU",
+      pl: "Przeciągnij = Rzeźb · Shift = Eroduj · 1–4 = Pędzle · T = Muł / Kaniony · C = Przekrój · V = Erupcja · E = GPU/CPU",
     },
   },
   {
@@ -57,12 +57,12 @@ export const CODEX_ENTRIES = [
       pl: "Jak bestia może się nauczyć z klapsów, głaskania i podpatrywania twojej ręki, których celów unikać — bez zablokowania się na wszystko?",
     },
     note: {
-      en: "Guide a spring-damped God Hand across the island: click to stroke (+), Shift+click or [H] to slap (−), or drag boulders and food crates to toss them while the beast watches and imitates you. With Decision-Tree Opinions ON [T], watch the live Mind Graph [F] split above its head — two slaps teach it to skip all friendly villages while still raiding weak enemies, and your habits tint the whole island. Flip [T] OFF for One Global Punishment Weight: after two slaps the tree collapses to −0.2 and the beast curls up refusing to act.",
-      pl: "Prowadź fizyczną Rękę Boga na sprężynie: kliknij, by pogłaskać (+), Shift+klik lub [H], by dać klapsa (−), albo złap głaz czy skrzynkę z jedzeniem i rzuć, a bestia podpatrzy i powtórzy twoje zachowanie. Z włączonym Drzewem Opinii [T] patrz na żywy graf umysłu [F] nad jej głową — dwa klapsy uczą omijać wszystkie własne wioski, a nadal łupić słabych wrogów. Wyłącz [T] na jedną globalną karę Pawłowa: po dwóch klapsach waga spada poniżej zera i bestia kładzie się, odmawiając czegokolwiek.",
+      en: "Click to stroke (+) the beast, Shift+click or [H] to slap (−), or drag food and boulders so it watches and imitates your hand. With Decision-Tree AI ON [T], two slaps teach it to skip all friendly towns while still raiding weak enemies. Flip [T] OFF for one Pavlovian weight — two slaps break its will completely.",
+      pl: "Kliknij, by pogłaskać (+) bestię, Shift+klik lub [H] daje klapsa (−), a rzucanie jedzeniem i głazami uczy ją przez naśladowanie. Z Drzewem Decyzji [T] dwa klapsy uczą omijać wszystkie własne wioski przy dalszych atakach na wrogów. Wyłącz [T] na jedną wagę Pawłowa — dwa klapsy paraliżują ją na dobre.",
     },
     hint: {
-      en: "Click = Stroke · Shift+Click / H = Slap · Drag Prop = Toss (Imitation) · T = Tree / Pavlov Weight · F = Mind Graph · 1–3 = Attributes · V = Auto-Teacher · X = Noise",
-      pl: "Klik = Pogłaszcz · Shift+Klik / H = Klaps · Przeciągnij obiekt = Rzuć · T = Drzewo / Waga Pawłowa · F = Graf umysłu · 1–3 = Cechy · V = Nauczyciel · X = Szum",
+      en: "Click = Stroke · Shift+Click / H = Slap · Drag Prop = Toss · T = Tree / Pavlov · 1–3 = Attrs · F = Graph · V = Demo",
+      pl: "Klik = Pogłaszcz · Shift+Klik / H = Klaps · Przeciągnij = Rzuć · T = Drzewo / Pawłow · 1–3 = Cechy · F = Graf · V = Demo",
     },
   },
   {
@@ -85,12 +85,12 @@ export const CODEX_ENTRIES = [
       pl: "Co się dzieje, gdy dokładnie ta sama ręka boga gra jednocześnie na dwóch identycznych wyspach — zaprojektowanej i popsutej?",
     },
     note: {
-      en: "Click either island and a mirrored ghost hand performs the exact same action on its twin in real time. In Scenario A [T], Left earns mana strictly from settled followers along a price ladder up to Armageddon, while Right has Infinite Powers and turns into a volcanic crater in under 8 seconds. Flip [T] to Scenario B to race Passive Trickle against Chore Bubbles & Growing Wait Timers — and watch your playtime chart flip from 90% Decisions to 85% Tapping & Waiting.",
-      pl: "Kliknij na dowolnej wyspie, a lustrzana ręka-duch w tej samej milisekundzie powtórzy ruch na bliźniaczej wyspie. W Scenariuszu A [T] lewa wyspa zbiera manę wyłącznie od osiadłych wyznawców wzdłuż drabinki aż po Armagedon, a prawa ma Nieskończone Moce i w 8 sekund zmienia się w krater. Przełącz [T] na Scenariusz B, by porównać pasywny dopływ z klikaniem bąbelków i rosnącymi timerami — wykres na żywo pokazuje jak decyzje zamieniają się w żmudne klikanie i czekanie.",
+      en: "Click either island and a mirrored ghost hand performs the exact same move on its twin in real time. Compare Settled Mana vs Infinite Volcanoes [T], or flip [T] to race Passive Trickle against Chore Bubbles & Growing Timers.",
+      pl: "Kliknij na dowolnej wyspie, a lustrzana ręka-duch powtórzy ten sam ruch na bliźniaczej wyspie w czasie rzeczywistym. Porównaj Manę od osiadłych z Nieskończonymi Wulkanami [T] albo przełącz [T] na Pasywny Dopływ kontra Bąbelki i Timery.",
     },
     hint: {
-      en: "Click Either Island = Mirrored Cast / Pop Bubble · T = Mana vs Infinite / Trickle vs Timers · 1–4 = Raise / Quake / Volcano / Flood · V = Sync Wave · X = 2× Speed",
-      pl: "Klik na wyspie = Lustrzana moc / Bąbelek · T = Mana vs ∞ / Dopływ vs Timery · 1–4 = Teren / Trzęsienie / Wulkan / Potop · V = Fala · X = Tempo 2×",
+      en: "Click Island = Mirrored Cast / Pop Bubble · T = Switch Scenario · 1–4 = Powers · V = Sync Wave · X = 2× Speed",
+      pl: "Klik = Lustrzana moc / Bąbelek · T = Zmień scenariusz · 1–4 = Moce · V = Fala · X = Tempo 2×",
     },
   },
   {
@@ -113,12 +113,12 @@ export const CODEX_ENTRIES = [
       pl: "Które cztery zazębiające się reguły trzymają god game przy życiu — i jak gatunek rozsypuje się w chwili, gdy wyłączysz choć jedną?",
     },
     note: {
-      en: "Play a live mini god-game island (drag to raise terrain, right/Shift-drag to lower, Q/W/E for Quake/Volcano/Armageddon, F for Beacon) while flipping any of the 4 Designer Sabotage Switches live: [1] Flatness = Economy, [2] Mana from Settled, [3] Indirect Will (vs tedious RTS micromanagement), and [4] Clean Trickle (vs tap bubbles & wait timers). Hit [T] to sabotage all 4 pillars at once and watch Genre Health drop from 100% to 0%.",
-      pl: "Graj na żywej mini-wyspie (przeciągnij = podnieś teren, PPM/Shift = obniż, Q/W/E = Trzęsienie/Wulkan/Armagedon, F = Latarnia) i wyłączaj w dowolnej kombinacji 4 wajchy sabotażu: [1] Płaskość = ekonomia, [2] Mana od osiadłych, [3] Pośrednia wola (kontra żmudny RTS), [4] Czysty dopływ (kontra bąbelki i timery). Wciśnij [T], by zepsuć wszystkie 4 filary naraz i zobaczyć jak kondycja gatunku spada ze 100% do 0%.",
+      en: "Shape terrain (drag to raise, right/Shift-drag to lower) on a live mini god-game island while sabotaging any of the 4 core pillars [1–4]: Flatness Economy, Settled Mana, Indirect Will, or Clean Trickle. Press [T] to break all 4 at once.",
+      pl: "Rzeźb teren (przeciągnij = podnieś, PPM/Shift = obniż) na żywej wyspie i psuj dowolny z 4 filarów gatunku [1–4]: Płaskość, Manę, Pośrednią Wolę albo Czysty Dopływ. [T] psuje wszystkie 4 naraz.",
     },
     hint: {
-      en: "Drag = Raise · Shift/Right-Drag = Lower · 1–4 = Sabotage Pillars · T = Sabotage/Restore All · Q/W/E = Quake/Volcano/Armageddon · F = Beacon · V = Auto-God",
-      pl: "Przeciągnij = Podnieś · Shift/PPM = Obniż · 1–4 = Sabotaż filarów · T = Zepsuj/Napraw wszystko · Q/W/E = Moce · F = Latarnia · V = Auto-Bóg",
+      en: "Drag = Raise · Shift/Right-Drag = Lower · 1–4 = Sabotage Pillars · T = Break/Restore All · Q/W/E = Powers · F = Beacon",
+      pl: "Przeciągnij = Podnieś · Shift/PPM = Obniż · 1–4 = Sabotaż filarów · T = Zepsuj/Napraw wszystko · Q/W/E = Moce · F = Latarnia",
     },
   },
   {

@@ -9,16 +9,17 @@ import {
   drawWorldPill,
   drawBanner,
   drawMobilePill,
-} from "../../studio-gl.js";
+} from "../../studio-gl.js?v=27";
 import { getUtilityMeshes } from "../../utility-mesh.js";
+import { getWfcMeshes } from "../../wfc-mesh.js";
 
-const WEST_CENTER = -4.8;
-const EAST_CENTER = 4.8;
+const WEST_CENTER = -3.7;
+const EAST_CENTER = 3.7;
 const GRID_N = 14;
-const TILE = 0.54;
+const TILE = 0.52;
 const HALF_SPAN = (GRID_N * TILE) * 0.5;
-const HEIGHT_STEP = 0.28;
-const MAX_WORLD_VERTS = 42000;
+const HEIGHT_STEP = 0.30;
+const MAX_WORLD_VERTS = 52000;
 
 // [H] Demo-tuned Populous-inspired mana economy & price ladder
 const MANA_PER_WEIGHT = 0.12; // 0.12 x sum(weights) per sec: hut 0.5, house 1, castle 2 [H]
@@ -35,10 +36,10 @@ const LADDER = [
 
 // [H] Selectable player powers bound to keys 1-4 (slot 4 becomes Armageddon at 60 mana!)
 const PLAYER_POWERS = [
-  { key: "1", id: "raise", cost: 1, en: "1 Raise", pl: "1 Podnieś" },
-  { key: "2", id: "quake", cost: 6, en: "2 Quake", pl: "2 Wstrząs" },
-  { key: "3", id: "volcano", cost: 20, en: "3 Volcano", pl: "3 Wulkan" },
-  { key: "4", id: "flood", cost: 28, en: "4 Flood", pl: "4 Powódź" },
+  { key: "1", id: "raise", cost: 1, en: "Raise", pl: "Podnieś" },
+  { key: "2", id: "quake", cost: 6, en: "Quake", pl: "Wstrząs" },
+  { key: "3", id: "volcano", cost: 20, en: "Volcano", pl: "Wulkan" },
+  { key: "4", id: "flood", cost: 28, en: "Flood", pl: "Powódź" },
 ];
 
 // [H] Exponentially growing wait timers for Scenario B Right Island (4s -> 18s -> 1m 20s -> 6m)
@@ -85,7 +86,7 @@ function worldToCell(wx, wz) {
   const gx = Math.round((wx - cx) / TILE + (GRID_N - 1) * 0.5);
   const gz = Math.round(wz / TILE + (GRID_N - 1) * 0.5);
   if (!inGrid(gx, gz)) return null;
-  if (Math.abs(wx - cx) > HALF_SPAN + 0.35 || Math.abs(wz) > HALF_SPAN + 0.35) return null;
+  if (Math.abs(wx - cx) > HALF_SPAN + 0.18 || Math.abs(wz) > HALF_SPAN + 0.35) return null;
   return { side, gx, gz };
 }
 
@@ -117,21 +118,24 @@ function drawMiniPie(ctx, cx, cy, rad, greenFrac, greenCol, badCol) {
 
 export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const studio = createStudioRenderer(gl, {
-    skyTop: [0.14, 0.42, 0.78],
-    skyMid: [0.38, 0.68, 0.92],
-    skyBot: [0.74, 0.88, 0.96],
+    skyTop: [0.12, 0.40, 0.76],
+    skyMid: [0.36, 0.68, 0.92],
+    skyBot: [0.76, 0.90, 0.97],
     lightDir: [0.36, 0.86, 0.36],
     ambLow: [0.18, 0.24, 0.32],
-    ambHigh: [0.56, 0.62, 0.70],
-    orthoHalf: 12.6,
-    lightPos: [7.8, 19.5, 8.6],
+    ambHigh: [0.58, 0.64, 0.72],
+    orthoHalf: 11.2,
+    lightPos: [7.2, 19.0, 8.2],
     lightTarget: [0, 0, 0],
     maxWorldVerts: MAX_WORLD_VERTS,
-    maxFxVerts: 16000,
+    maxFxVerts: 18000,
   });
 
   const um = getUtilityMeshes();
+  const wm = getWfcMeshes();
   const camperGpu = studio.uploadMesh(um.camper);
+  const cottageGpu = studio.uploadMesh(wm.cottage);
+  const treeGpu = studio.uploadMesh(wm.tree);
 
   // Pre-allocated Float32Array for fast zero-GC terrain + village rebuilds
   const worldF32 = new Float32Array(MAX_WORLD_VERTS * 10);
@@ -161,11 +165,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   const defaultCam = {
     yaw: 0.0,
-    pitch: 0.68,
-    dist: 23.2,
-    targetX: -2.4,
+    pitch: 0.62,
+    dist: 21.8,
+    targetX: -3.4,
     targetY: 0.45,
-    targetZ: 0.35,
+    targetZ: 0.55,
     fovDeg: 40,
   };
 
@@ -192,7 +196,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   let effects = [];   // 3D transient rings, beams, sparks
   let callouts = [];  // Floating 2D world-space callouts
-  let syncArc = { timer: 0, maxTimer: 0.75, gx: 6, gz: 6, col: [0.22, 0.92, 1.0, 0.9] };
+  let syncArc = { timer: 0, maxTimer: 0.85, gx: 6, gz: 6, fromSide: "left", col: [0.22, 0.92, 1.0, 0.92] };
 
   // Live hover / active mirrored cursor state
   let cursor = {
@@ -232,6 +236,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           lava: false,
           swamp: false,
           quakeShake: 0,
+          tree: null,
+          rock: null,
         };
       }
     }
@@ -256,6 +262,33 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     for (const s of settlements) {
       const c = cells[cellIndex(s.gx, s.gz)];
       if (c.h < 2) c.h = 2;
+    }
+
+    // Populate lush pine groves on highland meadows + rocky coastal stones on sandy beaches
+    const hasSettlement = (gx, gz) => settlements.some((s) => s.gx === gx && s.gz === gz);
+    for (let gz = 0; gz < GRID_N; gz++) {
+      for (let gx = 0; gx < GRID_N; gx++) {
+        const c = cells[cellIndex(gx, gz)];
+        if (c.h >= 2 && !hasSettlement(gx, gz)) {
+          const isValleyCenter = gx >= 6 && gx <= 7 && gz >= 5 && gz <= 8;
+          const groveBias = c.h >= 3 ? 0.52 : 0.36;
+          if (!isValleyCenter && rng() < groveBias) {
+            c.tree = {
+              scale: 0.48 + rng() * 0.14, // ~0.55 average pine tree
+              yaw: rng() * Math.PI * 2,
+              ox: (rng() - 0.5) * 0.10,
+              oz: (rng() - 0.5) * 0.10,
+            };
+          }
+        } else if (c.h === 1 && rng() < 0.34) {
+          c.rock = {
+            size: 0.08 + rng() * 0.06,
+            h: 0.09 + rng() * 0.08,
+            ox: (rng() - 0.5) * 0.14,
+            oz: (rng() - 0.5) * 0.14,
+          };
+        }
+      }
     }
 
     // Wandering followers (pay 0 mana until settled!)
@@ -407,6 +440,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     }
   }
 
+  function burnTreeAt(isl, gx, gz, withEmbers = false) {
+    if (!inGrid(gx, gz)) return;
+    const c = isl.cells[cellIndex(gx, gz)];
+    if (!c.tree) return;
+    c.tree = null;
+    if (withEmbers) {
+      const p = cellToWorld(isl.side, gx, gz);
+      spawnSparks(p.x, tileTopY(isl, gx, gz) + 0.35, p.z, [1.0, 0.52, 0.14, 0.90], 4, 1.9);
+    }
+  }
+
   function destroySettlementAt(isl, gx, gz, radius = 0) {
     for (let i = isl.settlements.length - 1; i >= 0; i--) {
       const s = isl.settlements[i];
@@ -521,6 +565,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       } else if (!existing && isl.settlements.length < 18 && isFlatPatch(isl, gx, gz)) {
         const nearby = isl.settlements.some((s) => Math.abs(s.gx - gx) <= 1 && Math.abs(s.gz - gz) <= 1);
         if (!nearby) {
+          cCenter.tree = null;
           const ns = { gx, gz, team, tier: 1, buildTimer: 0, buildTotal: 0, bubble: false, bubbleCd: 1.5 };
           isl.settlements.push(ns);
           startBuildOrUpgrade(isl, ns, 1);
@@ -537,6 +582,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             nc.h = clamp(nc.h + delta, 0, 5);
             nc.quakeShake = 0.95;
             if (isRightInfinite) nc.scorched = Math.min(1, nc.scorched + 0.78);
+            if (nc.h <= 1 || nc.scorched >= 0.45) burnTreeAt(isl, nx, nz, isRightInfinite);
           }
         }
       }
@@ -551,7 +597,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           const nx = gx + dx, nz = gz + dz;
           if (!inGrid(nx, nz)) continue;
           const nc = isl.cells[cellIndex(nx, nz)];
-          if (nc.h >= 1) nc.swamp = true;
+          if (nc.h >= 1) {
+            nc.swamp = true;
+            nc.tree = null;
+          }
         }
       }
       const topY = tileTopY(isl, gx, gz);
@@ -592,13 +641,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             nc.scorched = 1.0;
             nc.swamp = false;
             nc.quakeShake = 0.85;
+            nc.rock = null;
+            burnTreeAt(isl, nx, nz, true);
           } else if (cheb === 1) {
             nc.h = Math.max(nc.h, manh === 1 ? 4 : 3);
             nc.scorched = 1.0;
             nc.swamp = false;
             nc.quakeShake = 0.65;
+            burnTreeAt(isl, nx, nz, true);
           } else if (manh <= 3 && nc.origLand) {
             nc.scorched = Math.min(1.0, nc.scorched + 0.65);
+            if (nc.scorched >= 0.45) burnTreeAt(isl, nx, nz, true);
           }
         }
       }
@@ -616,9 +669,12 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           const nc = isl.cells[cellIndex(gx2, gz2)];
           if (nc.h === 1) {
             nc.h = 0;
+            nc.tree = null;
+            nc.rock = null;
             destroySettlementAt(isl, gx2, gz2, 0);
           } else if (nc.h === 2 && (gx2 <= 2 || gx2 >= 11 || gz2 <= 2 || gz2 >= 11)) {
             nc.h = 1;
+            nc.tree = null;
           }
         }
       }
@@ -676,9 +732,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     syncArc.timer = syncArc.maxTimer;
     syncArc.gx = gx;
     syncArc.gz = gz;
+    syncArc.fromSide = sourceSide;
     syncArc.col = powerId === "volcano"
-      ? [1.0, 0.44, 0.16, 0.92]
-      : (powerId === "flood" ? [0.22, 0.86, 1.0, 0.92] : [0.32, 0.96, 0.76, 0.90]);
+      ? [1.0, 0.44, 0.16, 0.94]
+      : (powerId === "flood" ? [0.22, 0.88, 1.0, 0.94] : [0.26, 0.96, 0.86, 0.94]);
 
     const leftOk = executePowerOnIsland(left, powerId, gx, gz, { team: 0, isPlayer });
     // In Scenario A, Right has infinite powers -> even if Left couldn't afford it, Right STILL fires for free!
@@ -768,21 +825,21 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   function rebuildWorld() {
     worldFloats = 0;
 
-    // 1. Bright sunlit ocean plane (matId = 3 shimmering water)
-    pushBoxFast(-24, 24, -0.85, 0.0, -18, 18, 0.06, 0.45, 0.74, 3);
+    // 1. Bright sunlit ocean plane (matId = 3 multi-directional waves + Fresnel)
+    pushBoxFast(-26, 26, -0.85, 0.0, -20, 20, 0.06, 0.45, 0.74, 3);
 
-    // 2. Subtle floating sea-channel divider buoys along x = 0
+    // 2. Crisp floating sea-channel divider buoys along x = 0
     for (let i = -3; i <= 3; i++) {
-      const bz = i * 1.15;
+      const bz = i * 1.12;
       pushBoxFast(-0.07, 0.07, -0.02, 0.14, bz - 0.07, bz + 0.07, 0.24, 0.30, 0.38, 1);
-      pushBoxFast(-0.05, 0.05, 0.14, 0.22, bz - 0.05, bz + 0.05, 0.96, 0.82, 0.32, 2);
+      pushBoxFast(-0.05, 0.05, 0.14, 0.23, bz - 0.05, bz + 0.05, 0.98, 0.84, 0.32, 2);
     }
 
-    // 3. Both 14x14 terraced islands + villages
+    // 3. Both 14x14 terraced islands (sandy beach rims, coastal stones, lush meadows, lava craters)
     const islands = [left, right];
     for (const isl of islands) {
       const cxBase = isl.side === "left" ? WEST_CENTER : EAST_CENTER;
-      const halfT = TILE * 0.495;
+      const halfT = TILE * 0.496;
 
       for (let gz = 0; gz < GRID_N; gz++) {
         for (let gx = 0; gx < GRID_N; gx++) {
@@ -791,40 +848,41 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           const wz = (gz - (GRID_N - 1) * 0.5) * TILE;
 
           if (c.h <= 0) {
-            // Subtle shallow shoal rim if bordering land
+            // Turquoise shallow shoal shelf bordering land
             const nearLand =
               (inGrid(gx + 1, gz) && isl.cells[cellIndex(gx + 1, gz)].h > 0) ||
               (inGrid(gx - 1, gz) && isl.cells[cellIndex(gx - 1, gz)].h > 0) ||
               (inGrid(gx, gz + 1) && isl.cells[cellIndex(gx, gz + 1)].h > 0) ||
               (inGrid(gx, gz - 1) && isl.cells[cellIndex(gx, gz - 1)].h > 0);
             if (nearLand) {
-              pushBoxFast(wx - halfT, wx + halfT, -0.05, 0.03, wz - halfT, wz + halfT, 0.14, 0.62, 0.78, 3);
+              pushBoxFast(wx - halfT, wx + halfT, -0.05, 0.032, wz - halfT, wz + halfT, 0.14, 0.66, 0.80, 3);
             }
             continue;
           }
 
           const topY = tileTopY(isl, gx, gz);
-          const chk = ((gx + gz) & 1) ? 1.0 : 0.93;
-          let r = 0.28, g = 0.68, b = 0.26, mat = 4;
+          const chk = ((gx + gz) & 1) ? 1.0 : 0.94;
+          let r = 0.26, g = 0.69, b = 0.26, mat = 4;
 
           if (c.lava) {
-            r = 0.13; g = 0.11; b = 0.13; mat = 1;
+            r = 0.12; g = 0.10; b = 0.12; mat = 1;
           } else if (c.scorched >= 0.45) {
             const s = clamp(c.scorched, 0, 1);
-            r = lerp(0.32, 0.15, s);
-            g = lerp(0.28, 0.13, s);
-            b = lerp(0.26, 0.14, s);
+            r = lerp(0.32, 0.14, s);
+            g = lerp(0.28, 0.12, s);
+            b = lerp(0.26, 0.13, s);
             mat = 1;
           } else if (c.swamp) {
-            r = 0.28; g = 0.38; b = 0.22; mat = 4;
+            r = 0.26; g = 0.39; b = 0.21; mat = 4;
           } else if (c.h === 1) {
-            r = 0.84; g = 0.74; b = 0.50; mat = 4;
+            // Warm sunlit sandy beach rim
+            r = 0.89; g = 0.79; b = 0.54; mat = 4;
           } else if (c.h === 2) {
-            r = 0.27; g = 0.68; b = 0.25; mat = 4;
+            r = 0.26; g = 0.70; b = 0.26; mat = 4;
           } else if (c.h === 3) {
-            r = 0.34; g = 0.74; b = 0.29; mat = 4;
+            r = 0.34; g = 0.76; b = 0.30; mat = 4;
           } else if (c.h === 4) {
-            r = 0.48; g = 0.60; b = 0.34; mat = 4;
+            r = 0.48; g = 0.62; b = 0.34; mat = 4;
           } else {
             r = 0.46; g = 0.48; b = 0.52; mat = 1;
           }
@@ -836,65 +894,93 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             r * chk, g * chk, b * chk, mat
           );
 
-          // Glowing molten lava cap on volcano peaks!
+          // Wet-sand shoreline rim lip + rocky coastal stones on beach tiles
+          if (c.h === 1 && !c.lava && !c.swamp && c.scorched < 0.45) {
+            const lip = halfT * 1.05;
+            pushBoxFast(wx - lip, wx + lip, -0.05, 0.08, wz - lip, wz + lip, 0.78, 0.68, 0.46, 4);
+            if (c.rock) {
+              const rx = wx + c.rock.ox;
+              const rz = wz + c.rock.oz;
+              const rs = c.rock.size;
+              pushBoxFast(rx - rs, rx + rs, topY - 0.02, topY + c.rock.h, rz - rs, rz + rs, 0.52, 0.54, 0.56, 1);
+              pushBoxFast(rx + rs * 0.4, rx + rs * 1.25, topY - 0.02, topY + c.rock.h * 0.58, rz - rs * 0.6, rz + rs * 0.45, 0.44, 0.46, 0.49, 1);
+            }
+          }
+
+          // Glowing molten lava cap & rim crags on volcano peaks!
           if (c.lava) {
-            const cap = halfT * 0.64;
-            pushBoxFast(wx - cap, wx + cap, topY, topY + 0.12, wz - cap, wz + cap, 1.0, 0.38, 0.06, 2);
+            const cap = halfT * 0.70;
+            pushBoxFast(wx - cap, wx + cap, topY, topY + 0.14, wz - cap, wz + cap, 1.0, 0.38, 0.06, 2);
+            const core = halfT * 0.36;
+            pushBoxFast(wx - core, wx + core, topY + 0.14, topY + 0.21, wz - core, wz + core, 1.0, 0.74, 0.16, 2);
+          } else if (c.scorched >= 0.85 && c.h >= 3) {
+            // Jagged basalt crag rim around volcano caldera
+            const cr = halfT * 0.52;
+            pushBoxFast(wx - cr, wx + cr, topY, topY + 0.08, wz - cr, wz + cr, 0.16, 0.14, 0.16, 1);
           } else if (c.swamp) {
-            const sp = halfT * 0.72;
-            pushBoxFast(wx - sp, wx + sp, topY, topY + 0.03, wz - sp, wz + sp, 0.38, 0.58, 0.20, 3);
+            const sp = halfT * 0.74;
+            pushBoxFast(wx - sp, wx + sp, topY, topY + 0.035, wz - sp, wz + sp, 0.38, 0.58, 0.20, 3);
           }
         }
       }
 
-      // 4. Settlements (Huts, Houses, Castles + Scaffolding when building!)
+      // 4. Settlements (Cottage Plinths, Golden-Bannered Stone Castles & Construction Scaffolding!)
       for (const s of isl.settlements) {
         const pos = cellToWorld(isl.side, s.gx, s.gz);
         const baseY = tileTopY(isl, s.gx, s.gz);
         const isBlue = s.team === 0;
-        const rr = isBlue ? 0.14 : 0.90;
-        const rg = isBlue ? 0.56 : 0.20;
+        const rr = isBlue ? 0.16 : 0.90;
+        const rg = isBlue ? 0.58 : 0.22;
         const rb = isBlue ? 0.96 : 0.24;
 
         if (s.buildTimer > 0) {
-          // Construction scaffolding (glowing amber warning beacon on Right's slow timers!)
-          const w = 0.18;
-          const h = 0.44;
-          pushBoxFast(pos.x - w, pos.x + w, baseY, baseY + 0.10, pos.z - w, pos.z + w, 0.66, 0.62, 0.56, 1);
-          const p = 0.03;
+          // Construction scaffolding (pink-infested beacon on Right in Scenario B!)
+          const w = 0.19;
+          const h = 0.48;
+          pushBoxFast(pos.x - w, pos.x + w, baseY, baseY + 0.10, pos.z - w, pos.z + w, 0.64, 0.60, 0.54, 1);
+          const p = 0.032;
           pushBoxFast(pos.x - w, pos.x - w + p, baseY, baseY + h, pos.z - w, pos.z - w + p, 0.76, 0.56, 0.28, 4);
           pushBoxFast(pos.x + w - p, pos.x + w, baseY, baseY + h, pos.z - w, pos.z - w + p, 0.76, 0.56, 0.28, 4);
           pushBoxFast(pos.x - w, pos.x - w + p, baseY, baseY + h, pos.z + w - p, pos.z + w, 0.76, 0.56, 0.28, 4);
           pushBoxFast(pos.x + w - p, pos.x + w, baseY, baseY + h, pos.z + w - p, pos.z + w, 0.76, 0.56, 0.28, 4);
-          const beaconCol = (scenario === 1 && isl.side === "right") ? [1.0, 0.36, 0.72] : [0.24, 0.90, 1.0];
-          pushBoxFast(pos.x - 0.14, pos.x + 0.14, baseY + h - 0.05, baseY + h, pos.z - 0.14, pos.z + 0.14, beaconCol[0], beaconCol[1], beaconCol[2], 2);
+          // Horizontal timber crossbars
+          pushBoxFast(pos.x - w, pos.x + w, baseY + h * 0.52, baseY + h * 0.58, pos.z - w, pos.z - w + p, 0.72, 0.52, 0.26, 4);
+          pushBoxFast(pos.x - w, pos.x + w, baseY + h * 0.52, baseY + h * 0.58, pos.z + w - p, pos.z + w, 0.72, 0.52, 0.26, 4);
+          const beaconCol = (scenario === 1 && isl.side === "right") ? [1.0, 0.34, 0.74] : [0.24, 0.90, 1.0];
+          pushBoxFast(pos.x - 0.15, pos.x + 0.15, baseY + h - 0.05, baseY + h + 0.02, pos.z - 0.15, pos.z + 0.15, beaconCol[0], beaconCol[1], beaconCol[2], 2);
           continue;
         }
 
         if (s.tier === 1) {
-          // Hut (weight 0.5)
-          const w = 0.14;
-          pushBoxFast(pos.x - w, pos.x + w, baseY, baseY + 0.20, pos.z - w, pos.z + w, 0.76, 0.64, 0.46, 4);
-          pushBoxFast(pos.x - w * 1.15, pos.x + w * 1.15, baseY + 0.20, baseY + 0.31, pos.z - w * 1.15, pos.z + w * 1.15, rr, rg, rb, 4);
+          // Tier 1 Hut: cobble yard pad + faction marker post (cottage mesh rendered in render())
+          const w = 0.20;
+          pushBoxFast(pos.x - w, pos.x + w, baseY, baseY + 0.04, pos.z - w, pos.z + w, 0.74, 0.70, 0.62, 1);
+          pushBoxFast(pos.x + w - 0.04, pos.x + w, baseY + 0.04, baseY + 0.32, pos.z - w, pos.z - w + 0.04, rr, rg, rb, 2);
         } else if (s.tier === 2) {
-          // House (weight 1.0)
-          const w = 0.18;
-          pushBoxFast(pos.x - w, pos.x + w, baseY, baseY + 0.28, pos.z - w, pos.z + w, 0.86, 0.82, 0.74, 1);
-          pushBoxFast(pos.x - w * 1.12, pos.x + w * 1.12, baseY + 0.28, baseY + 0.40, pos.z - w * 1.12, pos.z + w * 1.12, rr, rg, rb, 4);
-          pushBoxFast(pos.x - w * 0.65, pos.x + w * 0.65, baseY + 0.40, baseY + 0.48, pos.z - w * 0.65, pos.z + w * 0.65, rr * 1.08, rg * 1.08, rb * 1.08, 4);
+          // Tier 2 House: terraced stone courtyard plinth + glowing faction lantern (larger cottage mesh in render())
+          const w = 0.23;
+          pushBoxFast(pos.x - w, pos.x + w, baseY, baseY + 0.06, pos.z - w, pos.z + w, 0.78, 0.75, 0.68, 1);
+          pushBoxFast(pos.x + w - 0.045, pos.x + w, baseY + 0.06, baseY + 0.44, pos.z - w, pos.z - w + 0.045, 0.86, 0.78, 0.60, 1);
+          pushBoxFast(pos.x + w - 0.04, pos.x + w + 0.06, baseY + 0.34, baseY + 0.43, pos.z - w, pos.z - w + 0.04, rr, rg, rb, 2);
         } else {
-          // Castle (weight 2.0) — fortified keep + 4 corner towers + banner spire!
-          const w = 0.21;
-          pushBoxFast(pos.x - w, pos.x + w, baseY, baseY + 0.38, pos.z - w, pos.z + w, 0.78, 0.80, 0.84, 1);
-          const tw = 0.065;
-          const off = w - 0.02;
+          // Tier 3 Castle (weight 2.0) — fortified limestone keep + 4 corner towers + golden banner spire!
+          const w = 0.22;
+          pushBoxFast(pos.x - w - 0.02, pos.x + w + 0.02, baseY, baseY + 0.07, pos.z - w - 0.02, pos.z + w + 0.02, 0.68, 0.68, 0.70, 1);
+          pushBoxFast(pos.x - w, pos.x + w, baseY + 0.07, baseY + 0.44, pos.z - w, pos.z + w, 0.82, 0.80, 0.76, 1);
+          const tw = 0.068;
+          const off = w - 0.015;
           const corners = [[-off, -off], [off, -off], [-off, off], [off, off]];
           for (const [ox, oz] of corners) {
-            pushBoxFast(pos.x + ox - tw, pos.x + ox + tw, baseY, baseY + 0.56, pos.z + oz - tw, pos.z + oz + tw, 0.72, 0.75, 0.80, 1);
-            pushBoxFast(pos.x + ox - tw, pos.x + ox + tw, baseY + 0.56, baseY + 0.64, pos.z + oz - tw, pos.z + oz + tw, rr, rg, rb, 4);
+            pushBoxFast(pos.x + ox - tw, pos.x + ox + tw, baseY + 0.07, baseY + 0.64, pos.z + oz - tw, pos.z + oz + tw, 0.76, 0.75, 0.73, 1);
+            pushBoxFast(pos.x + ox - tw * 1.08, pos.x + ox + tw * 1.08, baseY + 0.64, baseY + 0.72, pos.z + oz - tw * 1.08, pos.z + oz + tw * 1.08, rr, rg, rb, 4);
           }
-          // Glowing faction banner spire
-          pushBoxFast(pos.x - 0.03, pos.x + 0.03, baseY + 0.38, baseY + 0.82, pos.z - 0.03, pos.z + 0.03, isBlue ? 0.22 : 1.0, isBlue ? 0.88 : 0.28, isBlue ? 1.0 : 0.32, 2);
+          // Central upper keep + golden banner spire + fluttering golden pennant!
+          pushBoxFast(pos.x - 0.11, pos.x + 0.11, baseY + 0.44, baseY + 0.66, pos.z - 0.11, pos.z + 0.11, 0.86, 0.83, 0.78, 1);
+          pushBoxFast(pos.x - 0.022, pos.x + 0.022, baseY + 0.66, baseY + 1.06, pos.z - 0.022, pos.z + 0.022, 0.98, 0.84, 0.24, 2);
+          // Golden pennant flag extending from top of spire
+          pushBoxFast(pos.x + 0.02, pos.x + 0.19, baseY + 0.91, baseY + 1.04, pos.z - 0.016, pos.z + 0.016, 1.0, 0.84, 0.20, 2);
+          // Faction jewel accent below banner
+          pushBoxFast(pos.x - 0.055, pos.x + 0.055, baseY + 0.66, baseY + 0.74, pos.z - 0.055, pos.z + 0.055, isBlue ? 0.20 : 1.0, isBlue ? 0.84 : 0.26, isBlue ? 1.0 : 0.30, 2);
         }
       }
     }
@@ -1268,36 +1354,40 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     const leftWaitPct = calcWaitPct(left);
     const rightWaitPct = calcWaitPct(right);
 
-    // 1. Center Vertical Dashed Universe Divider
+    // 1. 3D World-Projected Vertical Dashed Universe Divider (slices down exact ocean strait x = 0!)
     if (!hideHud) {
       const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 52;
-      const topY = Math.max(54, Math.round(hdrBottom) + 6);
-      ctx.save();
-      ctx.strokeStyle = "rgba(226, 232, 240, 0.30)";
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath();
-      ctx.moveTo(cssW * 0.5, topY + (isCompact ? 28 : 34));
-      ctx.lineTo(cssW * 0.5, cssH - 12);
-      ctx.stroke();
-      ctx.restore();
+      const topY = Math.max(54, Math.round(hdrBottom) + 8);
+      const straitPt = viewProj ? projectToScreen(viewProj, 0, 0.15, 0, cssW, cssH) : null;
+      const divX = straitPt ? straitPt.x : cssW * 0.5;
+      if (divX > 16 && divX < cssW - 16) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(226, 232, 240, 0.34)";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(divX, topY);
+        ctx.lineTo(divX, cssH - 12);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
-    // 2. World-Space 3D Callouts: Timers on Scaffolding, Island Status Badges & Floating Feedback!
+    // 2. World-Space 3D Callouts: Scenario B Timers & TAP! Orbs + 1 Crisp Pill Under Each Island
     if (viewProj) {
-      // Scenario B Right Island: glowing countdown timer pills over every scaffolding upgrade!
+      // Scenario B Right Island: glowing countdown timer pills & clickable TAP! badges
       if (scenario === 1) {
         for (const s of right.settlements) {
           if (s.buildTimer > 0) {
             const wp = cellToWorld("right", s.gx, s.gz);
-            const sp = projectToScreen(viewProj, wp.x, tileTopY(right, s.gx, s.gz) + 0.92, wp.z, cssW, cssH);
+            const sp = projectToScreen(viewProj, wp.x, tileTopY(right, s.gx, s.gz) + 0.96, wp.z, cssW, cssH);
             if (sp) {
               drawWorldPill(ctx, sp.x, sp.y, `⏳ ${formatTimer(s.buildTimer)}`, "#f472b6", cssW, cssH, isCompact ? 8.5 : 9.8);
             }
           } else if (s.bubble && s.team === 0) {
             const wp = cellToWorld("right", s.gx, s.gz);
             const bob = Math.sin(time * 4.5 + s.gx) * 0.08;
-            const sp = projectToScreen(viewProj, wp.x, tileTopY(right, s.gx, s.gz) + 1.05 + bob, wp.z, cssW, cssH);
+            const sp = projectToScreen(viewProj, wp.x, tileTopY(right, s.gx, s.gz) + 1.10 + bob, wp.z, cssW, cssH);
             if (sp) {
               drawWorldPill(ctx, sp.x, sp.y, isPl ? "● KLIK!" : "● TAP!", "#f472b6", cssW, cssH, isCompact ? 8 : 9);
             }
@@ -1305,22 +1395,22 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         }
       }
 
-      // Island Headline Floating World Badges (Front edge of each island)
-      const lp = projectToScreen(viewProj, WEST_CENTER, 1.55, 3.85, cssW, cssH);
-      const rp = projectToScreen(viewProj, EAST_CENTER, 1.55, 3.85, cssW, cssH);
+      // 1 Tiny Crisp Status Pill cleanly below the front shoreline of each island
+      const lp = projectToScreen(viewProj, WEST_CENTER, 0.15, 3.65, cssW, cssH);
+      const rp = projectToScreen(viewProj, EAST_CENTER, 0.15, 3.65, cssW, cssH);
       if (lp) {
         const lLabel = scenario === 0
           ? (left.mana >= 60
-              ? (isPl ? "LEWA · ★ ARMAGEDON GOTOWY [V]!" : "LEFT · ★ ARMAGEDDON READY [V]!")
-              : (isPl ? `LEWA · MANA ${Math.floor(left.mana)}/60 · OSADY: ${left.settlements.length} ✓` : `LEFT · MANA ${Math.floor(left.mana)}/60 · TOWNS: ${left.settlements.length} ✓`))
-          : (isPl ? `LEWA · ${100 - leftWaitPct}% DECYZJE · PASYWNA MANA ✓` : `LEFT · ${100 - leftWaitPct}% DECISIONS · PASSIVE ✓`);
-        drawWorldPill(ctx, lp.x, lp.y, lLabel, "#34d399", cssW, cssH, isCompact ? 8.5 : 10);
+              ? (isPl ? "LEWA · ★ ARMAGEDON [V]" : "LEFT · ★ ARMAGEDDON [V]")
+              : (isPl ? `LEWA · ${left.settlements.length} OSAD ✓` : `LEFT · ${left.settlements.length} TOWNS ✓`))
+          : (isPl ? `LEWA · ${100 - leftWaitPct}% DECYZJE ✓` : `LEFT · ${100 - leftWaitPct}% DECISIONS ✓`);
+        drawWorldPill(ctx, lp.x, lp.y, lLabel, "#34d399", cssW, cssH, isCompact ? 8.5 : 9.5);
       }
       if (rp) {
         const rLabel = scenario === 0
-          ? (isPl ? `PRAWA · ZNISZCZONA: ${rightRuined}% · DECYZJE: 0 ✗` : `RIGHT · RUINED: ${rightRuined}% · DECISIONS: 0 ✗`)
-          : (isPl ? `PRAWA · ${rightWaitPct}% KLIKANIE I CZEKANIE ✗` : `RIGHT · ${rightWaitPct}% CHORES & WAITING ✗`);
-        drawWorldPill(ctx, rp.x, rp.y, rLabel, "#fb7185", cssW, cssH, isCompact ? 8.5 : 10);
+          ? (isPl ? `PRAWA · ${rightRuined}% KRATER ✗` : `RIGHT · ${rightRuined}% CRATER ✗`)
+          : (isPl ? `PRAWA · ${rightWaitPct}% BĄBELKI/CZEK. ✗` : `RIGHT · ${rightWaitPct}% CHORES & WAIT ✗`);
+        drawWorldPill(ctx, rp.x, rp.y, rLabel, scenario === 0 ? "#fb7185" : "#f472b6", cssW, cssH, isCompact ? 8.5 : 9.5);
       }
 
       // Floating transient callouts
@@ -1334,10 +1424,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
     }
 
-    // 3. Top Side-by-Side Comparison HUD (hidden when ?hud=0)
+    // 3. ONE Unified Top-Right Comparison Strip (zero overlap with left Codex card!)
     if (!hideHud) {
       const hdrBottom = document.querySelector("header")?.getBoundingClientRect().bottom || 52;
-      const py = Math.max(54, Math.round(hdrBottom) + 6);
+      const py = Math.max(54, Math.round(hdrBottom) + 8);
 
       if (isCompact) {
         const pill = scenario === 0
@@ -1349,227 +1439,183 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
               : `LEFT: ${100 - leftWaitPct}% play · RIGHT: ${rightWaitPct}% chores/wait`);
         drawMobilePill(ctx, pill, scenario === 0 ? "#22d3ee" : "#f472b6", cssW);
       } else {
-        // Center Scenario Header Pill
-        const centerTitle = scenario === 0
-          ? (isPl ? "SCENARIUSZ A [T] · DRABINA MANY vs MOCE BEZ LIMITU" : "SCENARIO A [T] · MANA LADDER vs INFINITE POWERS")
-          : (isPl ? "SCENARIUSZ B [T] · PASYWNY DOPŁYW vs BĄBELKI I TIMERY" : "SCENARIO B [T] · PASSIVE TRICKLE vs CHORE TIMERS");
-        ctx.save();
-        ctx.font = "800 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-        const ctw = Math.min(cssW - 40, ctx.measureText(centerTitle).width + 20);
-        ctx.fillStyle = "rgba(10, 14, 28, 0.90)";
-        ctx.strokeStyle = scenario === 0 ? "rgba(56, 189, 248, 0.85)" : "rgba(244, 114, 182, 0.85)";
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.roundRect((cssW - ctw) * 0.5, py, ctw, 24, 6);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = scenario === 0 ? "#7dd3fc" : "#f9a8d4";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(centerTitle, cssW * 0.5, py + 12.5);
-        ctx.restore();
-
-        const panelY = py + 30;
         const pad = 14;
-        const panelW = Math.min(342, Math.floor((cssW - 44) * 0.46));
-        const panelH = 122;
+        const panelW = Math.min(340, cssW - pad * 2);
+        const panelH = 132;
+        const rx = cssW - panelW - pad;
+        const panelY = py;
+        const midX = rx + panelW * 0.5;
+        const col1X = rx + 10;
+        const col2X = midX + 8;
+        const colW = panelW * 0.5 - 18;
 
-        // --- LEFT PANEL (DESIGNED LOOP) ---
-        const lx = pad;
         ctx.save();
         ctx.fillStyle = "rgba(10, 15, 28, 0.90)";
-        ctx.strokeStyle = "rgba(52, 211, 153, 0.85)";
+        ctx.strokeStyle = scenario === 0 ? "rgba(56, 189, 248, 0.78)" : "rgba(244, 114, 182, 0.82)";
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.roundRect(lx, panelY, panelW, panelH, 9);
+        ctx.roundRect(rx, panelY, panelW, panelH, 10);
         ctx.fill();
         ctx.stroke();
 
-        ctx.font = "800 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        // Header bar
+        const headerTitle = scenario === 0
+          ? (isPl ? "SCENARIUSZ A · MANA vs ∞" : "SCENARIO A · MANA vs INFINITE")
+          : (isPl ? "SCENARIUSZ B · DOPŁYW vs TIMERY" : "SCENARIO B · TRICKLE vs TIMERS");
+        ctx.font = "800 10px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = scenario === 0 ? "#7dd3fc" : "#f9a8d4";
+        ctx.fillText(headerTitle, rx + 10, panelY + 13.5, panelW - 44);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillText("[T]", rx + panelW - 10, panelY + 13.5);
+
+        // Hairline header & column dividers
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(rx + 8, panelY + 25);
+        ctx.lineTo(rx + panelW - 8, panelY + 25);
+        ctx.moveTo(midX, panelY + 30);
+        ctx.lineTo(midX, panelY + panelH - 8);
+        ctx.stroke();
+
+        // Column sub-headers
+        ctx.textAlign = "left";
+        ctx.font = "800 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = "#34d399";
-        ctx.fillText(
-          scenario === 0
-            ? (isPl ? "LEWA: PROJEKT · MANA Z OSAD ✓" : "LEFT: DESIGNED · SETTLED MANA ✓")
-            : (isPl ? "LEWA: PROJEKT · PASYWNY DOPŁYW ✓" : "LEFT: DESIGNED · PASSIVE TRICKLE ✓"),
-          lx + 11, panelY + 18, panelW - 22
-        );
+        ctx.fillText(isPl ? "LEWA · PROJEKT ✓" : "LEFT · DESIGNED ✓", col1X, panelY + 37, colW);
+        ctx.fillStyle = scenario === 0 ? "#f87171" : "#f472b6";
+        ctx.fillText(isPl ? "PRAWA · BŁĄD ✗" : "RIGHT · BROKEN ✗", col2X, panelY + 37, colW);
 
-        const lbw = panelW - 22;
+        const rate = (MANA_PER_WEIGHT * settledWeightAll(left, 0)).toFixed(1);
+
         if (scenario === 0) {
-          const rate = (MANA_PER_WEIGHT * settledWeightAll(left, 0)).toFixed(2);
+          // --- SCENARIO A · LEFT COLUMN (Mana Bar + 7-Rung Ladder) ---
           ctx.fillStyle = "rgba(30, 41, 59, 0.92)";
-          ctx.beginPath(); ctx.roundRect(lx + 11, panelY + 27, lbw, 16, 4); ctx.fill();
+          ctx.beginPath(); ctx.roundRect(col1X, panelY + 47, colW, 17, 4); ctx.fill();
           ctx.fillStyle = left.mana >= 60 ? "#facc15" : "#0ea5e9";
-          ctx.beginPath(); ctx.roundRect(lx + 11, panelY + 27, Math.max(8, lbw * clamp(left.mana / 60, 0, 1)), 16, 4); ctx.fill();
-          ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.beginPath(); ctx.roundRect(col1X, panelY + 47, Math.max(6, colW * clamp(left.mana / 60, 0, 1)), 17, 4); ctx.fill();
+          ctx.font = "700 8.8px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillStyle = left.mana >= 56 ? "#090d16" : "#f8fafc";
-          ctx.fillText(
-            isPl ? `MANA: ${Math.floor(left.mana)}/60 (+${rate}/s z domów · 0 wędrowcy)` : `MANA: ${Math.floor(left.mana)}/60 (+${rate}/s settled · 0 wander)`,
-            lx + 16, panelY + 38.5, lbw - 10
-          );
+          ctx.fillText(`MANA ${Math.floor(left.mana)}/60 (+${rate}/s)`, col1X + 5, panelY + 55.8, colW - 8);
 
-          // 7-Rung Price Ladder strip
-          let rxPos = lx + 11;
-          const rungW = Math.floor((lbw - 12) / LADDER.length);
-          for (const r of LADDER) {
+          // Compact 7-rung price ladder
+          const stepW = (colW + 2) / LADDER.length;
+          const boxW = Math.max(16, Math.floor(stepW - 2.5));
+          for (let i = 0; i < LADDER.length; i++) {
+            const r = LADDER[i];
+            const bx = col1X + i * stepW;
             const canAfford = left.mana >= r.cost;
             const isSel = PLAYER_POWERS[selectedPower]?.id === r.id || (selectedPower === 3 && left.mana >= 60 && r.id === "armageddon");
             ctx.fillStyle = isSel
-              ? "rgba(56, 189, 248, 0.35)"
-              : (canAfford ? "rgba(52, 211, 153, 0.22)" : "rgba(30, 41, 59, 0.80)");
-            ctx.strokeStyle = isSel ? "#38bdf8" : (canAfford ? "#34d399" : "rgba(100,116,139,0.45)");
-            ctx.lineWidth = isSel ? 1.5 : 1;
-            ctx.beginPath(); ctx.roundRect(rxPos, panelY + 50, rungW - 2, 22, 4); ctx.fill(); ctx.stroke();
+              ? "rgba(56, 189, 248, 0.36)"
+              : (canAfford ? "rgba(52, 211, 153, 0.24)" : "rgba(30, 41, 59, 0.80)");
+            ctx.strokeStyle = isSel ? "#38bdf8" : (canAfford ? "#34d399" : "rgba(100, 116, 139, 0.45)");
+            ctx.lineWidth = isSel ? 1.4 : 1;
+            ctx.beginPath(); ctx.roundRect(bx, panelY + 70, boxW, 17, 3.5); ctx.fill(); ctx.stroke();
+            ctx.textAlign = "center";
             ctx.font = "800 8.5px ui-monospace, SFMono-Regular, Menlo, monospace";
             ctx.fillStyle = canAfford ? "#ecfdf5" : "#64748b";
-            ctx.textAlign = "center";
-            ctx.fillText(`${r.short}:${r.cost}`, rxPos + (rungW - 2) * 0.5, panelY + 64);
-            rxPos += rungW + 2;
+            ctx.fillText(r.short, bx + boxW * 0.5, panelY + 78.8);
+            ctx.font = "700 7.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillStyle = canAfford ? "#6ee7b7" : "#64748b";
+            ctx.fillText(String(r.cost), bx + boxW * 0.5, panelY + 95);
           }
+
           ctx.textAlign = "left";
-          ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillStyle = "#a7f3d0";
           ctx.fillText(
-            isPl ? `Osady: ${left.settlements.length} · Zniszczone: ${leftRuined}% · Decyzje: ${left.decisions}` : `Settlements: ${left.settlements.length} · Ruined: ${leftRuined}% · Decisions: ${left.decisions}`,
-            lx + 11, panelY + 91, lbw
+            isPl ? `Osady: ${left.settlements.length} · Ruina: ${leftRuined}%` : `Towns: ${left.settlements.length} · Ruined: ${leftRuined}%`,
+            col1X, panelY + 117, colW
           );
-          ctx.fillStyle = "#94a3b8";
-          ctx.fillText(
-            isPl ? "1-4 Moc · Klik Lustrzana Ręka · V Fala / Armagedon" : "1-4 Power · Click Mirror Hand · V Wave / Armageddon",
-            lx + 11, panelY + 109, lbw
-          );
-        } else {
-          // Scenario B Left: Live Decisions vs Waiting Bar + Mini Pie Chart!
-          const decPct = 100 - leftWaitPct;
-          drawMiniPie(ctx, lx + 30, panelY + 54, 19, decPct / 100, "#34d399", "#475569");
-          const bx = lx + 58;
-          const bbw = panelW - 70;
-          ctx.fillStyle = "rgba(30, 41, 59, 0.92)";
-          ctx.beginPath(); ctx.roundRect(bx, panelY + 34, bbw, 16, 4); ctx.fill();
-          ctx.fillStyle = "#34d399";
-          ctx.beginPath(); ctx.roundRect(bx, panelY + 34, Math.max(8, bbw * (decPct / 100)), 16, 4); ctx.fill();
-          ctx.font = "800 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-          ctx.fillStyle = "#062c1e";
-          ctx.fillText(isPl ? `${decPct}% DECYZJE · ${leftWaitPct}% CZEKANIE` : `${decPct}% DECISIONS · ${leftWaitPct}% WAITING`, bx + 6, panelY + 45.5, bbw - 10);
 
-          const rate = (MANA_PER_WEIGHT * settledWeightAll(left, 0)).toFixed(2);
-          ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
-          ctx.fillStyle = "#a7f3d0";
-          ctx.fillText(isPl ? `Pasywnie: +${rate}/s · Budowa: 2–4s` : `Passive: +${rate}/s · Builds: 2–4s`, bx, panelY + 69, bbw);
-          ctx.fillStyle = "#cbd5e1";
-          ctx.fillText(
-            isPl ? `Mana: ${Math.floor(left.mana)} · Decyzje: ${left.decisions} · 0 bąbelków` : `Mana: ${Math.floor(left.mana)} · Decisions: ${left.decisions} · 0 chore taps`,
-            lx + 11, panelY + 95, lbw
-          );
-          ctx.fillStyle = "#94a3b8";
-          ctx.fillText(
-            isPl ? "100% uwagi na terenie, osadach i strategii" : "Focus stays on terraforming, plateaus & strategy",
-            lx + 11, panelY + 111, lbw
-          );
-        }
-        ctx.restore();
-
-        // --- RIGHT PANEL (BROKEN LOOP) ---
-        const rx = cssW - panelW - pad;
-        ctx.save();
-        ctx.fillStyle = "rgba(20, 11, 22, 0.90)";
-        ctx.strokeStyle = scenario === 0 ? "rgba(248, 113, 113, 0.88)" : "rgba(244, 114, 182, 0.88)";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(rx, panelY, panelW, panelH, 9);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.font = "800 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.textAlign = "left";
-        ctx.fillStyle = scenario === 0 ? "#f87171" : "#f472b6";
-        ctx.fillText(
-          scenario === 0
-            ? (isPl ? "PRAWA: BŁĄD · MOCE BEZ LIMITU (∞) ✗" : "RIGHT: BROKEN · INFINITE POWERS (∞) ✗")
-            : (isPl ? "PRAWA: BŁĄD · BĄBELKI + ROSNĄCE TIMERY ✗" : "RIGHT: BROKEN · CHORE BUBBLES + TIMERS ✗"),
-          rx + 11, panelY + 18, panelW - 22
-        );
-
-        const rbw = panelW - 22;
-        if (scenario === 0) {
-          ctx.fillStyle = "rgba(38, 22, 34, 0.92)";
-          ctx.beginPath(); ctx.roundRect(rx + 11, panelY + 27, rbw, 16, 4); ctx.fill();
+          // --- SCENARIO A · RIGHT COLUMN (∞ FREE Red Bar + Zeroed Strip) ---
+          ctx.fillStyle = "rgba(69, 10, 10, 0.86)";
+          ctx.strokeStyle = "rgba(248, 113, 113, 0.72)";
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.roundRect(col2X, panelY + 47, colW, 17, 4); ctx.fill(); ctx.stroke();
           ctx.fillStyle = "#ef4444";
-          ctx.beginPath(); ctx.roundRect(rx + 11, panelY + 27, Math.max(8, rbw * clamp(rightRuined / 100, 0, 1)), 16, 4); ctx.fill();
-          ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.beginPath(); ctx.roundRect(col2X, panelY + 47, Math.max(10, colW * clamp(Math.max(0.28, rightRuined / 100), 0, 1)), 17, 4); ctx.fill();
+          ctx.font = "800 9px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillStyle = "#fff1f2";
-          ctx.fillText(
-            isPl ? `ZNISZCZENIE WYSPY: ${rightRuined}% · KOSZT MOCY: 0 (∞)` : `ISLAND RUINED: ${rightRuined}% · POWER COST: 0 (∞)`,
-            rx + 16, panelY + 38.5, rbw - 10
-          );
+          ctx.fillText(isPl ? "∞ DARMOWE · KOSZT 0" : "∞ FREE · 0 COST", col2X + 6, panelY + 55.8, colW - 10);
 
-          // All-zero broken ladder strip
-          let bxPos = rx + 11;
-          const rungW = Math.floor((rbw - 12) / LADDER.length);
-          for (const r of LADDER) {
+          for (let i = 0; i < LADDER.length; i++) {
+            const r = LADDER[i];
+            const bx = col2X + i * stepW;
             ctx.fillStyle = "rgba(239, 68, 68, 0.24)";
-            ctx.strokeStyle = "rgba(248, 113, 113, 0.65)";
+            ctx.strokeStyle = "rgba(248, 113, 113, 0.62)";
             ctx.lineWidth = 1;
-            ctx.beginPath(); ctx.roundRect(bxPos, panelY + 50, rungW - 2, 22, 4); ctx.fill(); ctx.stroke();
+            ctx.beginPath(); ctx.roundRect(bx, panelY + 70, boxW, 17, 3.5); ctx.fill(); ctx.stroke();
+            ctx.textAlign = "center";
             ctx.font = "800 8.5px ui-monospace, SFMono-Regular, Menlo, monospace";
             ctx.fillStyle = "#fecaca";
-            ctx.textAlign = "center";
-            ctx.fillText(`${r.short}:0`, bxPos + (rungW - 2) * 0.5, panelY + 64);
-            bxPos += rungW + 2;
+            ctx.fillText(r.short, bx + boxW * 0.5, panelY + 78.8);
+            ctx.font = "700 7.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillStyle = "#fca5a5";
+            ctx.fillText("0", bx + boxW * 0.5, panelY + 95);
           }
+
           ctx.textAlign = "left";
-          ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillStyle = "#fca5a5";
           ctx.fillText(
-            isPl ? `Osady: ${right.settlements.length} · Rzuty: ${right.casts} · Decyzje: 0 (wszystko za darmo)` : `Towns: ${right.settlements.length} · Casts: ${right.casts} · Decisions: 0 (always free)`,
-            rx + 11, panelY + 91, rbw
-          );
-          ctx.fillStyle = "#fda4af";
-          ctx.fillText(
-            isPl ? "Wulkany co 1.2s zamieniają wyspę w krater w 7s!" : "Volcano spam every 1.2s turns island to crater in 7s!",
-            rx + 11, panelY + 109, rbw
+            isPl ? `Osady: ${right.settlements.length} · Ruina: ${rightRuined}%` : `Towns: ${right.settlements.length} · Ruined: ${rightRuined}%`,
+            col2X, panelY + 117, colW
           );
         } else {
-          // Scenario B Right: Live Chore/Wait Bar + Mini Pie Chart!
-          const decPct = 100 - rightWaitPct;
-          drawMiniPie(ctx, rx + 30, panelY + 54, 19, decPct / 100, "#34d399", "#ec4899");
-          const bx = rx + 58;
-          const bbw = panelW - 70;
-          ctx.fillStyle = "rgba(38, 22, 34, 0.92)";
-          ctx.beginPath(); ctx.roundRect(bx, panelY + 34, bbw, 16, 4); ctx.fill();
+          // --- SCENARIO B · LEFT COLUMN (Live Green Pie Chart) ---
+          const decPctL = 100 - leftWaitPct;
+          drawMiniPie(ctx, col1X + 21, panelY + 76, 19, decPctL / 100, "#34d399", "#334155");
+          ctx.textAlign = "left";
+          ctx.font = "800 14px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillStyle = "#34d399";
-          ctx.beginPath(); ctx.roundRect(bx, panelY + 34, Math.max(4, bbw * (decPct / 100)), 16, 4); ctx.fill();
-          ctx.fillStyle = "#ec4899";
-          ctx.beginPath(); ctx.roundRect(bx + bbw * (decPct / 100), panelY + 34, bbw * (rightWaitPct / 100), 16, 4); ctx.fill();
-          ctx.font = "800 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-          ctx.fillStyle = "#ffffff";
+          ctx.fillText(`${decPctL}%`, col1X + 47, panelY + 67);
+          ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = "#ecfdf5";
+          ctx.fillText(isPl ? "Decyzje" : "Decisions", col1X + 47, panelY + 81, colW - 47);
+          ctx.font = "600 8.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = "#94a3b8";
+          ctx.fillText(isPl ? `Pasyw +${rate}/s` : `Passive +${rate}/s`, col1X + 47, panelY + 94, colW - 47);
+
+          ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = "#a7f3d0";
           ctx.fillText(
-            isPl ? `${decPct}% DECYZJE · ${rightWaitPct}% BĄBELKI I CZEKANIE` : `${decPct}% DECISIONS · ${rightWaitPct}% CHORES & WAIT`,
-            bx + 6, panelY + 45.5, bbw - 10
+            isPl ? `Osady: ${left.settlements.length} · 0 bąbelków` : `Towns: ${left.settlements.length} · 0 Chores`,
+            col1X, panelY + 117, colW
           );
 
+          // --- SCENARIO B · RIGHT COLUMN (Live Pink Pie Chart) ---
+          const decPctR = 100 - rightWaitPct;
           const activeTimers = right.settlements.filter((s) => s.buildTimer > 0);
           const maxT = activeTimers.reduce((m, s) => Math.max(m, s.buildTimer), 0);
-          ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
-          ctx.fillStyle = "#fbcfe8";
-          ctx.fillText(
-            isPl
-              ? `Pasywnie: 0/s · Najdłuższy timer: ${maxT > 0 ? formatTimer(maxT) : "4s→6m"}`
-              : `Passive: 0/s · Longest timer: ${maxT > 0 ? formatTimer(maxT) : "4s→6m"}`,
-            bx, panelY + 69, bbw
-          );
+          drawMiniPie(ctx, col2X + 21, panelY + 76, 19, decPctR / 100, "#34d399", "#ec4899");
+          ctx.textAlign = "left";
+          ctx.font = "800 14px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = "#f472b6";
+          ctx.fillText(`${rightWaitPct}%`, col2X + 47, panelY + 67);
+          ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = "#fce7f3";
+          ctx.fillText(isPl ? "Bąbelki i czek." : "Chores & Wait", col2X + 47, panelY + 81, colW - 47);
+          ctx.font = "600 8.5px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillStyle = "#f9a8d4";
           ctx.fillText(
-            isPl ? `Kliknięte bąbelki: ${right.choreTaps} · Mana: ${Math.floor(right.mana)} · Kliknij różowe!` : `Chore Taps: ${right.choreTaps} · Mana: ${Math.floor(right.mana)} · Click pink orbs!`,
-            rx + 11, panelY + 95, rbw
+            maxT > 0 ? `⏳ ${formatTimer(maxT)}` : "⏳ 4s→6m",
+            col2X + 47, panelY + 94, colW - 47
           );
-          ctx.fillStyle = "#fda4af";
+
+          ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = "#f9a8d4";
           ctx.fillText(
-            isPl ? "Timery rosną: 4s → 18s → 1m 20s → 6m" : "Timers grow: 4s → 18s → 1m 20s → 6m",
-            rx + 11, panelY + 111, rbw
+            isPl ? `Kliki: ${right.choreTaps} · Osady: ${right.settlements.length}` : `Chore Taps: ${right.choreTaps} · Towns: ${right.settlements.length}`,
+            col2X, panelY + 117, colW
           );
         }
+
         ctx.restore();
       }
     }
@@ -1585,13 +1631,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const pObj = PLAYER_POWERS[selectedPower];
       const armaReady = scenario === 0 && left.mana >= 60;
       const powerLabel = (selectedPower === 3 && armaReady)
-        ? (pl ? "Moc: 4 ★ Armagedon" : "Power: 4 ★ Armageddon")
-        : (pl ? `Moc: ${pObj.pl}` : `Power: ${pObj.en}`);
+        ? (pl ? "Moc: ★ Armagedon [4]" : "Power: ★ Armageddon [4]")
+        : (pl ? `Moc: ${pObj.pl} [1–4]` : `Power: ${pObj.en} [1–4]`);
       return [
         {
           id: "toggle-scenario",
           label: scenario === 0
-            ? (pl ? "Mana vs ∞ [T]" : "Mana vs Infinite [T]")
+            ? (pl ? "Scenariusz: Mana vs ∞ [T]" : "Scenario: Mana vs ∞ [T]")
             : (pl ? "Dopływ vs Timery [T]" : "Trickle vs Timers [T]"),
           pressed: scenario === 1,
         },
@@ -1727,9 +1773,50 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     render(w, h, cam, ovCtx, cssW, cssH, lang) {
       if (worldDirty) rebuildWorld();
 
-      // Build articulated wandering followers & knights on both islands
+      // Build pine trees, sunlit cottages, and articulated followers & knights on both islands!
       const meshes = [];
       for (const isl of [left, right]) {
+        // 1. Pine trees on lush highland meadow tiles (vanish when scorched/volcanoed!)
+        for (let gz = 0; gz < GRID_N; gz++) {
+          for (let gx = 0; gx < GRID_N; gx++) {
+            const c = isl.cells[cellIndex(gx, gz)];
+            if (!c.tree || c.h < 2 || c.lava || c.swamp || c.scorched >= 0.35) continue;
+            const pos = cellToWorld(isl.side, gx, gz);
+            const y = tileTopY(isl, gx, gz);
+            const singe = c.scorched > 0.12 ? [0.58, 0.42, 0.18, 0.38] : [0.16, 0.56, 0.24, 0.14];
+            meshes.push({
+              gpu: treeGpu,
+              x: pos.x + c.tree.ox,
+              y,
+              z: pos.z + c.tree.oz,
+              yaw: c.tree.yaw,
+              scale: c.tree.scale,
+              animMode: 0,
+              tint: singe,
+            });
+          }
+        }
+
+        // 2. Warm sunlit cottages for Tier 1 (Hut) and Tier 2 (House) settlements
+        for (const s of isl.settlements) {
+          if (s.buildTimer > 0 || s.tier >= 3) continue;
+          const pos = cellToWorld(isl.side, s.gx, s.gz);
+          const y = tileTopY(isl, s.gx, s.gz) + (s.tier === 2 ? 0.06 : 0.04);
+          const isBlue = s.team === 0;
+          const cTint = isBlue ? [0.22, 0.64, 0.98, 0.22] : [0.92, 0.26, 0.28, 0.26];
+          meshes.push({
+            gpu: cottageGpu,
+            x: pos.x,
+            y,
+            z: pos.z,
+            yaw: ((s.gx * 3 + s.gz) % 4) * Math.PI * 0.5,
+            scale: s.tier === 1 ? 0.43 : 0.58,
+            animMode: 0,
+            tint: cTint,
+          });
+        }
+
+        // 3. Articulated wandering followers & golden/crimson knights
         for (const f of isl.followers) {
           const y = worldTopY(isl, f.x, f.z);
           const tint = f.team === 0
@@ -1754,7 +1841,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         time,
         meshes,
         buildFx(fx, basis) {
-          // 1. Live Primary Hand + Synchronized Mirrored Ghost Hand!
+          // 1. Live Tactile Primary Hand + Synchronized Translucent Mirrored Ghost Hand!
           const primarySide = cursor.activeSide;
           const mirrorSide = primarySide === "left" ? "right" : "left";
           const lPos = cellToWorld("left", cursor.gx, cursor.gz);
@@ -1770,7 +1857,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           const mY = mirrorSide === "left" ? lY : rY;
 
           const hoverBob = Math.sin(time * 4.2) * 0.12;
-          const ringRad = 0.42 + cursor.pulse * 0.28;
+          const pulseWave = 1.0 + Math.sin(time * 5.2) * 0.08;
+          const ringRad = 0.44 + cursor.pulse * 0.28;
 
           // Helper: crossed vertical light pillar (avoids zero-width degeneracy when dx=dz=0 in fx.beam)
           const verticalBeam = (x, y0, y1, z, width, col, kind = 0) => {
@@ -1778,51 +1866,119 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             fx.beam(x, y0, z, x, y1, z + 0.001, width, col, kind);
           };
 
-          // Primary Hand: solid luminous cyan-gold cursor ring + vertical beam + hand orb
-          fx.ringXZ(pPos.x, pY + 0.06, pPos.z, ringRad, [0.22, 0.96, 0.84, 0.92]);
-          verticalBeam(pPos.x, pY + 0.08, pY + 2.15 + hoverBob, pPos.z, 0.16, [0.22, 0.96, 0.84, 0.55], 0);
-          fx.billboard(pPos.x, pY + 2.25 + hoverBob, pPos.z, 0.30, basis.right, basis.up, [0.36, 1.0, 0.88, 0.95], 2);
+          // Primary Hand: glowing cyan double ring + rising light beam + luminous hand halo
+          const pTopY = pY + 2.28 + hoverBob;
+          fx.ringXZ(pPos.x, pY + 0.06, pPos.z, ringRad, [0.16, 0.96, 1.0, 0.95]);
+          fx.ringXZ(pPos.x, pY + 0.07, pPos.z, ringRad * 1.32 * pulseWave, [0.22, 0.92, 1.0, 0.42]);
+          verticalBeam(pPos.x, pY + 0.08, pTopY, pPos.z, 0.18, [0.18, 0.96, 1.0, 0.62], 0);
+          verticalBeam(pPos.x, pY + 0.08, pTopY, pPos.z, 0.34, [0.18, 0.88, 1.0, 0.20], 0);
+          fx.billboard(pPos.x, pTopY + 0.08, pPos.z, 0.34, basis.right, basis.up, [0.36, 1.0, 0.96, 0.96], 2);
+          fx.ringXZ(pPos.x, pTopY + 0.04, pPos.z, 0.32 * pulseWave, [0.32, 1.0, 0.96, 0.78]);
 
-          // Mirrored Ghost Hand: synchronized holographic ghost ring + dashed pillar + orb
+          // Mirrored Ghost Hand: translucent magenta/cyan mirror reticle + dashed holographic pillar + orb
+          const mTopY = mY + 2.28 + hoverBob;
           const ghostCol = cursor.choreHijack > 0
-            ? [1.0, 0.38, 0.78, 0.92]
-            : (scenario === 0 ? [1.0, 0.46, 0.36, 0.86] : [0.96, 0.56, 0.92, 0.86]);
-          fx.ringXZ(mPos.x, mY + 0.06, mPos.z, ringRad * 1.05, ghostCol);
-          verticalBeam(mPos.x, mY + 0.08, mY + 2.15 + hoverBob, mPos.z, 0.14, ghostCol, 4);
-          fx.billboard(mPos.x, mY + 2.25 + hoverBob, mPos.z, 0.26, basis.right, basis.up, ghostCol, 2);
+            ? [1.0, 0.32, 0.78, 0.92]
+            : [0.92, 0.38, 1.0, 0.86];
+          fx.ringXZ(mPos.x, mY + 0.06, mPos.z, ringRad * 1.06, ghostCol);
+          fx.ringXZ(mPos.x, mY + 0.07, mPos.z, ringRad * 0.68, [0.22, 0.92, 1.0, 0.76]);
+          verticalBeam(mPos.x, mY + 0.08, mTopY, mPos.z, 0.16, ghostCol, 4);
+          fx.billboard(mPos.x, mTopY + 0.08, mPos.z, 0.30, basis.right, basis.up, ghostCol, 2);
+          fx.ringXZ(mPos.x, mTopY + 0.04, mPos.z, 0.28 * pulseWave, [0.26, 0.94, 1.0, 0.72]);
 
-          // High-altitude Sync Tether Arc linking both hands during every mirrored gesture!
+          // Animated Glowing Parabolic Sync Arc bridging the ocean strait when casting!
           if (syncArc.timer > 0) {
-            const a = clamp(syncArc.timer / syncArc.maxTimer, 0, 1);
+            const frac = clamp(syncArc.timer / syncArc.maxTimer, 0, 1);
             const spL = cellToWorld("left", syncArc.gx, syncArc.gz);
             const spR = cellToWorld("right", syncArc.gx, syncArc.gz);
-            const ly = tileTopY(left, syncArc.gx, syncArc.gz) + 2.25;
-            const ry = tileTopY(right, syncArc.gx, syncArc.gz) + 2.25;
-            fx.beam(spL.x, ly, spL.z, spR.x, ry, spR.z, 0.14, [syncArc.col[0], syncArc.col[1], syncArc.col[2], a * 0.88], 4);
+            const ly = tileTopY(left, syncArc.gx, syncArc.gz) + 2.32;
+            const ry = tileTopY(right, syncArc.gx, syncArc.gz) + 2.32;
+            const fromLeft = syncArc.fromSide !== "right";
+            const ax = fromLeft ? spL.x : spR.x;
+            const ay = fromLeft ? ly : ry;
+            const az = fromLeft ? spL.z : spR.z;
+            const bx = fromLeft ? spR.x : spL.x;
+            const by = fromLeft ? ry : ly;
+            const bz = fromLeft ? spR.z : spL.z;
+            const arcLift = 2.45;
+            const segs = 14;
+            for (let i = 0; i < segs; i++) {
+              const t0 = i / segs;
+              const t1 = (i + 1) / segs;
+              const x0 = lerp(ax, bx, t0);
+              const y0 = lerp(ay, by, t0) + 4 * t0 * (1 - t0) * arcLift;
+              const z0 = lerp(az, bz, t0);
+              const x1 = lerp(ax, bx, t1);
+              const y1 = lerp(ay, by, t1) + 4 * t1 * (1 - t1) * arcLift;
+              const z1 = lerp(az, bz, t1);
+              fx.beam(x0, y0, z0, x1, y1, z1, 0.16, [syncArc.col[0], syncArc.col[1], syncArc.col[2], frac * 0.92], 0);
+              fx.beam(x0, y0, z0, x1, y1, z1, 0.30, [0.88, 0.44, 1.0, frac * 0.38], 4);
+            }
+            // Racing bright sync energy orb along the parabola!
+            const tp = clamp((1 - frac) * 1.35, 0, 1);
+            const ox = lerp(ax, bx, tp);
+            const oy = lerp(ay, by, tp) + 4 * tp * (1 - tp) * arcLift;
+            const oz = lerp(az, bz, tp);
+            fx.billboard(ox, oy, oz, 0.36 * frac + 0.12, basis.right, basis.up, [0.46, 1.0, 0.98, 0.96], 2);
           }
 
-          // 2. Knight aura rings
+          // 2. Smoking Glowing-Magma Crater Plumes (Scenario A Right & any active volcano!)
+          for (const isl of [left, right]) {
+            for (let gz = 0; gz < GRID_N; gz++) {
+              for (let gx = 0; gx < GRID_N; gx++) {
+                const c = isl.cells[cellIndex(gx, gz)];
+                if (!c.lava) continue;
+                const pos = cellToWorld(isl.side, gx, gz);
+                const topY = tileTopY(isl, gx, gz);
+                const glowPulse = 0.72 + 0.28 * Math.sin(time * 5.4 + gx * 1.7 + gz * 2.3);
+                fx.ringXZ(pos.x, topY + 0.18, pos.z, 0.38 * glowPulse + 0.12, [1.0, 0.44, 0.10, 0.72]);
+                // 3 rising volcanic ash/ember puffs per caldera
+                for (let k = 0; k < 3; k++) {
+                  const phase = (time * 0.58 + k * 0.333 + (gx * 0.19 + gz * 0.31)) % 1.0;
+                  const driftX = Math.sin(phase * 4.5 + gx) * 0.16 * phase;
+                  const driftZ = Math.cos(phase * 3.8 + gz) * 0.14 * phase;
+                  const py = topY + 0.28 + phase * 1.85;
+                  const rad = 0.16 + phase * 0.28;
+                  const fade = (1 - phase) * (phase < 0.15 ? phase / 0.15 : 1);
+                  const col = phase < 0.30
+                    ? [1.0, 0.42, 0.10, fade * 0.78]
+                    : [0.24, 0.20, 0.22, fade * 0.55];
+                  fx.billboard(pos.x + driftX, py, pos.z + driftZ, rad, basis.right, basis.up, col, 2);
+                }
+              }
+            }
+          }
+
+          // 3. Knight aura rings
           for (const isl of [left, right]) {
             for (const f of isl.followers) {
               if (!f.knight) continue;
               const y = worldTopY(isl, f.x, f.z) + 0.06;
-              const col = f.team === 0 ? [1.0, 0.88, 0.28, 0.82] : [1.0, 0.28, 0.22, 0.82];
+              const col = f.team === 0 ? [1.0, 0.88, 0.28, 0.84] : [1.0, 0.28, 0.22, 0.84];
               fx.ringXZ(f.x, y, f.z, 0.34, col);
             }
           }
 
-          // 3. Scenario B Right Island: Floating Pink Currency Chore Bubbles!
+          // 4. Scenario B Right Island: Pink-Bubble-Infested Scaffolding & Floating Chore Orbs!
           if (scenario === 1) {
             for (const s of right.settlements) {
-              if (!s.bubble || s.team !== 0) continue;
               const wp = cellToWorld("right", s.gx, s.gz);
-              const by = tileTopY(right, s.gx, s.gz) + 0.88 + Math.sin(time * 4.5 + s.gx * 1.3 + s.gz) * 0.09;
-              fx.billboard(wp.x, by, wp.z, 0.28, basis.right, basis.up, [1.0, 0.36, 0.82, 0.94], 2);
-              fx.ringXZ(wp.x, tileTopY(right, s.gx, s.gz) + 0.07, wp.z, 0.36, [1.0, 0.36, 0.82, 0.70]);
+              const ty = tileTopY(right, s.gx, s.gz);
+              if (s.buildTimer > 0) {
+                // Translucent pink stall cage around frozen scaffolding
+                const w = 0.24;
+                fx.xrayBox(wp.x - w, wp.x + w, ty + 0.02, ty + 0.56, wp.z - w, wp.z + w, [1.0, 0.32, 0.76, 0.55]);
+              } else if (s.bubble && s.team === 0) {
+                const bob = Math.sin(time * 4.5 + s.gx * 1.3 + s.gz) * 0.09;
+                const by = ty + 0.92 + bob;
+                fx.billboard(wp.x, by, wp.z, 0.30, basis.right, basis.up, [1.0, 0.34, 0.82, 0.95], 2);
+                fx.ringXZ(wp.x, by, wp.z, 0.34 + 0.05 * Math.sin(time * 6.0 + s.gx), [1.0, 0.44, 0.88, 0.72]);
+                fx.ringXZ(wp.x, ty + 0.07, wp.z, 0.38, [1.0, 0.34, 0.82, 0.72]);
+              }
             }
           }
 
-          // 4. Shimmering Flood Water Planes (fx.quadXZ)
+          // 5. Shimmering Flood Water Planes (fx.quadXZ)
           for (const isl of [left, right]) {
             if (isl.floodTimer <= 0) continue;
             const cx = isl.side === "left" ? WEST_CENTER : EAST_CENTER;
@@ -1830,7 +1986,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             fx.quadXZ(cx - HALF_SPAN, cx + HALF_SPAN, isl.floodY, -HALF_SPAN, HALF_SPAN, [0.16, 0.82, 1.0, a]);
           }
 
-          // 5. Transient Miracle FX (rings, volcano lava pillars, sparks)
+          // 6. Transient Miracle FX (rings, volcano lava pillars, sparks)
           for (const e of effects) {
             const t = 1 - clamp(e.life / e.maxLife, 0, 1);
             const alpha = (1 - t) * e.col[3];
