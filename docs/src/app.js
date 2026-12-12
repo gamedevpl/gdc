@@ -15,6 +15,9 @@ const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, preserve
 
 // Always resolve assets relative to /gdc/ root regardless of pushState/replaceState subroutes!
 const SITE_ROOT = new URL("../", import.meta.url).href;
+// Keep the root icon URL stable when replaceState moves to an episode path.
+const siteIcon = document.querySelector('link[rel="icon"]');
+if (siteIcon) siteIcon.href = new URL("favicon.svg", SITE_ROOT).href;
 
 const params = new URLSearchParams(location.search);
 if (params.get("hud") === "0") document.body.classList.add("no-hud");
@@ -391,7 +394,7 @@ function renderCatalogGrid() {
   const filtered = CODEX_ENTRIES.filter((item) => {
     if (catalogCategory !== "all" && item.category !== catalogCategory) return false;
     if (!q) return true;
-    if (/^#\\d+$/.test(q)) return item.number === Number(q.slice(1));
+    if (/^#[0-9]+$/.test(q)) return item.number === Number(q.slice(1));
     const hay = `#${item.number} ${CODEX_CATEGORIES.find(c => c.id === item.category)?.[lang]} ${item.title.en} ${item.title.pl} ${item.question.en} ${item.question.pl} ${item.kicker.en} ${item.kicker.pl} ${item.id}`.toLowerCase();
     return hay.includes(q);
   });

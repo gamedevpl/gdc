@@ -36,7 +36,8 @@ for (const route of [null, ...entries]) {
     .replace(/(<canvas id="c" aria-label=")[^"]*/, (_,prefix)=>prefix+escapeHtml(entry.title.en))
     .replace(/(id="pickerName">)[^<]*/, (_,prefix)=>prefix+escapeHtml(entry.title.en))
     .replace(/(id="pickerCount">)[^<]*/, (_,prefix)=>prefix+'#'+entry.number)
-    .replace(/(style\.css|src\/app\.js)\?v=\d+/g, '$1?v=32'));
+    .replace(/(style\.css)\?v=\d+/g, '$1?v=32')
+    .replace(/(src\/app\.js)\?v=\d+/g, '$1?v=33'));
 }
 function card(entry) {
   const title = escapeHtml(entry.title.en);

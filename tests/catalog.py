@@ -17,9 +17,18 @@ with sync_playwright() as pw:
     assert len(catalog)==51 and [m['number'] for m in catalog]==list(range(51,0,-1))
     assert page.locator('#pickerCount').text_content()=='#48'
     page.locator('#catalogBtn').click()
-    page.locator('#catalogSearch').fill('#50')
-    assert page.locator('.gdc-card').count()==1
-    page.locator('#catalogClose').click()
+    for query in ['#1', '#01', '#4', '#50', '#51']:
+        page.locator('#catalogSearch').fill(query)
+        cards=page.locator('.gdc-card')
+        assert cards.count()==1,query
+        expected=next(m for m in catalog if m['number']==int(query[1:]))
+        assert cards.locator('h3').text_content()==expected['title']['pl'],query
+    page.locator('#catalogSearch').fill('#52')
+    assert page.locator('.gdc-card').count()==0
+    page.locator('#catalogSearch').fill('#1')
+    page.locator('.gdc-card').click()
+    page.wait_for_function('!__GDC__.isLoading() && location.pathname.endsWith("/astar/")')
+    assert page.locator('link[rel="icon"]').evaluate('icon=>icon.href')==site+'favicon.svg'
     for meta in catalog:
         n=meta['number']
         if os.getenv('ONLY') and str(n) not in os.getenv('ONLY').split(','): continue
