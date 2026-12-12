@@ -326,3 +326,27 @@ body.no-hud .scene-loader{display:none!important}
   .card.is-collapsed .card-source,.card.is-collapsed .card-copy{padding:4px 5px}
   .catalog-grid{grid-template-columns:1fr}
 }
+
+/* Lesson status shares the action card so it never covers the world-space HUD. */
+.card{max-height:calc(100dvh - 94px);overflow-y:auto;overscroll-behavior:contain}
+#guide{margin:4px 0 11px;padding:8px 10px;background:#121321e6;border-left:3px solid #61dac8}
+.guide-head{display:flex;align-items:center;gap:8px;font:700 11px/1.3 var(--pix);color:#e1d9ee}
+.guide-head b{font-weight:500;flex:1}
+.guide-metric{color:#71f1c7;letter-spacing:.04em}
+#guide[data-metric=sim] .guide-metric{color:#86d3ff}
+#guide[data-metric=estimate] .guide-metric{color:#ffd27f}
+#guide[data-metric=demo] .guide-metric{color:#d7adff}
+.guide-head button{box-shadow:none;background:transparent;color:var(--mint);padding:2px;min-height:22px;text-decoration:underline}
+.guide-text,.guide-model{font:600 13px/1.36 system-ui,sans-serif;color:#fff4de;overflow-wrap:anywhere}
+.guide-model{font:600 12px/1.35 var(--pix);color:#86d3ff}
+.guide-text:not(:empty),.guide-model:not(:empty){margin-top:5px}
+#entryActions .guide-target{outline:2px solid #75f9e3;outline-offset:2px}
+#entryActions .guide-target::before{content:"› ";font-weight:900}
+@media(max-width:780px){
+  .card.is-collapsed{max-height:43dvh;overflow-y:auto}
+  #guide{margin:4px 0 9px;padding:5px 8px}
+  .guide-head{font-size:10px}
+  .guide-text,.guide-model{font-size:12px}
+  .card .row button{min-height:32px;max-width:100%;white-space:normal}
+  .card .row{row-gap:8px}
+}

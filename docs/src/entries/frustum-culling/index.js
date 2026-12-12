@@ -229,12 +229,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     if (!document.body.classList.contains("no-hud")) {
       const total = TOWN_PROPS.length;
       const savedPct = Math.round(((total - drawnCount) / total) * 100);
-      const estFps = cullOn ? Math.min(144, Math.round(144 - drawnCount * 2.2)) : 26;
 
       if (isCompact) {
         drawMobilePill(
           ctx,
-          `${cullOn ? `CULLED ${savedPct}%` : "NO CULLING"} · ${drawnCount}/${total} · ~${estFps} FPS`,
+          `${cullOn ? `CULLED ${savedPct}%` : "NO CULLING"} · ${drawnCount}/${total}`,
           cullOn ? "#a855f7" : "#f87171",
           cssW
         );
@@ -253,7 +252,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.fillStyle = cullOn ? "#c084fc" : "#f87171";
         ctx.fillText(cullOn ? `FRUSTUM + OCCLUSION · -${savedPct}% WORK` : "NO CULLING · DRAWING 100% WORLD!", px + 12, py + 21);
 
-        // GPU Workload Bar
+        // Visible mesh count
         const bx = px + 12, bw = panelW - 24;
         ctx.fillStyle = "rgba(30, 41, 59, 0.92)";
         ctx.beginPath(); ctx.roundRect(bx, py + 34, bw, 16, 4); ctx.fill();
@@ -261,7 +260,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.beginPath(); ctx.roundRect(bx, py + 34, Math.max(8, bw * (drawnCount / total)), 16, 4); ctx.fill();
         ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = "#ffffff";
-        ctx.fillText(`GPU DRAWN: ${drawnCount} / ${total} MESHES  (~${estFps} FPS)`, bx + 7, py + 45.5);
+        ctx.fillText(`VISIBLE: ${drawnCount} / ${total} MESHES`, bx + 7, py + 45.5);
 
         ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = "#4ade80";

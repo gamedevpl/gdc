@@ -1,41 +1,64 @@
 <div align="center">
 
-# Utility AI (Sims / NPC Needs)
+# Utility AI and hysteresis
 
-**How NPCs balance Hunger, Sleep & Wolf Danger smoothly using Utility Curves + Hysteresis instead of thrashing in if/else loops.**
+**Compare decisions with similar needs.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/utility-ai/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/utility-ai/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/utility-ai/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/utility-ai/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/utility-ai/">
-  <img src="../../../thumbs/utility-ai.jpg" alt="Utility AI (Sims / NPC Needs) — playable 3D WebGL2 mini-game" width="760">
+  <img src="../../../thumbs/utility-ai.jpg" alt="Utility AI and hysteresis" width="760">
 </a>
 
-*Enemy & Race AI · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #20 · A retention bonus discourages frequent switches near a tie.*
 
 </div>
 
----
+## How it works
 
-## The hidden game-design trick
+Raise the needs. Toggle the current action bonus without changing the needs. Watch when another score wins.
 
-Watch the woodland camper weigh live 0–1 utility bars for Food, Sleep & Flee, committing cleanly until each need is satisfied — Click anywhere or press [V] to unleash the Timber Wolf! Toggle [T] to Naive if/else (zero hysteresis) to watch the camper hilariously thrash back-and-forth mid-camp when Hunger and Fatigue tie.
+## Algorithm
+
+Scores for hunger, fatigue and danger compete with resting. A conditional bonus favours continuing the current action.
 
 ## Controls & what to try
 
 | Input | Action |
 | --- | --- |
 | `Click / V` | Send Wolf Raid |
-| `T` | Utility AI / Naive if-else |
+| `T` | Enable or disable the action retention bonus |
 | `X` | Spike Needs |
 | `R` | Reset |
 | `Right-Drag` / `Scroll` | Orbit 3D diorama / zoom |
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
 
+## Simplifications
+
+Hand-tuned curves use bonuses of 0.18 or 0.14 for the active choice.
+
+## Tuned for the demo
+
+Compare identical needs and toggle the bonus without changing the state.
+
+## Production considerations
+
+Trace scores and check that urgent events can interrupt a choice.
+
+## What you learned
+
+A retention bonus discourages frequent switches near a tie.
+
+## Sources
+
+- Ian Millington, *AI for Games*, third edition, CRC Press, 2019.
+- Dave Mark and Kevin Dill, *Improving AI Decision Modeling Through Utility Theory*, GDC 2010.
+
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`utility-mesh.js`](../../utility-mesh.js) — Shared procedural 3D character / prop mesh generator.
 - [`wfc-mesh.js`](../../wfc-mesh.js) — Shared procedural 3D character / prop mesh generator.

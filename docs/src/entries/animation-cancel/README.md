@@ -2,25 +2,27 @@
 
 # Frame Data & Animation Cancel
 
-**Why great action games feel snappy: Startup → Active → Recovery frames, and slicing off 400ms of Recovery with a Dodge-Cancel.**
+**Compare the recovery phase.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/animation-cancel/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/animation-cancel/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/animation-cancel/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/animation-cancel/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/animation-cancel/">
-  <img src="../../../thumbs/animation-cancel.jpg" alt="Frame Data & Animation Cancel — playable 3D WebGL2 mini-game" width="760">
+  <img src="../../../thumbs/animation-cancel.jpg" alt="Frame Data &amp; Animation Cancel" width="760">
 </a>
 
-*Game Feel & Camera · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #21 · A cancel window lets another action begin during recovery.*
 
 </div>
 
----
-
-## The hidden game-design trick
+## How it works
 
 Press Space (or Click) to swing a Heavy Katana Slash against the Counter Automaton and watch the live 60 FPS Frame Strip (Amber Startup → Red Active → Blue Recovery). With Dodge-Cancel ON [T], hit Shift right on impact to slice off the vulnerable Blue Recovery and dodge the counter-club — turn it OFF [T] to get locked and punished!
+
+## Algorithm
+
+A state machine gates the transition from recovery to a new action after a successful contact.
 
 ## Controls & what to try
 
@@ -34,7 +36,27 @@ Press Space (or Click) to swing a Heavy Katana Slash against the Counter Automat
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
 
+## Simplifications
+
+A single sequence uses an authored recovery window.
+
+## Tuned for the demo
+
+Use the same sequence in slow motion and compare the allowed transition times.
+
+## Production considerations
+
+Represent allowed transitions in animation data and test buffered input.
+
+## What you learned
+
+A cancel window lets another action begin during recovery.
+
+## Sources
+
+- Steve Swink, *Game Feel. A Game Designer’s Guide to Virtual Sensation*, Morgan Kaufmann, 2008.
+
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`cancel-mesh.js`](../../cancel-mesh.js) — Shared procedural 3D character / prop mesh generator.

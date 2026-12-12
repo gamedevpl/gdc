@@ -2,25 +2,27 @@
 
 # Steering & Obstacle Avoidance
 
-**How AI hovercraft carve effortlessly through tight canyon pillars using 3 raycast whisker feelers instead of crashing head-first.**
+**Watch reactions to obstacles.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/steering-avoidance/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/steering-avoidance/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/steering-avoidance/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/steering-avoidance/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/steering-avoidance/">
-  <img src="../../../thumbs/steering-avoidance.jpg" alt="Steering & Obstacle Avoidance — playable 3D WebGL2 mini-game" width="760">
+  <img src="../../../thumbs/steering-avoidance.jpg" alt="Steering &amp; Obstacle Avoidance" width="760">
 </a>
 
-*Pathfinding & Crowds · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #29 · Local sensors steer around obstacles without planning a complete route.*
 
 </div>
 
----
-
-## The hidden game-design trick
+## How it works
 
 Click anywhere in the canyon (or press [V] Flip Beacon) to send 6 hover-skiffs racing across the sandstone pillars! Watch their 3 cyan raycast whiskers flash amber on contact and push them laterally around rocks — toggle [T] to Blind Seek-Only to watch the whole squadron slam head-first into pillars.
+
+## Algorithm
+
+Probe intersections influence the desired velocity. Local adjustments redirect motion around nearby geometry.
 
 ## Controls & what to try
 
@@ -34,7 +36,27 @@ Click anywhere in the canyon (or press [V] Flip Beacon) to send 6 hover-skiffs r
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
 
+## Simplifications
+
+Three short probes approximate the vehicle footprint.
+
+## Tuned for the demo
+
+Compare one group of six agents on the pillar course.
+
+## Production considerations
+
+Combine local steering with a global planner for concave obstacles.
+
+## What you learned
+
+Local sensors steer around obstacles without planning a complete route.
+
+## Sources
+
+- [Craig Reynolds, Steering Behaviors for Autonomous Characters](https://www.red3d.com/cwr/steer/)
+
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`skiff-mesh.js`](../../skiff-mesh.js) — Shared procedural 3D character / prop mesh generator.

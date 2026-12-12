@@ -2,25 +2,27 @@
 
 # Fake 1 HP & Death's Door
 
-**Why you always survive on 1 pixel of red health: hidden HP, 1 HP clamps & mercy aim scatter.**
+**Compare the bar with actual HP.**
 
 [**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/fake-1hp/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/fake-1hp/?lang=pl) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7713169501717531937) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/fake-1hp/">
-  <img src="../../../thumbs/fake-1hp.jpg" alt="Fake 1 HP & Death's Door — playable 3D WebGL2 mini-game" width="760">
+  <img src="../../../thumbs/fake-1hp.jpg" alt="Fake 1 HP &amp; Death's Door" width="760">
 </a>
 
-*Game Feel & Camera · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #06 · A nonlinear bar changes perceived risk. A last-point reprieve changes survival.*
 
 </div>
 
----
-
-## The hidden game-design trick
+## How it works
 
 Weave through drone lasers with WASD + Shift Dash and shoot back with Space / Click. Watch the X-Ray HUD: the bottom 20% of your red bar secretly holds 50% of your REAL HP, lethal hits clamp to 1 HP, and enemy cones flare to ±27°!
+
+## Algorithm
+
+A piecewise health mapping and a survival condition adjust the displayed and simulated health separately.
 
 ## Controls & what to try
 
@@ -36,7 +38,27 @@ Weave through drone lasers with WASD + Shift Dash and shoot back with Space / Cl
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
 
+## Simplifications
+
+The preset bundles display mapping, a reprieve and altered opponent behaviour.
+
+## Tuned for the demo
+
+Inspect the lowest fifth of the display alongside the underlying value.
+
+## Production considerations
+
+Test the display and assistance independently with players.
+
+## What you learned
+
+A nonlinear bar changes perceived risk. A last-point reprieve changes survival.
+
+## Sources
+
+- Steve Swink, *Game Feel. A Game Designer’s Guide to Virtual Sensation*, Morgan Kaufmann, 2008.
+
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`cyber-renderer.js`](./cyber-renderer.js) — Dedicated 3D WebGL2 diorama renderer for this mini-game.

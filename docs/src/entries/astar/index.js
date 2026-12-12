@@ -1,3 +1,4 @@
+import { gridSearch } from "../../grid-search.js";
 // Playable Entry #1: A* Pathfinding — Full Click-and-Drag 3D Stone Maze Editor + Live WASD Walking!
 // Left-Click & Drag directly across tiles to paint/erase stone walls in real time (Right-Drag orbits camera),
 // Shift+Click (or Move Goal tool) moves Goal (0), Clear wipes board to draw from scratch, WASD walks live!
@@ -150,7 +151,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let tool = "wall"; // "wall" (drag paint/erase) | "goal" (click place goal) | "orbit"
   let playerMode = false;
   let prevPlayerMode = false;
-  let wavePhase = 25;
+  let wavePhase = 0;
   let heroT = 0;
   let time = 0;
   let stepsTaken = 0;
@@ -168,7 +169,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let pTrail = [{ x: start.x, z: start.z }];
   let moveCooldown = 0;
 
-  let dist = new Int16Array(MAZE_W * MAZE_H);
+  const methods = ["A*", "BFS", "Dijkstra"];
+  let method = 0, result, compared;
+  const order = new Int16Array(MAZE_W * MAZE_H);
   let path = [];
   let maxDist = 1;
   let bestFromStart = 0;
@@ -186,45 +189,23 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   }
 
   function computeField() {
-    dist.fill(-1);
-    const q = [[goal.x, goal.z]];
-    dist[goal.z * MAZE_W + goal.x] = 0;
-    maxDist = 1;
-    const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
-    let qi = 0;
-    while (qi < q.length) {
-      const [cx, cz] = q[qi++];
-      const d = dist[cz * MAZE_W + cx];
-      if (d > maxDist) maxDist = d;
-      for (const [dx, dz] of dirs) {
-        const nx = cx + dx, nz = cz + dz;
-        if (nx <= 0 || nx >= MAZE_W - 1 || nz <= 0 || nz >= MAZE_H - 1) continue;
-        if (grid[nz][nx] === "#") continue;
-        const ni = nz * MAZE_W + nx;
-        if (dist[ni] !== -1) continue;
-        dist[ni] = d + 1;
-        q.push([nx, nz]);
-      }
-    }
-    bestFromStart = dist[start.z * MAZE_W + start.x];
-    path = [];
-    const orig = playerMode ? pTile : start;
-    let cx = orig.x, cz = orig.z;
-    if (dist[cz * MAZE_W + cx] >= 0) {
-      path.push({ x: cx, z: cz });
-      let guard = 0;
-      while ((cx !== goal.x || cz !== goal.z) && guard++ < 220) {
-        let best = null, bestD = dist[cz * MAZE_W + cx];
-        for (const [dx, dz] of dirs) {
-          const nx = cx + dx, nz = cz + dz;
-          const nd = dist[nz * MAZE_W + nx];
-          if (nd >= 0 && nd < bestD) { bestD = nd; best = [nx, nz]; }
-        }
-        if (!best) break;
-        cx = best[0]; cz = best[1];
-        path.push({ x: cx, z: cz });
-      }
-    }
+    const origin = playerMode ? pTile : start;
+    const run = (pos, mode) => gridSearch({
+      cols: MAZE_W, rows: MAZE_H,
+      start: { c: pos.x, r: pos.z }, goal: { c: goal.x, r: goal.z },
+      dirs: [[1,0,1],[-1,0,1],[0,1,1],[0,-1,1]],
+      isWalkable: (x, z) => grid[z]?.[x] === ".",
+      fifo: mode === 1,
+      heuristic: mode === 0 ? (x,z,gx,gz) => Math.abs(x-gx) + Math.abs(z-gz) : undefined,
+    });
+    compared = methods.map((_, i) => run(origin, i));
+    result = compared[method];
+    path = result.path;
+    order.fill(-1);
+    result.steps.forEach(({ c, r }, i) => { order[r * MAZE_W + c] = i; });
+    maxDist = result.expanded / 4;
+    const initial = playerMode ? run(start, method) : result;
+    bestFromStart = initial.found ? initial.cost : -1;
   }
   computeField();
 
@@ -310,7 +291,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     pTrail.push({ x: nx, z: nz });
     if (pTrail.length > 60) pTrail.shift();
     computeField();
-    const dNow = dist[nz * MAZE_W + nx];
+    const dNow = result.found ? result.cost : -1;
     if (nx === goal.x && nz === goal.z && !reachedGoal) {
       reachedGoal = true;
       burstCelebration(goal.x, goal.z);
@@ -320,6 +301,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   }
 
   function reset() {
+    method = 0;
     grid = DEFAULT_MAZE.map(r => r.split(""));
     start = { x: 1, z: 13 };
     goal = { x: 9, z: 1 };
@@ -436,7 +418,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     for (let z = 0; z < MAZE_H; z++) {
       for (let x = 0; x < MAZE_W; x++) {
         const idx = z * MAZE_W + x;
-        const d = dist[idx];
+        const d = order[idx] / 4;
         const o = idx * 4;
         if (d < 0) continue;
         const reveal = Math.max(0, Math.min(1, wavePhase - d));
@@ -483,10 +465,16 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
     if (ovCtx) {
       ovCtx.clearRect(0, 0, ow, oh);
-      const distHere = dist[pTile.z * MAZE_W + pTile.x];
+      const distHere = result.found ? result.cost : -1;
       const blocked = playerMode ? distHere < 0 : bestFromStart < 0;
       if (!document.body.classList.contains("no-hud")) {
-        drawMazeHud(ovCtx, ow, { playerMode, stepsTaken, distHere, bestFromStart: Math.max(0, bestFromStart), blocked }, lang);
+        drawMazeHud(ovCtx, ow, { playerMode, stepsTaken, distHere, bestFromStart, blocked }, lang);
+        const focus = hoverTile && order[hoverTile.z * MAZE_W + hoverTile.x];
+        const node = result.steps[focus >= 0 && focus != null ? focus : Math.min(result.expanded - 1, Math.floor(wavePhase * 4))];
+        const counts = methods.map((name,i) => `${name} ${compared[i].expanded}`).join(" · ");
+        const x = ow < 620 ? ow / 2 : ow - 235;
+        drawBadge(ovCtx, x, ow < 520 ? 99 : 136, `${methods[method]}  g ${node.g} + h ${node.h} = f ${node.f}`, "#172338", "#7fe9ef", ow);
+        drawBadge(ovCtx, x, ow < 520 ? 124 : 161, (lang === "pl" ? "Węzły " : "Nodes ") + counts, "#172338", "#ffcb75", ow);
       }
 
       // Draw crisp projected hover tile outline so maze editing feels snappy like a real level editor!
@@ -523,7 +511,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         for (let z = 1; z < MAZE_H - 1; z++) {
           for (let x = 1; x < MAZE_W - 1; x++) {
             const idx = z * MAZE_W + x;
-            const d = dist[idx];
+            const d = order[idx] / 4;
             if (d < 0) continue;
             const rev = Math.max(0, Math.min(1, wavePhase - d));
             if (rev < 0.15) continue;
@@ -533,9 +521,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
             ovCtx.globalAlpha = rev * (isPath ? 1.0 : 0.82);
             ovCtx.lineWidth = 4;
             ovCtx.strokeStyle = "rgba(12,14,26,0.92)";
-            ovCtx.strokeText(String(d), p.x, p.y);
+            ovCtx.strokeText(String(result.steps[order[idx]].g), p.x, p.y);
             ovCtx.fillStyle = d === 0 ? "#fde047" : isPath ? "#fef08a" : "#e2f8ff";
-            ovCtx.fillText(String(d), p.x, p.y);
+            ovCtx.fillText(String(result.steps[order[idx]].g), p.x, p.y);
           }
         }
         ovCtx.restore();
@@ -546,7 +534,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         drawBadge(ovCtx, pHero.x, pHero.y, lbl, reachedGoal ? "#fde047" : "#10b981", "#071a14", ow);
       }
       const pGoal = project3D([goal.x + 0.5 - HALF_W, 1.45, goal.z + 0.5 - HALF_H], viewProj, ow, oh);
-      if (pGoal) drawBadge(ovCtx, pGoal.x, pGoal.y, "GOAL (0)", "#f59e0b", "#1c1204", ow);
+      if (pGoal) drawBadge(ovCtx, pGoal.x, pGoal.y, lang === "pl" ? "META" : "GOAL", "#f59e0b", "#1c1204", ow);
     }
   }
 
@@ -556,6 +544,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     getActions(lang) {
       const pl = lang === "pl";
       return [
+        { id: "algorithm", label: methods[method] + " [T]", pressed: method === 0 },
         { id: "tool_wall", label: pl ? "Rysuj ściany" : "Paint Walls", pressed: tool === "wall" },
         { id: "tool_goal", label: pl ? "Przenieś Metę" : "Move Goal", pressed: tool === "goal" },
         { id: "autosolve", label: pl ? "Auto-Solve (Spacja)" : "Auto-Solve (Space)", pressed: !playerMode },
@@ -565,6 +554,12 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       ];
     },
     onAction(id) {
+      if (id === "algorithm") {
+        method = (method + 1) % methods.length;
+        if (playerMode) computeField();
+        else startAutoSolve();
+        requestHudRefresh?.();
+      }
       if (id === "tool_wall") tool = "wall";
       if (id === "tool_goal") tool = "goal";
       if (id === "autosolve") startAutoSolve();
@@ -573,6 +568,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (id === "numbers") showNumbers = !showNumbers;
     },
     onKeyDown(code, repeat) {
+      if (code === "KeyT" && !repeat) this.onAction("algorithm");
       if (code === "Space" && !repeat) startAutoSolve();
     },
     onPointerDown,
@@ -581,7 +577,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     getDebugState() {
       let wallCount = 0;
       for (let z = 1; z < MAZE_H - 1; z++) for (let x = 1; x < MAZE_W - 1; x++) if (grid[z][x] === "#") wallCount++;
-      return { playerMode, tool, pTile, stepsTaken, bestFromStart, wallCount, reachedGoal };
+      return { algorithm: methods[method], expanded: result.expanded, cost: result.found ? result.cost : null, playerMode, tool, pTile, stepsTaken, bestFromStart, wallCount, reachedGoal };
     },
     reset,
     update,

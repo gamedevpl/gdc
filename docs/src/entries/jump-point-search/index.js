@@ -1,3 +1,4 @@
+import { gridSearch } from "../../grid-search.js";
 // Entry #42: Jump Point Search (JPS) vs Classic A* — Playable 3D Open-Grid Pathfinding Race!
 // Implements BOTH true 8-directional no-corner-cutting Jump Point Search (Harabor & Grastien) AND
 // Classic A* on the exact same 18x12 arena, animating their live search waves in slow-mo so you watch
@@ -105,73 +106,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   // 1. Classic 8-Directional A* (strict no-corner-cutting)
   function solveAStar() {
-    const N = COLS * ROWS;
-    const gScore = new Float64Array(N).fill(Infinity);
-    const fScore = new Float64Array(N).fill(Infinity);
-    const parent = new Int32Array(N).fill(-1);
-    const closed = new Uint8Array(N);
-    const steps = [];
-
-    const sIdx = idxOf(start.c, start.r);
-    const gIdx = idxOf(goal.c, goal.r);
-    gScore[sIdx] = 0;
-    fScore[sIdx] = octile(start.c, start.r, goal.c, goal.r);
-    const open = [sIdx];
-
     const dirs = [
       [1, 0, D_ORTHO], [-1, 0, D_ORTHO], [0, 1, D_ORTHO], [0, -1, D_ORTHO],
       [1, 1, D_DIAG], [1, -1, D_DIAG], [-1, 1, D_DIAG], [-1, -1, D_DIAG],
     ];
 
-    let found = false;
-    while (open.length > 0) {
-      let bestI = 0;
-      for (let i = 1; i < open.length; i++) {
-        if (fScore[open[i]] < fScore[open[bestI]] - 1e-9 ||
-           (Math.abs(fScore[open[i]] - fScore[open[bestI]]) <= 1e-9 && gScore[open[i]] > gScore[open[bestI]])) {
-          bestI = i;
-        }
-      }
-      const cur = open.splice(bestI, 1)[0];
-      if (closed[cur]) continue;
-      closed[cur] = 1;
-      const cc = cur % COLS, cr = Math.floor(cur / COLS);
-      steps.push({ c: cc, r: cr });
-
-      if (cur === gIdx) { found = true; break; }
-
-      for (const [dc, dr, cost] of dirs) {
-        const nc = cc + dc, nr = cr + dr;
-        if (!isWalkable(nc, nr)) continue;
-        if (dc !== 0 && dr !== 0 && (!isWalkable(cc + dc, cr) || !isWalkable(cc, cr + dr))) continue;
-        const nIdx = idxOf(nc, nr);
-        if (closed[nIdx]) continue;
-        const tentG = gScore[cur] + cost;
-        if (tentG < gScore[nIdx] - 1e-9) {
-          parent[nIdx] = cur;
-          gScore[nIdx] = tentG;
-          fScore[nIdx] = tentG + octile(nc, nr, goal.c, goal.r);
-          if (!open.includes(nIdx)) open.push(nIdx);
-        }
-      }
-    }
-
-    const path = [];
-    if (found) {
-      let cur = gIdx;
-      while (cur !== -1) {
-        path.push(cellToWorld(cur % COLS, Math.floor(cur / COLS)));
-        cur = parent[cur];
-      }
-      path.reverse();
-    }
-    return {
-      found,
-      cost: found ? gScore[gIdx] : 0,
-      expanded: steps.length,
-      steps,
-      path,
-    };
+    return gridSearch({ cols: COLS, rows: ROWS, start, goal, isWalkable, dirs,
+      heuristic: octile, cellToWorld });
   }
 
   // 2. True 8-Directional Jump Point Search (Harabor & Grastien, strict no-corner-cutting!)
@@ -462,7 +403,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
     const jpsN = jpsRes?.expanded || 1;
     const astN = astarRes?.expanded || 1;
-    const speedup = (astN / Math.max(1, jpsN)).toFixed(1);
+    const nodeRatio = (astN / Math.max(1, jpsN)).toFixed(1);
     const shownSteps = Math.min(Math.floor(waveStep), (jpsOn ? jpsN : astN));
 
     if (viewProj) {
@@ -482,7 +423,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const mp = projectToScreen(viewProj, 0.0, 2.0, -0.6, cssW, cssH);
       if (mp) {
         const txt = jpsOn
-          ? (isPl ? `JPS: ${shownSteps}/${jpsN} WĘZŁÓW (${speedup}× SZYBCIEJ ✓)` : `JPS: ${shownSteps}/${jpsN} NODES (${speedup}× FEWER ✓)`)
+          ? (isPl ? `JPS: ${shownSteps}/${jpsN} WĘZŁÓW (${nodeRatio}× MNIEJ ✓)` : `JPS: ${shownSteps}/${jpsN} NODES (${nodeRatio}× FEWER ✓)`)
           : (isPl ? `A*: ZALEWA ${shownSteps}/${astN} PÓL! ✗` : `CLASSIC A*: FLOODING ${shownSteps}/${astN} TILES! ✗`);
         drawWorldPill(ctx, mp.x, mp.y, txt, jpsOn ? "#c084fc" : "#fb923c", cssW, cssH, isCompact ? 8.8 : 9.8);
       }
@@ -492,7 +433,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (isCompact) {
         drawMobilePill(
           ctx,
-          `${jpsOn ? `JPS: ${jpsN} nodes` : `A*: ${astN} nodes`} · ${speedup}× speedup`,
+          `${jpsOn ? `JPS: ${jpsN} nodes` : `A*: ${astN} nodes`} · ${nodeRatio}× fewer nodes`,
           jpsOn ? "#c084fc" : "#fb923c",
           cssW
         );
@@ -526,7 +467,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = "#ffffff";
         ctx.fillText(
-          `JPS: ${jpsN} nodes vs A*: ${astN} nodes · ${speedup}× speedup!`,
+          `JPS: ${jpsN} nodes vs A*: ${astN} nodes · ${nodeRatio}× fewer nodes!`,
           px + 18, py + 45.5, bw - 12
         );
 
@@ -587,10 +528,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         jpsOn = !jpsOn;
         recomputeSearch({ prewarm: 0 });
         audio?.ruleSwitch?.(jpsOn);
-        const speedup = ((astarRes?.expanded || 1) / Math.max(1, jpsRes?.expanded || 1)).toFixed(1);
+        const nodeRatio = ((astarRes?.expanded || 1) / Math.max(1, jpsRes?.expanded || 1)).toFixed(1);
         setBanner(
           jpsOn
-            ? `JUMP POINT SEARCH ON: ONLY ${jpsRes.expanded} NODES EXPANDED (${speedup}× FEWER THAN A*)!`
+            ? `JUMP POINT SEARCH ON: ONLY ${jpsRes.expanded} NODES EXPANDED (${nodeRatio}× FEWER THAN A*)!`
             : `CLASSIC A* OFF: EXPANDS ${astarRes.expanded} OPEN TILES FOR THE EXACT SAME PATH!`,
           jpsOn ? "#c084fc" : "#fb923c",
           2.2
@@ -706,7 +647,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         layoutIdx,
         jpsExpanded: jpsN,
         astarExpanded: astN,
-        speedup: Number((astN / Math.max(1, jpsN)).toFixed(2)),
+        nodeRatio: Number((astN / Math.max(1, jpsN)).toFixed(2)),
         jpsCost: Number((jpsRes?.cost || 0).toFixed(3)),
         astarCost: Number((astarRes?.cost || 0).toFixed(3)),
         waveDone,

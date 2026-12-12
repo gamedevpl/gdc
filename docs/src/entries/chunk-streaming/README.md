@@ -2,25 +2,27 @@
 
 # Chunk Streaming & Hysteresis
 
-**How open-world games stream terrain smoothly without hitching or thrashing when you step back and forth across a chunk border.**
+**Compare reloads along a boundary.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/chunk-streaming/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/chunk-streaming/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/chunk-streaming/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/chunk-streaming/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/chunk-streaming/">
-  <img src="../../../thumbs/chunk-streaming.jpg" alt="Chunk Streaming & Hysteresis — playable 3D WebGL2 mini-game" width="760">
+  <img src="../../../thumbs/chunk-streaming.jpg" alt="Chunk Streaming &amp; Hysteresis" width="760">
 </a>
 
-*World & Systems · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #46 · Two radii reduce repeated loads. A separate queue controls work per tick.*
 
 </div>
 
----
+## How it works
 
-## The hidden game-design trick
+Run the border test. Compare reloads when the eviction radius changes. Independently adjust the per-tick loading budget. The chart shows page frame intervals.
 
-Fly the Scout across the 9×9 voxel world (WASD / Click) or hit [V] Border-Oscillate Test! With Async + Hysteresis ON [T], chunks load inside the emerald inner ring and stay cached until you leave the amber outer ring — zero reloads, flat 8.3ms frame times. Turn [T] OFF for Sync No-Hysteresis thrashing and 48ms crimson hitches.
+## Algorithm
+
+Load when a chunk enters the inner ring and evict outside the outer ring. A separate queue can service the closest request first.
 
 ## Controls & what to try
 
@@ -28,13 +30,35 @@ Fly the Scout across the 9×9 voxel world (WASD / Click) or hit [V] Border-Oscil
 | --- | --- |
 | `WASD / Click` | Fly Scout |
 | `V` | Border Thrash Test |
-| `T` | Async + Hysteresis / Sync Thrash |
+| `T` | Toggle separate load and eviction radii |
 | `R` | Reset |
 | `Right-Drag` / `Scroll` | Orbit 3D diorama / zoom |
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
+| Queue | Limit admissions to one chunk per update |
+
+## Simplifications
+
+A 9×9 grid models residency in memory without real disk I/O. Frame intervals cover the page. The chart samples requestAnimationFrame intervals before the simulation step is clamped.
+
+## Tuned for the demo
+
+Compare radii of 2.10 and 2.85 chunks with a single threshold. The optional queue admits one load per update.
+
+## Production considerations
+
+Profile storage, decompression and upload separately.
+
+## What you learned
+
+Two radii reduce repeated loads. A separate queue controls work per tick.
+
+## Sources
+
+- [Epic Games, World Partition](https://dev.epicgames.com/documentation/en-us/unreal-engine/world-partition-in-unreal-engine)
+- [MDN, requestAnimationFrame](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame)
 
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`lag-mesh.js`](../../lag-mesh.js) — Shared procedural 3D character / prop mesh generator.

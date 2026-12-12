@@ -3,28 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Object Pooling vs GC Freeze Spikes — Game Design Codex | gamedev.pl</title>
-<meta name="description" content="Why bullet-hell games recycle a pre-allocated Object Pool instead of new/delete so Garbage Collection never freezes your frame rate.">
+<title>Object pooling and new allocations — Game Design Codex | gamedev.pl</title>
+<meta name="description" content="Compare object creation after startup. The pool reuses objects. Frame intervals cover the page and cannot identify GC.">
 <link rel="canonical" href="https://gamedevpl.github.io/gdc/object-pooling/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Game Design Codex — gamedev.pl">
 <meta property="og:url" content="https://gamedevpl.github.io/gdc/object-pooling/">
-<meta property="og:title" content="Object Pooling vs GC Freeze Spikes — Game Design Codex">
-<meta property="og:description" content="Why bullet-hell games recycle a pre-allocated Object Pool instead of new/delete so Garbage Collection never freezes your frame rate.">
+<meta property="og:title" content="Object pooling and new allocations — Game Design Codex">
+<meta property="og:description" content="Compare object creation after startup. The pool reuses objects. Frame intervals cover the page and cannot identify GC.">
 <meta property="og:image" content="https://gamedevpl.github.io/gdc/thumbs/object-pooling.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@plgamedev">
-<meta name="twitter:title" content="Object Pooling vs GC Freeze Spikes — Game Design Codex">
-<meta name="twitter:description" content="Why bullet-hell games recycle a pre-allocated Object Pool instead of new/delete so Garbage Collection never freezes your frame rate.">
+<meta name="twitter:title" content="Object pooling and new allocations — Game Design Codex">
+<meta name="twitter:description" content="Compare object creation after startup. The pool reuses objects. Frame intervals cover the page and cannot identify GC.">
 <meta name="twitter:image" content="https://gamedevpl.github.io/gdc/thumbs/object-pooling.jpg">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="stylesheet" href="../style.css?v=21">
+<link rel="stylesheet" href="../style.css?v=32">
 </head>
 <body>
 <main>
-  <canvas id="c" aria-label="Interactive 3D Object Pooling vs GC Freeze Spikes diorama"></canvas>
+  <canvas id="c" aria-label="Object pooling and new allocations"></canvas>
   <canvas id="ov" aria-hidden="true"></canvas>
 
   <header>
@@ -42,8 +42,8 @@
     <nav>
       <button id="catalogBtn" class="gdc-picker" type="button" aria-haspopup="dialog" aria-expanded="false">
         <span class="gdc-dot" id="pickerDot" aria-hidden="true"></span>
-        <span id="pickerName">Object Pooling vs GC Freeze Spikes</span>
-        <span class="gdc-count" id="pickerCount">20/47</span>
+        <span id="pickerName">Object pooling and new allocations</span>
+        <span class="gdc-count" id="pickerCount">#27</span>
         <span class="gdc-caret" aria-hidden="true">▾</span>
       </button>
       <button id="lang" type="button" aria-label="Switch language">PL</button>
@@ -85,6 +85,6 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=21"></script>
+<script type="module" src="../src/app.js?v=32"></script>
 </body>
 </html>

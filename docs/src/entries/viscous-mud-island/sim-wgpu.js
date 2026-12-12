@@ -1777,6 +1777,7 @@ export function createWebGpuIslandSim(device, glCanvas, { onLost } = {}) {
       return;
     }
     ping = 0;
+    readbackSeq++; // Discard any outstanding samples from the previous slope.
     stepCounter = 0;
     seedCpuSamplesFromInitial(init);
   }
@@ -1879,7 +1880,7 @@ export function createWebGpuIslandSim(device, glCanvas, { onLost } = {}) {
       const mySeq = ++readbackSeq;
       try {
         sampleReadBuf.mapAsync(GPUMapMode.READ).then(() => {
-          if (destroyed || lost) {
+          if (destroyed || lost || mySeq !== readbackSeq) {
             try { sampleReadBuf.unmap(); } catch {}
             readbackBusy = false;
             return;

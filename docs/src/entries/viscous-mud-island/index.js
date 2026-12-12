@@ -25,7 +25,7 @@ import {
   SPRING_POS,
   QUEST1_POS,
   QUEST2_POS,
-} from "./sim-wgpu.js?v=29";
+} from "./sim-wgpu.js?v=32";
 
 const CPU_N = 48; // [H] CPU fallback grid resolution (48x48 = 2,304 cells)
 const BRUSH_NAMES = ["mud", "water", "lava"];
@@ -98,6 +98,7 @@ function createCpuIslandSim() {
     aux.set(init.aux);
     flux.fill(0);
     fluxNext.fill(0);
+    tickCount = 0;
     updateMetrics();
   }
 
@@ -1101,7 +1102,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   // Shared game & visualization state
   const defaultCam = { yaw: 0.46, pitch: 0.54, dist: 18.6, targetX: -1.55, targetY: 0.88, targetZ: 0.30, fovDeg: 40 };
-  let mudOn = true;      // [T] Viscous Mud ON vs Rigid Stone OFF
+  let mudOn = true;      // [T] Viscous Mud ON vs Viscous Mud OFF
   let xray = false;      // [X] Flow / Sediment / Thermal X-Ray
   let sliceMode = false; // [C] Live Geological Cross-Section Slice
   let sliceZ = 0.6;      // K/L sweepable slice plane Z
@@ -1130,6 +1131,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let quest2PeakValley = new Float32Array(QUEST2_VALLEY_PROBES.length);
   let step2CottageSpawned = false;
   let toggledAB = false;
+  let replayAccumulator = 0;
   let replayTimer = 0;     // >0 while 3.5s guided A/B river carve replay is running
 
   let bannerText = "";
@@ -1509,12 +1511,12 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const primeDelta =
         cur.solidH > SEA_LEVEL + 0.06 &&
         cur.solidH < SEA_LEVEL + 1.55 &&
-        cur.slope < (mudOn ? 0.32 : 0.24) &&
+        cur.slope < 0.32 &&
         cur.water < 0.10 &&
         cur.lava < 0.008 &&
         (cur.mud > 0.012 || cur.veg > 0.18);
 
-      if (primeDelta) s.settleScore += dt * (mudOn ? 1.0 : 0.45);
+      if (primeDelta) s.settleScore += dt;
       else s.settleScore = Math.max(0, s.settleScore - dt * 1.4);
 
       if (s.settleScore > 2.6 && settlements.length < 12) {
@@ -1537,7 +1539,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const lavaHit = sm.lava > 0.022;
       // Starting coastal villages sit on raised stone plinths so gentle river runoff enriches them instead of drowning them
       const floodHit = sm.water > (b.isStarter ? 0.56 : 0.34) || sm.solidH < SEA_LEVEL - 0.02;
-      const canyonUndermined = sm.slope > (mudOn ? 0.88 : 0.38);
+      const canyonUndermined = sm.slope > 0.88;
 
       if (lavaHit || floodHit || canyonUndermined) {
         b.hp -= dt * (lavaHit ? 1.35 : floodHit ? 0.95 : 0.72);
@@ -1557,7 +1559,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         }
       } else {
         b.hp = Math.min(1, b.hp + dt * 0.35);
-        const fertileBoost = 0.55 + (sm.mud > 0.01 ? 0.65 : 0) + sm.veg * 0.55 + (mudOn ? 0.35 : -0.2);
+        const fertileBoost = 0.55 + (sm.mud > 0.01 ? 0.65 : 0) + sm.veg * 0.55;
         if (b.tier < 3 && fertileBoost > 0.25) {
           b.growth += dt * 0.14 * fertileBoost;
           if (b.growth >= 1.0) {
@@ -1829,6 +1831,18 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   // ---- Main Simulation Tick ----
   function update(dt, keys, pointer) {
+    // The solver takes a fixed number of substeps per tick. Feed it the same
+    // 210 brush positions over 3.5 s on both runs, independent of display Hz.
+    if (replayTimer <= 0) return tick(dt, keys, pointer);
+    const interval = 1 / 60;
+    replayAccumulator += dt;
+    while (replayAccumulator + 1e-9 >= interval && replayTimer > 0) {
+      replayAccumulator -= interval;
+      tick(interval, keys, pointer);
+    }
+  }
+
+  function tick(dt, keys, pointer) {
     if (pointer) pointerRef = pointer;
     const real = Math.min(dt, 1 / 24);
     time += real;
@@ -1867,7 +1881,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
     } else if (replayTimer > 0) {
       const prevReplay = replayTimer;
-      replayTimer = Math.max(0, replayTimer - real);
+      replayTimer = replayTimer <= real + 1e-9 ? 0 : replayTimer - real;
       const tNorm = clamp(1 - replayTimer / REPLAY_DUR, 0, 1);
       // Sweep a strong automated river stream down the exact same NE highland slope for 3.0s, then let it settle 0.5s
       if (tNorm < 0.86) {
@@ -1997,7 +2011,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           step: 1,
           total: 3,
           title: pl ? "Krok 1/3 · Zablokuj lawę!" : "Step 1/3 · Block the Lava!",
-          sub: pl ? "Przeciągnij LPM w złotym kręgu, by usypać tamę z błota" : "Left-drag on the golden ring to pile a protective mud dam",
+          sub: pl ? "Przeciągnij w złotym kręgu, by usypać tamę z błota" : "Left-drag on the golden ring to pile a protective mud dam",
           progress: questProgress,
           accent: "#fbbf24",
           done: false,
@@ -2008,7 +2022,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           step: 2,
           total: 3,
           title: pl ? "Krok 2/3 · Wyżłób rzekę!" : "Step 2/3 · Carve a River!",
-          sub: pl ? "Przeciągnij LPM w turkusowym kręgu — zazieleń dolinę" : "Left-drag on the turquoise ring to green the valley",
+          sub: pl ? "Przeciągnij w turkusowym kręgu — zazieleń dolinę" : "Left-drag on the turquoise ring to green the valley",
           progress: questProgress,
           accent: "#22d3ee",
           done: false,
@@ -2019,9 +2033,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         const subText = replayTimer > 0
           ? (mudOn
             ? (pl ? `Powtórka rzeki (Błoto WŁ) · Kanion ${cs}` : `Replaying carve (Mud ON) · Canyon ${cs}`)
-            : (pl ? `Powtórka rzeki (Skała WYŁ) · Kanion ${cs}` : `Replaying carve (Stone OFF) · Canyon ${cs}`))
+            : (pl ? `Powtórka rzeki (Błoto WYŁ) · Kanion ${cs}` : `Replaying carve (Mud OFF) · Canyon ${cs}`))
           : (mudOn
-            ? (pl ? `Błoto: Miękka delta · Kanion ${cs} · LPM rzeźb` : `Mud: Soft Delta · Canyon ${cs} · L-drag sculpt`)
+            ? (pl ? `Błoto: Miękka delta · Kanion ${cs} · Przeciągnij` : `Mud: Soft Delta · Canyon ${cs} · Drag to sculpt`)
             : (pl ? `Skała: Ostry kanion · ${cs} · [T] porównaj` : `Stone: Sharp Canyon · ${cs} · [T] compare`));
         drawMissionPill(ctx, {
           step: 3,
@@ -2133,13 +2147,15 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     monsoonTimer = 0;
     sculpting = false;
     seedSettlers();
+    replayAccumulator = 0;
+    time = 0;
     replayTimer = REPLAY_DUR;
     audio?.ruleSwitch?.(mudOn);
     audio?.waterRipple?.();
     setBanner(
       mudOn
         ? (lastLang === "pl" ? "POWTÓRKA: LEPKIE BŁOTO WŁ — MIĘKKA DELTA" : "REPLAY CARVE · VISCOUS MUD ON (SOFT DELTA)")
-        : (lastLang === "pl" ? "POWTÓRKA: SZTYWNA SKAŁA WYŁ — OSTRY KANION" : "REPLAY CARVE · RIGID STONE OFF (SHARP CANYON)"),
+        : (lastLang === "pl" ? "POWTÓRKA: LEPKIE BŁOTO WYŁ — OSTRY KANION" : "REPLAY CARVE · VISCOUS MUD OFF (SHARP CANYON)"),
       mudOn ? "#34d399" : "#fb923c",
       2.4
     );
@@ -2205,7 +2221,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           id: "toggle-mud",
           label: mudOn
             ? (pl ? "Lepkie błoto: WŁ [T]" : "Viscous Mud: ON [T]")
-            : (pl ? "Sztywna skała: WYŁ [T]" : "Rigid Stone: OFF [T]"),
+            : (pl ? "Lepkie błoto: WYŁ [T]" : "Viscous Mud: OFF [T]"),
           pressed: mudOn,
         },
         {
@@ -2244,7 +2260,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         setBanner(
           mudOn
             ? (lastLang === "pl" ? "LEPKIE BŁOTO WŁ — MIĘKKIE DOLINY I DELTY" : "VISCOUS MUD ON — SOFT VALLEYS & DELTAS")
-            : (lastLang === "pl" ? "SZTYWNA SKAŁA WYŁ — OSTRE KANIONY SIATKI" : "RIGID STONE OFF — RAZOR GRID CANYONS"),
+            : (lastLang === "pl" ? "LEPKIE BŁOTO WYŁ — OSTRE KANIONY SIATKI" : "VISCOUS MUD OFF — RAZOR GRID CANYONS"),
           mudOn ? "#34d399" : "#fb923c",
           2.0
         );
@@ -2378,6 +2394,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         brush: BRUSH_NAMES[brushIdx],
         sliceOn: sliceMode,
         settlements: settlements.length,
+        replaying: replayTimer > 0,
         canyonScore: sim.metrics.canyonScore,
         lavaRockPct: sim.metrics.lavaRockPct,
         questStep,

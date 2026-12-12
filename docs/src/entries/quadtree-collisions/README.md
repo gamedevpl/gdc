@@ -1,26 +1,28 @@
 <div align="center">
 
-# Quadtree & Spatial Hashing
+# Quadtree and pair testing
 
-**How games handle 100+ live collisions at 120 FPS: recursively splitting crowded quadrants instead of O(n²) every-pair checks.**
+**Compare the number of pair tests.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/quadtree-collisions/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/quadtree-collisions/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/quadtree-collisions/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/quadtree-collisions/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/quadtree-collisions/">
-  <img src="../../../thumbs/quadtree-collisions.jpg" alt="Quadtree & Spatial Hashing — playable 3D WebGL2 mini-game" width="760">
+  <img src="../../../thumbs/quadtree-collisions.jpg" alt="Quadtree and pair testing" width="760">
 </a>
 
-*Pathfinding & Crowds · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #19 · Spatial subdivision prunes candidate pairs. Building the tree has a cost too.*
 
 </div>
 
----
+## How it works
 
-## The hidden game-design trick
+Cluster the drones. Watch density affect the number of candidate pairs. The ratio compares test counts.
 
-Click anywhere (or press [V] for a Crowd Vortex) to pull 96 plasma drones into a dense cluster and watch the cyan Quadtree cells subdivide deeper on the fly while empty corners cost 0 checks! Toggle [T] to Brute-Force O(n²) to unleash the shocking crimson all-pairs web (4,560 checks every single frame!).
+## Algorithm
+
+A quadtree recursively partitions space and reduces candidate pairs before detailed overlap tests.
 
 ## Controls & what to try
 
@@ -34,7 +36,27 @@ Click anywhere (or press [V] for a Crowd Vortex) to pull 96 plasma drones into a
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
 
+## Simplifications
+
+One arena uses a fixed population. The counter excludes index construction.
+
+## Tuned for the demo
+
+Move the same population of 96 agents between a crowd and a distributed layout.
+
+## Production considerations
+
+Profile rebuilds and dense clusters and verify contacts against brute force.
+
+## What you learned
+
+Spatial subdivision prunes candidate pairs. Building the tree has a cost too.
+
+## Sources
+
+- [Robert Nystrom, Spatial Partition](https://gameprogrammingpatterns.com/spatial-partition.html)
+
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`quad-mesh.js`](../../quad-mesh.js) — Shared procedural 3D character / prop mesh generator.

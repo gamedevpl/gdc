@@ -146,11 +146,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
     if (!document.body.classList.contains("no-hud")) {
       const savedPct = Math.round(((maxTris - activeTris) / maxTris) * 100);
-      const estFps = Math.min(144, Math.round(144 - (activeTris / maxTris) * 112));
       if (isCompact) {
         drawMobilePill(
           ctx,
-          `${lodOn ? `LOD -${savedPct}% TRIS` : "NO LOD (100%)"} · ${activeTris.toLocaleString()}t · ~${estFps} FPS`,
+          `${lodOn ? `LOD -${savedPct}% TRIS` : "NO LOD (100%)"} · ${activeTris.toLocaleString()}t`,
           lodOn ? "#a855f7" : "#f87171",
           cssW
         );
@@ -176,7 +175,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.beginPath(); ctx.roundRect(px + 12, py + 34, Math.max(10, bw * (activeTris / maxTris)), 16, 4); ctx.fill();
         ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = "#ffffff";
-        ctx.fillText(`GPU TRIS: ${activeTris.toLocaleString()} / ${maxTris.toLocaleString()} (~${estFps} FPS)`, px + 18, py + 45.5, bw - 12);
+        ctx.fillText(`MODEL TRIS: ${activeTris.toLocaleString()} / ${maxTris.toLocaleString()}`, px + 18, py + 45.5, bw - 12);
 
         ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = "#4ade80";

@@ -1,7 +1,4 @@
-// Entry #26: Behavior Trees vs Spaghetti FSM — Playable 3D Castle Vault Guard AI!
-// Live visual Behavior Tree node graph in top-right HUD synchronized with the 3D Guard Knight:
-// Root Selector (?) cleanly prioritizes [1] Low HP -> Flee & Heal, [2] Intruder -> Chase, [3] Patrol
-// vs a brittle FSM that gets deadlocked on missing recovery transitions!
+// #26 Equivalent guard policies. X adds an optional alarm between recovery and pursuit.
 import { clamp } from "../../gl-utils.js";
 import { createStudioRenderer, pushBox, projectToScreen, drawWorldPill, drawBanner, drawMobilePill } from "../../studio-gl.js";
 import { getHitboxMeshes } from "../../hitbox-mesh.js";
@@ -46,14 +43,40 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const defaultCam = { yaw: 0.0, pitch: 0.74, dist: 16.5, targetX: 0.0, targetY: 0.5, targetZ: 0.0, fovDeg: 40 };
 
   let time = 0;
-  let btOn = true; // ON: Clean Priority Behavior Tree | OFF: Broken Spaghetti FSM!
+  let btOn = true, alarm = false, switches = 0;
+  // This flat FSM has one directed edge per possible change. The selector only
+  // needs one ordered leaf per condition. Counts describe these implementations.
+  const tests = {
+    HEAL: s => s.heal,
+    ALARM: s => s.alarm,
+    CHASE: s => s.sees,
+    PATROL: () => true,
+  };
+  function policy(states) {
+    return {
+      states,
+      edges: Object.fromEntries(states.map(from => [from, states.filter(to => to !== from)])),
+    };
+  }
+  const normal = policy(["HEAL", "CHASE", "PATROL"]);
+  const extended = policy(["HEAL", "ALARM", "CHASE", "PATROL"]);
+  const current = () => alarm ? extended : normal;
+  function decide(state, input) {
+    const { states, edges } = current();
+    if (btOn) return states.find(to => tests[to](input));
+    // Keep an eligible state unless a higher-priority outgoing guard fires.
+    for (const to of edges[state] || states) {
+      if (tests[state](input) && states.indexOf(to) > states.indexOf(state)) return state;
+      if (tests[to](input)) return to;
+    }
+    return state;
+  }
   let userInteracted = false;
 
   const guard = {
     x: -2.2, z: 1.8, yaw: 0, hp: 100,
-    activeBranch: "PATROL", // HEAL | CHASE | PATROL | FSM_STUCK
+    activeBranch: "PATROL", // HEAL | CHASE | PATROL
     wpIdx: 0,
-    fsmDeadlocked: false,
     healFlash: 0,
   };
 
@@ -70,7 +93,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   function reset() {
     time = 0;
     guard.x = -2.2; guard.z = 1.6; guard.yaw = 0.4; guard.hp = 100;
-    guard.activeBranch = "PATROL"; guard.wpIdx = 0; guard.fsmDeadlocked = false; guard.healFlash = 0;
+    guard.activeBranch = "PATROL"; guard.wpIdx = 0; alarm = false; switches = 0; guard.healFlash = 0;
     rogue.x = 4.6; rogue.z = -2.4; rogue.yaw = -1.6; rogue.walkPhase = 0; rogue.autoRaidT = 1.6;
     bannerTimer = 0;
   }
@@ -78,17 +101,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   function damageGuard({ silent = false } = {}) {
     guard.hp = 22;
-    if (!btOn) guard.fsmDeadlocked = true;
     if (!silent) audio?.playerHurt?.();
-    if (!silent) {
-      setBanner(
-        btOn
-          ? "GUARD AT 22% HP! BRANCH #1 [FLEE & HEAL] PREEMPTS CHASE CLEANLY ✓"
-          : "FSM BUG! INTERRUPTED MID-CHASE → MISSING TRANSITION EDGE (DEADLOCKED ✗)",
-        btOn ? "#4ade80" : "#f87171",
-        2.2
-      );
-    }
   }
 
   function update(dt) {
@@ -100,7 +113,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     const distRG = Math.hypot(rogue.x - guard.x, rogue.z - guard.z);
     let rgx = Math.cos(time * 0.55) * 4.4 + 1.4;
     let rgz = Math.sin(time * 0.72) * 2.6;
-    if (distRG < 2.2 && !guard.fsmDeadlocked && guard.activeBranch === "CHASE") {
+    if (distRG < 2.2 && guard.activeBranch === "CHASE") {
       // Rogue darts away from chasing guard
       const ax = rogue.x - guard.x, az = rogue.z - guard.z;
       const al = Math.hypot(ax, az) || 1;
@@ -116,33 +129,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       rogue.walkPhase += dt * 9.0;
     }
 
-    // 2. Guard AI Evaluation: Clean Behavior Tree Selector vs Broken Spaghetti FSM!
-    const seesRogue = Math.hypot(rogue.x - guard.x, rogue.z - guard.z) < 5.6;
-
-    if (btOn) {
-      guard.fsmDeadlocked = false;
-      // Top-down Priority Selector (?):
-      // Branch 1: Sequence [HP < 40% (or currently healing < 98%)] -> Go To Shrine & Heal
-      // Branch 2: Sequence [See Rogue] -> Chase Rogue
-      // Branch 3: Fallback -> Patrol Vault Waypoints
-      if (guard.hp < 40 || (guard.activeBranch === "HEAL" && guard.hp < 98)) {
-        guard.activeBranch = "HEAL";
-      } else if (seesRogue) {
-        guard.activeBranch = "CHASE";
-      } else {
-        guard.activeBranch = "PATROL";
-      }
-    } else {
-      // Broken FSM: taking damage mid-chase triggers an unhandled transition -> stuck in FSM_STUCK!
-      if (guard.hp < 40) guard.fsmDeadlocked = true;
-      if (guard.fsmDeadlocked) {
-        guard.activeBranch = "FSM_STUCK";
-      } else if (seesRogue) {
-        guard.activeBranch = "CHASE";
-      } else {
-        guard.activeBranch = "PATROL";
-      }
-    }
+    const next = decide(guard.activeBranch, {
+      heal: guard.hp < 40 || (guard.activeBranch === "HEAL" && guard.hp < 98),
+      alarm,
+      sees: Math.hypot(rogue.x - guard.x, rogue.z - guard.z) < 5.6,
+    });
+    if (next !== guard.activeBranch) switches++;
+    guard.activeBranch = next;
 
     // 3. Execute Leaf Action
     if (guard.activeBranch === "HEAL") {
@@ -177,19 +170,28 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         guard.yaw = Math.atan2(dx, dz);
       }
     } else {
-      // FSM_STUCK: Guard spins helplessly in place due to missing transition edge!
-      guard.yaw += dt * 4.5;
+      // Alarm: keep position and face the intruder.
+      guard.yaw = Math.atan2(rogue.x - guard.x, rogue.z - guard.z);
     }
   }
 
   function drawTreeDiagram(ctx, px, py, bw) {
     // Crisp Live Behavior Tree Node Graph inside the top-right HUD!
     const rootX = px + bw * 0.5, rootY = py + 42;
-    const branches = [
-      { id: "HEAL",   lbl: "1. HEAL",   sub: "HP<40%", x: px + bw * 0.17, col: "#4ade80" },
-      { id: "CHASE",  lbl: "2. CHASE",  sub: "SAW?",   x: px + bw * 0.50, col: "#fbbf24" },
-      { id: "PATROL", lbl: "3. PATROL", sub: "LOOP",   x: px + bw * 0.83, col: "#38bdf8" },
-    ];
+    const { states, edges } = current();
+    if (!btOn) {
+      ctx.font = "700 10px monospace";
+      ctx.textAlign = "left";
+      states.forEach((state,i) => {
+        ctx.fillStyle = state === guard.activeBranch ? "#facc15" : "#b2c7dc";
+        ctx.fillText(`${state} → ${edges[state].join(" · ")}`, px + 6, py + 40 + i * 21, bw - 12);
+      });
+      return;
+    }
+    const branches = states.map((id,i) => ({
+      id, lbl: id, sub: { HEAL: "HP<40", ALARM: "X", CHASE: "SEEN", PATROL: "LOOP" }[id],
+      x: px + bw * (i + 0.5) / states.length, col: "#4ade80",
+    }));
     const childY = py + 86;
 
     // Edges from Root Selector (?) to 3 Sequence/Leaf branches
@@ -207,7 +209,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     ctx.beginPath(); ctx.roundRect(rootX - 52, rootY - 11, 104, 22, 5); ctx.fill(); ctx.stroke();
     ctx.font = "800 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.fillStyle = "#ffffff"; ctx.textAlign = "center";
-    ctx.fillText(btOn ? "SELECTOR (?)" : "BROKEN FSM ✗", rootX, rootY + 3.5);
+    ctx.fillText("SELECTOR (?)", rootX, rootY + 3.5);
 
     // 3 Child Branch Nodes
     for (const b of branches) {
@@ -243,10 +245,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const gp = projectToScreen(viewProj, guard.x, 2.25, guard.z, cssW, cssH);
       if (gp) {
         const map = {
-          HEAL:      { t: isPl ? `BT #1: LECZENIE (${Math.round(guard.hp)}% HP) ✓` : `BT #1: FLEE & HEAL (${Math.round(guard.hp)}% HP) ✓`, c: "#4ade80" },
-          CHASE:     { t: isPl ? "BT #2: POŚCIG ZA INTRUZEM" : "BT #2: CHASE INTRUDER", c: "#fbbf24" },
-          PATROL:    { t: isPl ? "BT #3: PATROL SKARBCA" : "BT #3: VAULT PATROL", c: "#38bdf8" },
-          FSM_STUCK: { t: isPl ? "FSM DEADLOCK! (BRAK PRZEJŚCIA!) ✗" : "FSM DEADLOCK! (MISSING EDGE!) ✗", c: "#f87171" },
+          HEAL:      { t: isPl ? `LECZENIE (${Math.round(guard.hp)}% HP) ✓` : `FLEE & HEAL (${Math.round(guard.hp)}% HP) ✓`, c: "#4ade80" },
+          CHASE:     { t: isPl ? "POŚCIG ZA INTRUZEM" : "CHASE INTRUDER", c: "#fbbf24" },
+          PATROL:    { t: isPl ? "PATROL SKARBCA" : "VAULT PATROL", c: "#38bdf8" },
+          ALARM: { t: isPl ? "ALARM · WARTA" : "ALARM · HOLD", c: "#ff9348" },
         };
         const m = map[guard.activeBranch] || map.PATROL;
         drawWorldPill(ctx, gp.x, gp.y, m.t, m.c, cssW, cssH, isCompact ? 9 : 10.5);
@@ -258,7 +260,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         drawMobilePill(
           ctx,
           `${btOn ? `BT: ${guard.activeBranch}` : `FSM: ${guard.activeBranch}`} · HP ${Math.round(guard.hp)}%`,
-          guard.fsmDeadlocked ? "#f87171" : "#10b981",
+          "#10b981",
           cssW
         );
       } else {
@@ -268,14 +270,14 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         const bw = panelW - 24;
         ctx.save();
         ctx.fillStyle = "rgba(10, 16, 26, 0.90)";
-        ctx.strokeStyle = guard.fsmDeadlocked ? "rgba(248, 113, 113, 0.85)" : "rgba(16, 185, 129, 0.82)";
+        ctx.strokeStyle = "rgba(16, 185, 129, 0.82)";
         ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.roundRect(px, py, panelW, panelH, 10); ctx.fill(); ctx.stroke();
 
         ctx.font = "800 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "left";
-        ctx.fillStyle = guard.fsmDeadlocked ? "#f87171" : "#34d399";
-        ctx.fillText(btOn ? "BEHAVIOR TREE · PRIORITY SELECTOR" : "SPAGHETTI FSM · FRAGILE TRANSITIONS!", px + 12, py + 20, bw);
+        ctx.fillStyle = "#34d399";
+        ctx.fillText(btOn ? `BT · ${current().states.length} ${isPl ? "gałęzie" : "branches"}` : `FSM · ${Object.values(current().edges).flat().length} ${isPl ? "przejść" : "edges"}`, px + 12, py + 20, bw);
 
         drawTreeDiagram(ctx, px + 12, py + 6, bw);
 
@@ -283,7 +285,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.fillStyle = guard.hp < 40 ? "#fca5a5" : "#4ade80";
         ctx.fillText(isPl ? `HP Strażnika: ${Math.round(guard.hp)}% · Stan: ${guard.activeBranch}` : `Guard HP: ${Math.round(guard.hp)}% · Node: ${guard.activeBranch}`, px + 12, py + 132, bw);
         ctx.fillStyle = "#fde047";
-        ctx.fillText(isPl ? "V = Zrań do 22% HP (przerwanie gałęzią #1!)" : "V = Damage to 22% HP (Branch #1 preempts!)", px + 12, py + 152, bw);
+        ctx.fillText((isPl ? "Zmiany stanu " : "State changes ") + switches + " · X = alarm", px + 12, py + 152, bw);
         ctx.fillStyle = "#67e8f9";
         ctx.fillText(isPl ? "Klik = Przenieś Intruza · T = BT / FSM" : "Click = Move Rogue · T = Behavior Tree / FSM", px + 12, py + 172, bw);
         ctx.restore();
@@ -298,7 +300,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     getActions(lang) {
       const pl = lang === "pl";
       return [
-        { id: "toggle-bt", label: btOn ? (pl ? "Behavior Tree: WŁ [T]" : "Behavior Tree: ON [T]") : (pl ? "Zeputy FSM (Deadlock) [T]" : "Broken FSM (Deadlock) [T]"), pressed: btOn },
+        { id: "toggle-bt", label: btOn ? (pl ? "Behavior Tree: WŁ [T]" : "Behavior Tree: ON [T]") : (pl ? "Maszyna stanów [T]" : "State machine [T]"), pressed: btOn },
+        { id: "alarm", label: alarm ? "− Alarm [X]" : "+ Alarm [X]", pressed: alarm },
         { id: "hurt", label: pl ? "Zrań Strażnika (22% HP) [V]" : "Damage Guard (22% HP) [V]", pressed: guard.hp < 40 },
       ];
     },
@@ -307,14 +310,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (id === "toggle-bt") {
         btOn = !btOn;
         audio?.ruleSwitch?.(btOn);
-        if (!btOn) damageGuard({ silent: true });
-        setBanner(
-          btOn
-            ? "BEHAVIOR TREE ON: CLEAN PRIORITY PREEMPTION & AUTO-RECOVERY!"
-            : "SPAGHETTI FSM OFF: INTERRUPT CAUSES MISSING TRANSITION DEADLOCK!",
-          btOn ? "#4ade80" : "#f87171",
-          2.0
-        );
+        setBanner(btOn ? "BT · SELECTOR" : "FSM · TRANSITIONS");
+      } else if (id === "alarm") {
+        alarm = !alarm;
       } else if (id === "hurt") {
         damageGuard({ silent: false });
       }
@@ -322,7 +320,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     },
     onKeyDown(code, repeat) {
       if (repeat) return;
-      if (code === "KeyT") this.onAction("toggle-bt");
+      if (code === "KeyX") this.onAction("alarm");
+      else if (code === "KeyT") this.onAction("toggle-bt");
       else if (code === "KeyV") this.onAction("hurt");
     },
     onClickWorld(world, { button } = {}) {
@@ -335,9 +334,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     },
     update,
     render(w, h, cam, ovCtx, cssW, cssH, lang) {
-      const gTint = guard.fsmDeadlocked
-        ? [1.0, 0.22, 0.28, 0.72]
-        : (guard.healFlash > 0.05 ? [0.16, 0.98, 0.56, guard.healFlash * 0.65] : [1, 1, 1, 0]);
+      const gTint = (guard.healFlash > 0.05 ? [0.16, 0.98, 0.56, guard.healFlash * 0.65] : [1, 1, 1, 0]);
       const meshes = [
         { gpu: guardGpu, x: guard.x, y: 0.0, z: guard.z, yaw: guard.yaw, scale: 1.12, animMode: 0, tint: gTint },
         { gpu: rogueGpu, x: rogue.x, y: 0.0, z: rogue.z, yaw: rogue.yaw, animA: rogue.walkPhase, animB: 1.0, scale: 1.02, animMode: 2, tint: [0.96, 0.36, 0.22, 0.32] },
@@ -350,7 +347,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           // Healing Shrine aura
           fx.ringXZ(SHRINE_POS.x, 0.08, SHRINE_POS.z, 1.35, [0.16, 0.96, 0.58, 0.72]);
           // Guard vision / aggro circle
-          fx.ringXZ(guard.x, 0.06, guard.z, 2.2, guard.fsmDeadlocked ? [1.0, 0.22, 0.28, 0.78] : [0.22, 0.88, 1.0, 0.35]);
+          fx.ringXZ(guard.x, 0.06, guard.z, 2.2, [0.22, 0.88, 1.0, 0.35]);
           // Patrol square dashed lines
           for (let i = 0; i < WAYPOINTS.length; i++) {
             const a = WAYPOINTS[i], b = WAYPOINTS[(i + 1) % WAYPOINTS.length];
@@ -364,7 +361,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       drawOverlay(ovCtx, cssW, cssH, viewProj, lang);
     },
     getDebugState() {
-      return { btOn, activeBranch: guard.activeBranch, hp: Math.round(guard.hp), fsmDeadlocked: guard.fsmDeadlocked };
+      return { btOn, activeBranch: guard.activeBranch, hp: Math.round(guard.hp), alarm, switches, branches: current().states.length, edges: Object.values(current().edges).flat().length };
     },
   };
 }

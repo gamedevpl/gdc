@@ -1,7 +1,7 @@
-// Entry #13: Procedural Dungeon Generation (BSP + MST) — Playable 3D Torchlit Crypt Generator!
-// Studio Overhaul: Live 4-Stage Animated Generation Sequence (1. BSP Slices -> 2. Carve Rooms -> 3. MST Corridors ->
+// Entry #13: Procedural Dungeon Generation (BSP + TREE) — Playable 3D Torchlit Crypt Generator!
+// Studio Overhaul: Live 4-Stage Animated Generation Sequence (1. BSP Slices -> 2. Carve Rooms -> 3. Tree corridors ->
 // 4. Flood-Fill Verified ✓) + crisp 3D World-Space Callout Pills ("START", "BOSS EXIT ✓", "OVERLAP COLLISION!",
-// "ISOLATED — NO EXIT ✗") so every visitor understands BSP + MST vs Pure Random in 2 seconds!
+// "ISOLATED — NO EXIT ✗") so every visitor understands BSP + TREE vs Pure Random in 2 seconds!
 import { clamp } from "../../gl-utils.js";
 import { createDungeonRenderer, D_COLS, D_ROWS, D_TILE, dTileToWorld } from "./dungeon-renderer.js";
 
@@ -64,7 +64,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let rooms = [];
   let torches = [];
   let bspLines = [];
-  let mstEdges = [];
+  let corridorEdges = [];
   let reachableSet = new Set();
   let pathList = [];
   let pathSet = new Set();
@@ -140,7 +140,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     rooms = [];
     torches = [];
     bspLines = [];
-    mstEdges = [];
+    corridorEdges = [];
     overlappingRooms = 0;
     overlapMarker = null;
 
@@ -175,7 +175,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           rightRm = splitNode(cut, y, x + w - cut, h, depth + 1);
         }
         carveCorridor(leftRm.cx, leftRm.cy, rightRm.cx, rightRm.cy);
-        mstEdges.push({ c0: leftRm.cx, r0: leftRm.cy, c1: rightRm.cx, r1: rightRm.cy });
+        corridorEdges.push({ c0: leftRm.cx, r0: leftRm.cy, c1: rightRm.cx, r1: rightRm.cy });
         return rng() < 0.5 ? leftRm : rightRm;
       }
       splitNode(1, 1, D_COLS - 2, D_ROWS - 2, 0);
@@ -205,7 +205,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
       for (let i = 0; i < 3 && i + 1 < rooms.length - 1; i++) {
         carveCorridor(rooms[i].cx, rooms[i].cy, rooms[i + 1].cx, rooms[i + 1].cy);
-        mstEdges.push({ c0: rooms[i].cx, r0: rooms[i].cy, c1: rooms[i + 1].cx, r1: rooms[i + 1].cy });
+        corridorEdges.push({ c0: rooms[i].cx, r0: rooms[i].cy, c1: rooms[i + 1].cx, r1: rooms[i + 1].cy });
       }
     }
 
@@ -298,7 +298,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
                 ? (isPl ? "KROK 1/4 · PODZIAŁ BSP (CIĘCIA MAPY)" : "STEP 1/4 · BSP SPACE SLICES")
                 : genStage === 2
                   ? (isPl ? "KROK 2/4 · WYDRĄŻ POKOJE (0 KOLIZJI)" : "STEP 2/4 · CARVE ROOMS (0 OVERLAPS)")
-                  : (isPl ? "KROK 3/4 · POŁĄCZ KORYTARZE (DRZEWO MST)" : "STEP 3/4 · LINK CORRIDORS (SPANNING TREE)"))
+                  : (isPl ? "KROK 3/4 · POŁĄCZ KORYTARZE (DRZEWO)" : "STEP 3/4 · LINK CORRIDORS (SPANNING TREE)"))
             : (genStage === 2
                 ? (isPl ? "LOSOWE POKOJE · KOLIZJE!" : "RANDOM ROOMS · OVERLAPS!")
                 : (isPl ? "LOSOWE KORYTARZE · ODCINA WYSPY!" : "RANDOM LINKS · ISOLATED ISLANDS!"));
@@ -350,7 +350,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const py = Math.max(54, Math.round(hdrBottom) + 6);
       if (isCompact) {
         const pill = bspMode
-          ? (isPl ? `BSP + MST · ${rooms.length} pokoi · 100% PRZEJŚCIE` : `BSP + MST · ${rooms.length} rooms · 100% SOLVABLE`)
+          ? (isPl ? `BSP + TREE · ${rooms.length} pokoi · 100% PRZEJŚCIE` : `BSP + TREE · ${rooms.length} rooms · 100% SOLVABLE`)
           : (isPl ? `LOSOWE · Odcięte: ${isolatedRooms} · WYJŚCIE ZABLOK.` : `RANDOM · Isolated: ${isolatedRooms} · UNSOLVABLE!`);
         ctx.save();
         ctx.font = "800 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -375,7 +375,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.font = "800 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "left";
         ctx.fillStyle = bspMode ? "#d8b4fe" : "#fca5a5";
-        ctx.fillText(bspMode ? `BSP + MST · SEED #${seed} (STEP ${genStage}/4)` : `PURE RANDOM · SEED #${seed}`, px + 12, py + 21);
+        ctx.fillText(bspMode ? `BSP + TREE · SEED #${seed} (STEP ${genStage}/4)` : `PURE RANDOM · SEED #${seed}`, px + 12, py + 21);
 
         ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = exitReachable ? "#4ade80" : "#f87171";
@@ -420,7 +420,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       return [
         { id: "new-seed", label: pl ? "Nowy Loch [Spacja]" : "New Seed [Space]", pressed: false },
         { id: "replay-steps", label: pl ? "Powtórz 4 Kroki [V]" : "Replay 4 Steps [V]", pressed: genStage < 4 },
-        { id: "toggle-mode", label: bspMode ? (pl ? "Algorytm: BSP + MST [T]" : "Algo: BSP + MST [T]") : (pl ? "Algorytm: Losowy [T]" : "Algo: Pure Random [T]"), pressed: bspMode },
+        { id: "toggle-mode", label: bspMode ? (pl ? "Algorytm: BSP + TREE [T]" : "Algo: BSP + TREE [T]") : (pl ? "Algorytm: Losowy [T]" : "Algo: Pure Random [T]"), pressed: bspMode },
         { id: "toggle-graph", label: showGraph ? (pl ? "Drzewo BSP: WŁ [X]" : "BSP Tree: ON [X]") : (pl ? "Drzewo BSP: WYŁ [X]" : "BSP Tree: OFF [X]"), pressed: showGraph },
       ];
     },
@@ -429,7 +429,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         seed = (seed * 73 + 19) % 997 + 1;
         generate({ animate: true });
         audio?.wallClick?.(true);
-        setBanner(bspMode ? `BSP + MST SEED #${seed} · WATCH 4 STEPS!` : `PURE RANDOM #${seed} · ISOLATED ISLANDS!`, bspMode ? "#c084fc" : "#ef4444", 1.8);
+        setBanner(bspMode ? `BSP + TREE SEED #${seed} · WATCH 4 STEPS!` : `PURE RANDOM #${seed} · ISOLATED ISLANDS!`, bspMode ? "#c084fc" : "#ef4444", 1.8);
       } else if (id === "replay-steps") {
         genTime = 0;
         genStage = bspMode ? 1 : 2;
@@ -438,7 +438,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         bspMode = !bspMode;
         generate({ animate: true });
         audio?.ruleSwitch?.(bspMode);
-        setBanner(bspMode ? "BSP + MST: 0 OVERLAPS, 100% CONNECTED!" : "PURE RANDOM: OVERLAPS & UNREACHABLE EXIT!", bspMode ? "#4ade80" : "#ef4444", 2.0);
+        setBanner(bspMode ? "BSP + TREE: 0 OVERLAPS, 100% CONNECTED!" : "PURE RANDOM: OVERLAPS & UNREACHABLE EXIT!", bspMode ? "#4ade80" : "#ef4444", 2.0);
       } else if (id === "toggle-graph") {
         showGraph = !showGraph;
       }
@@ -455,7 +455,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     update,
     render(w, h, cam, ovCtx, cssW, cssH, lang) {
       const { viewProj } = renderer.render(w, h, cam, {
-        time, version, genStage, grid, torches, bspLines, mstEdges, reachableSet, pathSet, delver, start, exit, exitReachable, showGraph,
+        time, version, genStage, grid, torches, bspLines, corridorEdges, reachableSet, pathSet, delver, start, exit, exitReachable, showGraph,
       });
       drawOverlay(ovCtx, cssW, cssH, viewProj, lang);
     },

@@ -4,27 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Level of Detail (LOD) &amp; Impostors — Game Design Codex | gamedev.pl</title>
-<meta name="description" content="How open worlds draw vast valleys at 144 FPS: swapping distant 964-tri castles down to 148 tris, 24 tris, and 2-tri billboards.">
+<meta name="description" content="Watch the valley triangle count. Distant substitutes reduce triangle count. Frame-time effects need profiling.">
 <link rel="canonical" href="https://gamedevpl.github.io/gdc/lod-billboards/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Game Design Codex — gamedev.pl">
 <meta property="og:url" content="https://gamedevpl.github.io/gdc/lod-billboards/">
 <meta property="og:title" content="Level of Detail (LOD) &amp; Impostors — Game Design Codex">
-<meta property="og:description" content="How open worlds draw vast valleys at 144 FPS: swapping distant 964-tri castles down to 148 tris, 24 tris, and 2-tri billboards.">
+<meta property="og:description" content="Watch the valley triangle count. Distant substitutes reduce triangle count. Frame-time effects need profiling.">
 <meta property="og:image" content="https://gamedevpl.github.io/gdc/thumbs/lod-billboards.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@plgamedev">
 <meta name="twitter:title" content="Level of Detail (LOD) &amp; Impostors — Game Design Codex">
-<meta name="twitter:description" content="How open worlds draw vast valleys at 144 FPS: swapping distant 964-tri castles down to 148 tris, 24 tris, and 2-tri billboards.">
+<meta name="twitter:description" content="Watch the valley triangle count. Distant substitutes reduce triangle count. Frame-time effects need profiling.">
 <meta name="twitter:image" content="https://gamedevpl.github.io/gdc/thumbs/lod-billboards.jpg">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="stylesheet" href="../style.css?v=21">
+<link rel="stylesheet" href="../style.css?v=32">
 </head>
 <body>
 <main>
-  <canvas id="c" aria-label="Interactive 3D Level of Detail (LOD) &amp; Impostors diorama"></canvas>
+  <canvas id="c" aria-label="Level of Detail (LOD) &amp; Impostors"></canvas>
   <canvas id="ov" aria-hidden="true"></canvas>
 
   <header>
@@ -43,7 +43,7 @@
       <button id="catalogBtn" class="gdc-picker" type="button" aria-haspopup="dialog" aria-expanded="false">
         <span class="gdc-dot" id="pickerDot" aria-hidden="true"></span>
         <span id="pickerName">Level of Detail (LOD) &amp; Impostors</span>
-        <span class="gdc-count" id="pickerCount">22/47</span>
+        <span class="gdc-count" id="pickerCount">#25</span>
         <span class="gdc-caret" aria-hidden="true">▾</span>
       </button>
       <button id="lang" type="button" aria-label="Switch language">PL</button>
@@ -85,6 +85,6 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=21"></script>
+<script type="module" src="../src/app.js?v=32"></script>
 </body>
 </html>

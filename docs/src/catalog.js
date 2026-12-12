@@ -6,97 +6,19 @@ export const CODEX_CATEGORIES = [
   { id: "ai", en: "Enemy & Race AI", pl: "AI Przeciwników" },
   { id: "crowds", en: "Pathfinding & Crowds", pl: "Nawigacja i Roje" },
   { id: "systems", en: "World & Systems", pl: "Świat i Systemy" },
+  { id: "physics", en: "Physics", pl: "Fizyka" },
+  { id: "graphics", en: "Rendering", pl: "Rendering" },
+  { id: "network", en: "Networking", pl: "Sieć" },
+  { id: "economy", en: "Economy", pl: "Ekonomia" },
+  { id: "generation", en: "Procedural worlds", pl: "Generowanie świata" },
 ];
 
 export const CODEX_ENTRIES = [
   {
-    id: "viscous-mud-island",
-    accent: "#38bdf8",
-    category: "systems",
-    usesDigitKeys: true,
-    thumb: "thumbs/viscous-mud-island.jpg",
-    module: "./entries/viscous-mud-island/index.js",
-    title: {
-      en: "Viscous Mud Sediment: Smooth Rivers & Basalt Dams",
-      pl: "Lepki muł: gładkie rzeki i bazaltowe tamy",
-    },
-    kicker: {
-      en: "TERRAIN FLUIDS · WEBGPU + CPU · #48",
-      pl: "SYMULACJA TERENU · WEBGPU + CPU · #48",
-    },
-    question: {
-      en: "How does one honey-like mud rule turn jagged grid canyons into meandering rivers, basalt dams, and flat deltas where settlers build?",
-      pl: "Jak jedna reguła lepkiego mułu zamienia kanciaste kaniony w meandrujące rzeki, bazaltowe tamy i płaskie delty, na których rosną wioski?",
-    },
-    note: {
-      en: "Follow 3 quick steps on the volcanic island: pile a mud dam across the lava gully, carve a river down to the bay, then replay the exact same carve with [T] flipped to compare soft mud deltas against sharp grid canyons.",
-      pl: "Przejdź 3 szybkie kroki na wulkanicznej wyspie: usyp tamę z mułu przed lawą, wyżłób rzekę do zatoki, a potem odtwórz ten sam przekop z przełączonym [T], by porównać miękkie delty z kanciastym kanionem.",
-    },
-    hint: {
-      en: "Drag on Island = Sculpt · Right-Drag = Orbit · T = Mud vs Stone",
-      pl: "Przeciągnij po wyspie = Rzeźb · PPM = Kamera · T = Muł vs Skała",
-    },
-  },
-  {
-    id: "creature-mirror-mind",
-    accent: "#fb7185",
-    category: "ai",
-    usesDigitKeys: true,
-    thumb: "thumbs/creature-mirror-mind.jpg",
-    module: "./entries/creature-mirror-mind/index.js",
-    title: {
-      en: "Teaching a Creature: Per-Target Opinions vs Global Penalty",
-      pl: "Tresura stwora: opinie per cel kontra jedna kara",
-    },
-    kicker: {
-      en: "LEARNING AI · PLAYABLE MINI-GAME #49",
-      pl: "AI, KTÓRE SIĘ UCZY · GRYWALNA MINI-GRA #49",
-    },
-    question: {
-      en: "How can a creature generalize from two slaps to skip even unseen friendly towns — without learning to stop attacking everything?",
-      pl: "Jak stwór może uogólnić dwa klapsy, by omijać nawet niewidziane wcześniej własne wioski — bez zablokowania się na wszelkie ataki?",
-    },
-    note: {
-      en: "Slap the guardian beast twice at your village and watch it generalize to skip your unseen outpost too, while still raiding weak raiders. Flip [T] OFF to one global penalty and slap twice — its motivation collapses completely.",
-      pl: "Daj wielkiemu stworowi dwa klapsy przy swojej wiosce — uogólni regułę i ominie też twój niewidziany wcześniej posterunek, dalej atakując słaby obóz wroga. Wyłącz [T] na jedną globalną karę i daj dwa klapsy — straci chęć do wszystkiego.",
-    },
-    hint: {
-      en: "Click Beast = Slap / Pet · Right-Drag = Orbit · T = Tree AI ON/OFF",
-      pl: "Kliknij stwora = Klaps / Pogłaszcz · PPM = Kamera · T = Drzewo AI",
-    },
-  },
-  {
-    id: "parallel-god-universes",
-    accent: "#d946ef",
-    category: "systems",
-    usesDigitKeys: true,
-    thumb: "thumbs/parallel-god-universes.jpg",
-    module: "./entries/parallel-god-universes/index.js",
-    title: {
-      en: "Mana Price Ladder vs Free Powers on Twin Islands",
-      pl: "Drabinka cen many kontra darmowe moce na dwóch wyspach",
-    },
-    kicker: {
-      en: "GOD GAME ECONOMY · PLAYABLE MINI-GAME #50",
-      pl: "EKONOMIA GOD GAME · GRYWALNA MINI-GRA #50",
-    },
-    question: {
-      en: "Why must god powers escalate from Quake to Volcano to Armageddon and draw mana only from settled towns — instead of letting you spam disasters freely?",
-      pl: "Czemu boskie moce muszą drożeć od Trzęsienia przez Wulkan po Armagedon i brać manę tylko od osiadłych miast — zamiast pozwalać spamować katastrofami za darmo?",
-    },
-    note: {
-      en: "Your mirrored god hand strikes two twin islands at once. Cast Volcanoes to watch mana pacing save one island while free spam turns its twin into a crater, then save up 52 mana for an earned Armageddon. Press [T] to swap sides.",
-      pl: "Twoja lustrzana ręka boga uderza jednocześnie w dwie bliźniacze wyspy. Rzucaj wulkany, by zobaczyć jak limit many ratuje jedną wyspę, podczas gdy darmowy spam niszczy drugą, a potem uzbieraj 52 many na Armagedon. [T] zamienia strony.",
-    },
-    hint: {
-      en: "Click Either Island = Mirrored Cast · T = Swap Sides",
-      pl: "Klik na dowolnej wyspie = Lustrzana moc · T = Zamień strony",
-    },
-  },
-  {
     id: "god-game-sabotage-lab",
+    number: 51,
     accent: "#84cc16",
-    category: "systems",
+    category: "economy",
     usesDigitKeys: true,
     thumb: "thumbs/god-game-sabotage-lab.jpg",
     module: "./entries/god-game-sabotage-lab/index.js",
@@ -109,12 +31,12 @@ export const CODEX_ENTRIES = [
       pl: "ANATOMIA GATUNKU · GRYWALNA MINI-GRA #51",
     },
     question: {
-      en: "What actually holds a god game together — and how fast does the magic die when you pull out mana limits, terrain economy, or add wait-timers?",
-      pl: "Co naprawdę trzyma god game w całości — i jak szybko magia znika, gdy wyłączysz limity many, ekonomię terenu albo dodasz timery oczekiwania?",
+      en: "Change one rule at a time and observe outcomes.",
+      pl: "Zmieniaj po jednej regule i obserwuj skutki.",
     },
     note: {
-      en: "First play a healthy god game by flattening a hill to grow your town. Then pull the red sabotage breakers one by one to watch infinite lightning and mobile wait-timers ruin the island.",
-      pl: "Najpierw pobaw się zdrowym god gamem: spłaszcz wzgórze, by wyrosła wioska. Potem przełączaj czerwone bezpieczniki sabotażu i patrz, jak nieskończone pioruny i mobilne timery niszczą grę.",
+      en: "Flatten a hill. Change a single rule and try the power yourself. Compare population, cost and the pace of growth.",
+      pl: "Spłaszcz wzgórze. Zmień jedną zasadę i samodzielnie sprawdź działanie mocy. Porównaj populację, koszt i tempo rozwoju osady.",
     },
     hint: {
       en: "Drag = Sculpt · Click = Cast · T = Restore / Sabotage All",
@@ -122,7 +44,123 @@ export const CODEX_ENTRIES = [
     },
   },
   {
+    id: "parallel-god-universes",
+    number: 50,
+    accent: "#d946ef",
+    category: "economy",
+    usesDigitKeys: true,
+    thumb: "thumbs/parallel-god-universes.jpg",
+    module: "./entries/parallel-god-universes/index.js",
+    title: {
+      en: "Mana costs on twin islands",
+      pl: "Cena many na bliźniaczych wyspach",
+    },
+    kicker: {
+      en: "GOD GAME ECONOMY · PLAYABLE MINI-GAME #50",
+      pl: "EKONOMIA GOD GAME · GRYWALNA MINI-GRA #50",
+    },
+    question: {
+      en: "Compare surviving settlements after each attempt.",
+      pl: "Porównaj liczbę osad po każdej próbie.",
+    },
+    note: {
+      en: "Tap three times. The next target is selected automatically. Each successful cast has identical effects on either island. Watch when mana runs out.",
+      pl: "Dotknij wyspy trzy razy. Cel zmienia się automatycznie. Obie wyspy otrzymują identyczny efekt udanego użycia. Sprawdź, kiedy zaczyna brakować many.",
+    },
+    hint: {
+      en: "Click Either Island = Mirrored Cast · T = Swap Sides",
+      pl: "Klik na dowolnej wyspie = Lustrzana moc · T = Zamień strony",
+    },
+  },
+  {
+    id: "creature-mirror-mind",
+    number: 49,
+    accent: "#fb7185",
+    category: "ai",
+    usesDigitKeys: true,
+    thumb: "thumbs/creature-mirror-mind.jpg",
+    module: "./entries/creature-mirror-mind/index.js",
+    title: {
+      en: "Creature training and decision trees",
+      pl: "Tresura stwora i drzewo decyzji",
+    },
+    kicker: {
+      en: "LEARNING AI · PLAYABLE MINI-GAME #49",
+      pl: "AI, KTÓRE SIĘ UCZY · GRYWALNA MINI-GRA #49",
+    },
+    question: {
+      en: "Switch training targets and inspect the split.",
+      pl: "Zmień cel treningu i sprawdź podział.",
+    },
+    note: {
+      en: "Rate the creature at both villages. Watch for the first split. In the sandbox use Teach to select a target and try learning a different rule.",
+      pl: "Oceń zachowanie stwora przy obu wioskach. Sprawdź, kiedy drzewo podzieli przykłady. Po przejściu do piaskownicy wybierz cel przyciskiem „Ucz” i zmień regułę.",
+    },
+    hint: {
+      en: "Click Beast = Slap / Pet · Right-Drag = Orbit · T = Tree AI ON/OFF",
+      pl: "Kliknij stwora = Klaps / Pogłaszcz · PPM = Kamera · T = Drzewo AI",
+    },
+  },
+  {
+    id: "viscous-mud-island",
+    number: 48,
+    accent: "#38bdf8",
+    category: "generation",
+    usesDigitKeys: true,
+    thumb: "thumbs/viscous-mud-island.jpg",
+    module: "./entries/viscous-mud-island/index.js",
+    title: {
+      en: "Viscous Mud Sediment: Smooth Rivers & Basalt Dams",
+      pl: "Lepki muł: gładkie rzeki i bazaltowe tamy",
+    },
+    kicker: {
+      en: "TERRAIN FLUIDS · WEBGPU + CPU · #48",
+      pl: "SYMULACJA TERENU · WEBGPU + CPU · #48",
+    },
+    question: {
+      en: "Compare replays on the same slope.",
+      pl: "Porównaj powtórki na tym samym zboczu.",
+    },
+    note: {
+      en: "Build a dam, carve a river and replay one stroke on both materials. Higher canyon scores mean sharper edges. Settlements use identical thresholds in both modes.",
+      pl: "Usyp tamę, wyżłób rzekę i odtwórz ten sam ruch na dwóch podłożach. Wyższy wskaźnik kanionu oznacza ostrzejsze krawędzie. Osady mają te same progi w obu trybach.",
+    },
+    hint: {
+      en: "Drag on Island = Sculpt · Right-Drag = Orbit · T = Mud vs Stone",
+      pl: "Przeciągnij po wyspie = Rzeźb · PPM = Kamera · T = Muł vs Skała",
+    },
+  },
+  {
+    id: "soft-body-punch",
+    number: 47,
+    accent: "#f97316",
+    category: "physics",
+    thumb: "thumbs/soft-body-punch.jpg",
+    module: "./entries/soft-body-punch/index.js",
+    title: {
+      en: "Soft-Body Punch",
+      pl: "Cios w miękkie ciało",
+    },
+    kicker: {
+      en: "COMBAT FEEL · PLAYABLE MINI-GAME #47",
+      pl: "FEEL WALKI · GRYWALNA MINI-GRA #47",
+    },
+    question: {
+      en: "Watch deformation in slow motion.",
+      pl: "Obserwuj odkształcenie w zwolnionym tempie.",
+    },
+    note: {
+      en: "Tap the model. Compare a canned animation with a finite-element simulation. Try X-ray and slow motion. This is an illustrative game model.",
+      pl: "Dotknij modelu. Porównaj animację z symulacją siatki elementów skończonych. Włącz prześwietlenie i spowolnienie. To model poglądowy do gier.",
+    },
+    hint: {
+      en: "T · Physics / X · X-ray / V · Speed",
+      pl: "T · Fizyka / X · Prześwietlenie / V · Tempo",
+    },
+  },
+  {
     id: "chunk-streaming",
+    number: 46,
     accent: "#22c55e",
     category: "systems",
     thumb: "thumbs/chunk-streaming.jpg",
@@ -136,22 +174,23 @@ export const CODEX_ENTRIES = [
       pl: "OTWARTY ŚWIAT · GRYWALNA MINI-GRA #46",
     },
     question: {
-      en: "How open-world games stream terrain smoothly without hitching or thrashing when you step back and forth across a chunk border.",
-      pl: "Jak gry z otwartym światem doczytują teren bez ścinek i migotania, gdy cofasz się o krok przez granicę chunka.",
+      en: "Compare reloads along a boundary.",
+      pl: "Porównaj liczbę przeładowań na granicy.",
     },
     note: {
-      en: "Fly the Scout across the 9×9 voxel world (WASD / Click) or hit [V] Border-Oscillate Test! With Async + Hysteresis ON [T], chunks load inside the emerald inner ring and stay cached until you leave the amber outer ring — zero reloads, flat 8.3ms frame times. Turn [T] OFF for Sync No-Hysteresis thrashing and 48ms crimson hitches.",
-      pl: "Leć Zwiadowcą nad światem 9×9 (WASD / Klik) lub odpal [V] Test Granicy! Z Async + Histerezą [T] chunki ładują się w zielonym pierścieniu i czekają do bursztynowego pierścienia wyładowania — zero ścinek. Wyłącz [T], by zobaczyć synchroniczne migotanie i 48 ms zacięcia klatek.",
+      en: "Run the border test. Compare reloads when the eviction radius changes. Independently adjust the per-tick loading budget. The chart shows page frame intervals.",
+      pl: "Włącz test granicy. Porównaj przeładowania po zmianie promienia usuwania. Osobno zmień limit ładowania na krok. Wykres pokazuje odstępy klatek strony.",
     },
     hint: {
-      en: "WASD / Click = Fly Scout · V = Border Thrash Test · T = Async + Hysteresis / Sync Thrash · R = Reset",
-      pl: "WASD / Klik = Lot Zwiadowcą · V = Test Granicy · T = Async + Histereza / Sync · R = Reset",
+      en: "T · Hysteresis / V · Border test / WASD · Move",
+      pl: "T · Histereza / V · Test granicy / WASD · Ruch",
     },
   },
   {
     id: "structural-collapse",
+    number: 45,
     accent: "#f97316",
-    category: "systems",
+    category: "physics",
     thumb: "thumbs/structural-collapse.jpg",
     module: "./entries/structural-collapse/index.js",
     title: {
@@ -177,8 +216,9 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "snapshot-interpolation",
+    number: 44,
     accent: "#38bdf8",
-    category: "systems",
+    category: "network",
     thumb: "thumbs/snapshot-interpolation.jpg",
     module: "./entries/snapshot-interpolation/index.js",
     title: {
@@ -204,8 +244,9 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "rollback-netcode",
+    number: 43,
     accent: "#f43f5e",
-    category: "systems",
+    category: "network",
     thumb: "thumbs/rollback-netcode.jpg",
     module: "./entries/rollback-netcode/index.js",
     title: {
@@ -231,6 +272,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "jump-point-search",
+    number: 42,
     accent: "#c084fc",
     category: "crowds",
     thumb: "thumbs/jump-point-search.jpg",
@@ -244,12 +286,12 @@ export const CODEX_ENTRIES = [
       pl: "SZYBKI PATHFINDING · GRYWALNA MINI-GRA #42",
     },
     question: {
-      en: "How JPS skips symmetric open-space tiles and leaps straight to forced-neighbor corners, finding the exact A* shortest path 10× faster.",
-      pl: "Jak JPS przeskakuje symetryczne otwarte pola aż do narożników ścian, znajdując tę samą ścieżkę co A* nawet 10× szybciej.",
+      en: "Compare route costs and node counts.",
+      pl: "Porównaj koszty tras i liczbę węzłów.",
     },
     note: {
-      en: "Click any open tile on the 18×12 plaza to race the pathfinder in slow motion (or press [V] to swap wall layouts)! With JPS ON [T], violet laser rays jump across empty space and expand only ~20 forced-neighbor Jump Points. Switch [T] to Classic A* to watch the search flood 150+ tiles for the exact same route.",
-      pl: "Kliknij dowolny kafelek planszy 18×12, by obejrzeć wyścig przeszukiwania w zwolnionym tempie (lub [V] zmień układ murów)! Z JPS [T] fioletowe promienie przeskakują puste przestrzenie w ~20 węzłach. Przełącz [T] na klasyczne A*, by zobaczyć zalanie 150+ pól dla tej samej trasy.",
+      en: "Switch goal or layout. Compare route costs and node expansions for JPS and A*. Cells scanned within a jump are excluded from the count.",
+      pl: "Zmień cel lub planszę. Porównaj koszt tras oraz liczbę rozwiniętych węzłów JPS i A*. Licznik pomija pola skanowane wewnątrz skoku.",
     },
     hint: {
       en: "Click = Move Goal & Replay Wave · V = Swap Walls · T = JPS / Classic A* · R = Reset",
@@ -258,6 +300,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "formation-slots",
+    number: 41,
     accent: "#60a5fa",
     category: "crowds",
     thumb: "thumbs/formation-slots.jpg",
@@ -285,6 +328,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "navmesh-funnel",
+    number: 40,
     accent: "#34d399",
     category: "crowds",
     thumb: "thumbs/navmesh-funnel.jpg",
@@ -312,6 +356,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "sound-propagation",
+    number: 39,
     accent: "#22d3ee",
     category: "ai",
     thumb: "thumbs/sound-propagation.jpg",
@@ -339,6 +384,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "offscreen-courtesy",
+    number: 38,
     accent: "#eab308",
     category: "ai",
     thumb: "thumbs/offscreen-courtesy.jpg",
@@ -366,6 +412,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "influence-maps",
+    number: 37,
     accent: "#f43f5e",
     category: "ai",
     thumb: "thumbs/influence-maps.jpg",
@@ -393,6 +440,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "goap-planner",
+    number: 36,
     accent: "#a855f7",
     category: "ai",
     thumb: "thumbs/goap-planner.jpg",
@@ -420,6 +468,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "recoil-patterns",
+    number: 35,
     accent: "#fb923c",
     category: "feel",
     thumb: "thumbs/recoil-patterns.jpg",
@@ -447,6 +496,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "ledge-mantle",
+    number: 34,
     accent: "#10b981",
     category: "feel",
     thumb: "thumbs/ledge-mantle.jpg",
@@ -474,33 +524,35 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "fixed-timestep",
+    number: 33,
     accent: "#ef4444",
-    category: "feel",
+    category: "physics",
     thumb: "thumbs/fixed-timestep.jpg",
     module: "./entries/fixed-timestep/index.js",
     title: {
-      en: "Fixed Timestep vs Frame-Rate dt Bugs",
-      pl: "Stały Krok Fizyki (Fixed dt) kontra Błędy FPS",
+      en: "Physics steps and collision detection",
+      pl: "Krok fizyki i wykrywanie kolizji",
     },
     kicker: {
       en: "ENGINE LOOP · PLAYABLE MINI-GAME #33",
       pl: "PĘTLA SILNIKA · GRYWALNA MINI-GRA #33",
     },
     question: {
-      en: "Why tying physics directly to frame delta-time lets players tunnel through walls at 15 FPS or jump half as high at 144 FPS.",
-      pl: "Czemu uzależnienie fizyki od surowego dt klatki pozwala przenikać przez ściany w 15 FPS i psuje wysokość skoku w 144 FPS.",
+      en: "At 15 Hz compare point and segment tests.",
+      pl: "Przy 15 Hz porównaj test punktu i odcinka.",
     },
     note: {
-      en: "Compare both lanes side-by-side while cycling frame rate with [V] (15 / 30 / 60 / 144 FPS) and jumping with Space! With Fixed 1/60s Accumulator ON [T], jump arcs and thin-wall collisions stay 100% identical at every FPS. Turn [T] OFF for Raw Frame dt and watch 15 FPS overshoot right through the laser wall!",
-      pl: "Porównaj oba tory przy zmianie klatkażu [V] (15 / 30 / 60 / 144 FPS) i skoku Spacją! Ze Stałym Krokiem 1/60s [T] łuk skoku i kolizja ze ścianą są identyczne niezależnie od FPS. Wyłącz [T] na surowe dt i zobacz, jak w 15 FPS biegacz przenika przez laserową ścianę!",
+      en: "Both lanes use identical equations. Compare a fixed step with the emulated frame interval. Change collision sampling or shift the start by 15 cm.",
+      pl: "Oba tory używają tych samych równań. Porównaj stały krok i krok zależny od symulowanego FPS. Zmień test kolizji lub przesuń start o 15 cm.",
     },
     hint: {
-      en: "Space = Sync Jump · V = Cycle 15/30/60/144 FPS · T = Fixed dt / Raw Frame dt · R = Reset",
-      pl: "Spacja = Wspólny Skok · V = Zmień FPS · T = Stały Krok / Surowe dt · R = Reset",
+      en: "T · Step / C · Collision / V · Simulated FPS",
+      pl: "T · Krok / C · Kolizja / V · Symulowane FPS",
     },
   },
   {
     id: "variable-jump",
+    number: 32,
     accent: "#f59e0b",
     category: "feel",
     thumb: "thumbs/variable-jump.jpg",
@@ -528,6 +580,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "corner-correction",
+    number: 31,
     accent: "#38bdf8",
     category: "feel",
     thumb: "thumbs/corner-correction.jpg",
@@ -555,6 +608,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "step-up-slopes",
+    number: 30,
     accent: "#ec4899",
     category: "feel",
     thumb: "thumbs/step-up-slopes.jpg",
@@ -582,6 +636,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "steering-avoidance",
+    number: 29,
     accent: "#f97316",
     category: "crowds",
     thumb: "thumbs/steering-avoidance.jpg",
@@ -609,6 +664,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "fog-of-war",
+    number: 28,
     accent: "#06b6d4",
     category: "crowds",
     thumb: "thumbs/fog-of-war.jpg",
@@ -636,63 +692,66 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "object-pooling",
+    number: 27,
     accent: "#f59e0b",
     category: "systems",
     thumb: "thumbs/object-pooling.jpg",
     module: "./entries/object-pooling/index.js",
     title: {
-      en: "Object Pooling vs GC Freeze Spikes",
-      pl: "Object Pooling kontra Zacięcia GC",
+      en: "Object pooling and new allocations",
+      pl: "Pula obiektów i nowe alokacje",
     },
     kicker: {
       en: "MEMORY PERF · PLAYABLE MINI-GAME #27",
       pl: "WYDAJNOŚĆ PAMIĘCI · GRYWALNA MINI-GRA #27",
     },
     question: {
-      en: "Why bullet-hell games recycle a pre-allocated Object Pool instead of new/delete so Garbage Collection never freezes your frame rate.",
-      pl: "Czemu gry bullet-hell recyklingują gotową pulę obiektów zamiast new/delete, żeby Garbage Collector nigdy nie zamrażał FPS-ów.",
+      en: "Compare object creation after startup.",
+      pl: "Porównaj tworzenie obiektów po starcie.",
     },
     note: {
-      en: "Watch the turret fire 140 plasma orbs while recycled shots zip back into the golden Pool Rack on the right (0 heap allocations, flat 8.3ms oscilloscope)! Toggle [T] to new/delete mode (or hit [V] Bullet Storm) and watch heap garbage climb to 100% — triggering real 195ms Stop-The-World crimson GC freezes!",
-      pl: "Patrz, jak wieżyczka strzela 140 kulami, a zużyte pociski wracają do złotej Puli po prawej (0 alokacji, płaski wykres 8.3 ms)! Przełącz [T] na new/delete (albo [V] Burzę Pocisków) i zobacz, jak pełna sterta wywołuje realne 195 ms zacinki Garbage Collectora.",
+      en: "Increase the load and switch modes. Count new orb objects after pool setup. The chart measures page frame intervals. It cannot identify garbage collection.",
+      pl: "Zwiększ obciążenie i zmień tryb. Liczymy obiekty kul utworzone po przygotowaniu puli. Wykres mierzy odstępy między klatkami strony. Nie wykrywa zdarzeń GC.",
     },
     hint: {
-      en: "T = Object Pool / new-delete GC · V = Bullet Storm 2.5× · R = Reset",
-      pl: "T = Object Pool / new-delete GC · V = Burza Pocisków 2.5× · R = Reset",
+      en: "T · Pool / New objects · V · Load",
+      pl: "T · Pula / Nowe obiekty · V · Obciążenie",
     },
   },
   {
     id: "behavior-trees",
+    number: 26,
     accent: "#10b981",
     category: "ai",
     thumb: "thumbs/behavior-trees.jpg",
     module: "./entries/behavior-trees/index.js",
     title: {
-      en: "Behavior Trees vs Spaghetti FSM",
-      pl: "Drzewa Zachowań (Behavior Trees)",
+      en: "Behavior tree and state machine",
+      pl: "Drzewo zachowań i maszyna stanów",
     },
     kicker: {
       en: "HIERARCHICAL AI · PLAYABLE MINI-GAME #26",
       pl: "HIERARCHIA AI · GRYWALNA MINI-GRA #26",
     },
     question: {
-      en: "Why modern game AI uses clean priority Selector trees that interrupt & recover gracefully instead of fragile state-machine spaghetti.",
-      pl: "Czemu nowoczesne AI w grach używa czystych drzew decyzyjnych z priorytetami zamiast kruchej plątaniny stanów FSM.",
+      en: "Add an alarm and compare priorities.",
+      pl: "Dodaj alarm i porównaj priorytety.",
     },
     note: {
-      en: "Watch the live Behavior Tree graph in the top-right HUD light up in sync with the 3D Vault Guard (Root Selector → 1. Heal → 2. Chase → 3. Patrol)! Click to move the Intruder or press [V] to drop the Guard to 22% HP — Branch #1 cleanly preempts Chase, heals up, and resumes. Switch [T] to Broken FSM to trigger a missing-edge deadlock!",
-      pl: "Obserwuj żywy graf Drzewa Zachowań w prawym górnym rogu sprzężony ze Strażnikiem 3D (Selector → 1. Leczenie → 2. Pościg → 3. Patrol)! Kliknij, by przestawić Intruza lub wciśnij [V] (22% HP) — gałąź #1 czysto przerywa pościg i wraca po uleczeniu. Włącz [T] zepsuty FSM, by wywołać deadlock!",
+      en: "Enable the alarm and compare the transition graph with the selector. Reduce health to 22% in each mode and see what takes priority.",
+      pl: "Dodaj alarm. Porównaj graf przejść i selektor. W obu trybach obniż HP strażnika do 22% i sprawdź, co ma pierwszeństwo.",
     },
     hint: {
-      en: "Click = Move Intruder · V = Damage Guard (22% HP) · T = Behavior Tree / Broken FSM · R = Reset",
-      pl: "Klik = Przenieś Intruza · V = Zrań Strażnika (22% HP) · T = Behavior Tree / Zepsuty FSM · R = Reset",
+      en: "T · BT / FSM · X · Alarm · V · 22% HP",
+      pl: "T · BT / FSM · X · Alarm · V · 22% HP",
     },
   },
   {
     id: "lod-billboards",
     youtubeUrl: "https://www.youtube.com/shorts/hOUrDx42y3M",
+    number: 25,
     accent: "#a855f7",
-    category: "systems",
+    category: "graphics",
     thumb: "thumbs/lod-billboards.jpg",
     module: "./entries/lod-billboards/index.js",
     title: {
@@ -704,12 +763,12 @@ export const CODEX_ENTRIES = [
       pl: "OPTYMALIZACJA SIATEK · GRYWALNA MINI-GRA #25",
     },
     question: {
-      en: "How open worlds draw vast valleys at 144 FPS: swapping distant 964-tri castles down to 148 tris, 24 tris, and 2-tri billboards.",
-      pl: "Jak otwarte światy trzymają 144 FPS: zamieniając dalekie zamki z 964 trójkątów na 148, 24 i w końcu płaski 2-trójkątowy billboard.",
+      en: "Watch the valley triangle count.",
+      pl: "Obserwuj liczbę trójkątów w dolinie.",
     },
     note: {
-      en: "Drive the 3D camera down the Alpine Valley with W/S (or click [V] to frame all 4 tiers at once) and watch the real Blender LOD meshes swap live across concentric distance rings — cutting ~75% of all GPU triangles! Toggle [T] LOD OFF to draw every distant keep at full LOD0 detail.",
-      pl: "Jedź kamerą 3D przez dolinę (W/S albo kliknij [V], by zobaczyć wszystkie 4 poziomy naraz) i patrz na żywą podmianę modeli z Blendera (LOD0 → LOD1 → LOD2 → Billboard), tnącą ~75% trójkątów GPU! Wyłącz LOD [T], żeby narysować wszystko w pełnym detalu.",
+      en: "Move the camera. Watch detailed models give way to simpler meshes and billboards. The counter estimates triangles from selected assets.",
+      pl: "Zmieniaj odległość kamery. Obserwuj zamianę modeli na uproszczone wersje i billboardy. Licznik szacuje liczbę trójkątów na podstawie wybranych modeli.",
     },
     hint: {
       en: "W/S / Click = Drive Camera · V = Show All 4 Tiers · T = LOD ON/OFF · X = Color-Code Tiers",
@@ -718,8 +777,9 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "client-prediction",
+    number: 24,
     accent: "#38bdf8",
-    category: "systems",
+    category: "network",
     thumb: "thumbs/client-prediction.jpg",
     module: "./entries/client-prediction/index.js",
     title: {
@@ -746,6 +806,7 @@ export const CODEX_ENTRIES = [
   {
     id: "ik-foot-placement",
     youtubeUrl: "https://www.youtube.com/shorts/zf_NC2MWcvc",
+    number: 23,
     accent: "#2dd4bf",
     category: "feel",
     thumb: "thumbs/ik-foot-placement.jpg",
@@ -773,6 +834,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "camera-spring-arm",
+    number: 22,
     accent: "#eab308",
     category: "feel",
     thumb: "thumbs/camera-spring-arm.jpg",
@@ -800,6 +862,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "animation-cancel",
+    number: 21,
     accent: "#ec4899",
     category: "feel",
     thumb: "thumbs/animation-cancel.jpg",
@@ -827,39 +890,41 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "utility-ai",
+    number: 20,
     accent: "#f59e0b",
     category: "ai",
     thumb: "thumbs/utility-ai.jpg",
     module: "./entries/utility-ai/index.js",
     title: {
-      en: "Utility AI (Sims / NPC Needs)",
-      pl: "Utility AI (Potrzeby NPC jak w Simsach)",
+      en: "Utility AI and hysteresis",
+      pl: "Utility AI i histereza",
     },
     kicker: {
       en: "DECISION AI · PLAYABLE MINI-GAME #20",
       pl: "AI DECYZJI · GRYWALNA MINI-GRA #20",
     },
     question: {
-      en: "How NPCs balance Hunger, Sleep & Wolf Danger smoothly using Utility Curves + Hysteresis instead of thrashing in if/else loops.",
-      pl: "Jak NPC płynnie godzi Głód, Sen i ucieczkę przed Wilkiem krzywymi Utility + Histerezą zamiast miotać się w pętli if/else.",
+      en: "Compare decisions with similar needs.",
+      pl: "Porównaj decyzje przy zbliżonych potrzebach.",
     },
     note: {
-      en: "Watch the woodland camper weigh live 0–1 utility bars for Food, Sleep & Flee, committing cleanly until each need is satisfied — Click anywhere or press [V] to unleash the Timber Wolf! Toggle [T] to Naive if/else (zero hysteresis) to watch the camper hilariously thrash back-and-forth mid-camp when Hunger and Fatigue tie.",
-      pl: "Obserwuj obozowicza ważącego na żywo paski Utility (Głód, Sen, Ucieczka) z histerezą — kliknij obóz lub wciśnij [V], żeby nasłać Wilka! Przełącz [T] na naiwne if/else bez histerezy i zobacz, jak NPC wpada w pętlę i biega tam i z powrotem przy remisie potrzeb.",
+      en: "Raise the needs. Toggle the current action bonus without changing the needs. Watch when another score wins.",
+      pl: "Zwiększ potrzeby postaci. Przełącz premię za bieżącą czynność bez zmiany potrzeb. Sprawdź, kiedy inna ocena przeważy.",
     },
     hint: {
-      en: "Click / V = Send Wolf Raid · T = Utility AI / Naive if-else · X = Spike Needs · R = Reset",
-      pl: "Klik / V = Atak Wilka · T = Utility AI / Naiwne if-else · X = Podkręć Potrzeby · R = Reset",
+      en: "T · Hysteresis / V · Wolf",
+      pl: "T · Histereza / V · Wilk",
     },
   },
   {
     id: "quadtree-collisions",
+    number: 19,
     accent: "#06b6d4",
     category: "crowds",
     thumb: "thumbs/quadtree-collisions.jpg",
     module: "./entries/quadtree-collisions/index.js",
     title: {
-      en: "Quadtree & Spatial Hashing",
+      en: "Quadtree and pair testing",
       pl: "Quadtree i Podział Przestrzeni",
     },
     kicker: {
@@ -867,12 +932,12 @@ export const CODEX_ENTRIES = [
       pl: "DETEKCJA KOLIZJI · GRYWALNA MINI-GRA #19",
     },
     question: {
-      en: "How games handle 100+ live collisions at 120 FPS: recursively splitting crowded quadrants instead of O(n²) every-pair checks.",
-      pl: "Jak gry liczą 100+ kolizji w 120 FPS: dzieląc tłoczne obszary w drzewie Quadtree zamiast O(n²) każdy z każdym.",
+      en: "Compare the number of pair tests.",
+      pl: "Porównaj liczbę testowanych par.",
     },
     note: {
-      en: "Click anywhere (or press [V] for a Crowd Vortex) to pull 96 plasma drones into a dense cluster and watch the cyan Quadtree cells subdivide deeper on the fly while empty corners cost 0 checks! Toggle [T] to Brute-Force O(n²) to unleash the shocking crimson all-pairs web (4,560 checks every single frame!).",
-      pl: "Kliknij arenę (albo wciśnij [V] — Wir Tłumu), żeby zebrać 96 dronów w gęstą chmarę i zobacz, jak cyjanowe komórki Quadtree dzielą się głębiej na żywo, a puste kąty kosztują 0 testów! Przełącz [T] na Brute-Force O(n²), żeby zobaczyć czerwoną pajęczynę 4560 porównań na klatkę.",
+      en: "Cluster the drones. Watch density affect the number of candidate pairs. The ratio compares test counts.",
+      pl: "Zbierz drony w jednym miejscu. Zobacz, jak zagęszczenie wpływa na liczbę testowanych par. Współczynnik porównuje liczby testów.",
     },
     hint: {
       en: "Click / Hold = Crowd Vortex · T = Quadtree / O(n²) · V = Vortex Pulse · X = Toggle Grid",
@@ -882,8 +947,9 @@ export const CODEX_ENTRIES = [
   {
     id: "frustum-culling",
     youtubeUrl: "https://www.youtube.com/shorts/l_eRN3RZUNM",
+    number: 18,
     accent: "#a855f7",
-    category: "systems",
+    category: "graphics",
     thumb: "thumbs/frustum-culling.jpg",
     module: "./entries/frustum-culling/index.js",
     title: {
@@ -895,12 +961,12 @@ export const CODEX_ENTRIES = [
       pl: "OPTYMALIZACJA 3D · GRYWALNA MINI-GRA #18",
     },
     question: {
-      en: "The #1 trick behind 60+ FPS open worlds: your GPU deletes everything outside the 62° camera cone and behind solid walls.",
-      pl: "Główny sekret płynnych światów 3D: karta graficzna pomija wszystko poza stożkiem kamery 62° i za pełnymi murami.",
+      en: "Compare visible object counts.",
+      pl: "Porównaj liczbę widocznych obiektów.",
     },
     note: {
-      en: "Pan the 3D Harbor Camera with A/D or Mouse (or click [V] Wall Occlusion Test) across 35 buildings & trees! Everything outside the cyan 62° frustum OR tucked behind the Stone Castle Wall gets skipped (~75% less GPU work). Switch Culling OFF [T] to watch the GPU waste draw calls on the entire unseen town.",
-      pl: "Obracaj kamerę nad portem (A/D lub Mysz, albo kliknij [V] Test Ściany) wśród 35 budynków i drzew! Wszystko poza stożkiem 62° ORAZ schowane za murem zamku znika z kolejki GPU (~75% mniej pracy). Wyłącz Culling [T], żeby zobaczyć marnowanie mocy na niewidoczne miasto.",
+      en: "Rotate the camera and compare counts in the view cone and behind the wall. Ghost meshes reveal rejected objects.",
+      pl: "Obróć kamerę i porównaj liczbę obiektów w polu widzenia i za murem. Przezroczyste modele pomagają sprawdzić, co odrzucono.",
     },
     hint: {
       en: "A/D or Mouse = Pan Camera · V = Wall Occlusion Test · T = Culling ON/OFF · X = Culled Ghosts",
@@ -909,6 +975,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "hitboxes-iframes",
+    number: 17,
     accent: "#f43f5e",
     category: "feel",
     thumb: "thumbs/hitboxes-iframes.jpg",
@@ -936,8 +1003,9 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "wfc-island",
+    number: 16,
     accent: "#10b981",
-    category: "systems",
+    category: "generation",
     thumb: "thumbs/wfc-island.jpg",
     module: "./entries/wfc-island/index.js",
     title: {
@@ -963,8 +1031,9 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "lag-compensation",
+    number: 15,
     accent: "#38bdf8",
-    category: "systems",
+    category: "network",
     thumb: "thumbs/lag-compensation.jpg",
     module: "./entries/lag-compensation/index.js",
     title: {
@@ -990,8 +1059,9 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "pity-timer",
+    number: 14,
     accent: "#f59e0b",
-    category: "systems",
+    category: "economy",
     thumb: "thumbs/pity-timer.jpg",
     module: "./entries/pity-timer/index.js",
     title: {
@@ -1003,12 +1073,12 @@ export const CODEX_ENTRIES = [
       pl: "SYSTEMY LOOTU · GRYWALNA MINI-GRA #14",
     },
     question: {
-      en: "Why '10% drop rate' in RPGs & Dota secretly climbs on every miss so you never suffer a 30-pull dry streak.",
-      pl: "Czemu '10% dropu' w RPG i Docie po cichu rośnie po każdym pudle, żebyś nigdy nie miał serii 30 porażek.",
+      en: "Compare dry streaks.",
+      pl: "Porównaj serie bez nagrody.",
     },
     note: {
-      en: "Watch BOTH royal chests roll side-by-side off the exact same RNG stream! Left (True 10% RNG) stacks a towering crimson dry-streak tower (20+ misses), while Right (Hidden Pity + PRD) fills its golden charge ring and guarantees a Legendary by pull #12. Click / Space to Open Both, or [V] for a 50× Race!",
-      pl: "Obserwuj OBIE skrzynie losujące obok siebie z tej samej kości RNG! Lewa (Czyste 10%) piętrzy czerwoną wieżę 20+ pudeł, a Prawa (Ukryty Pity + PRD) ładuje złoty pierścień i gwarantuje Legendę najpóźniej przy 12. próbie. Klik / Spacja otwiera obie, a [V] robi wyścig 50×!",
+      en: "Both chests share random draws. Compare reward frequency and dry streaks across caps. The right side averages about 14.1% with cap 12.",
+      pl: "Obie skrzynie korzystają z tych samych losowań. Zmień limit i porównaj częstość nagród z długością serii. Dla limitu 12 średnia prawej skrzyni wynosi około 14,1%.",
     },
     hint: {
       en: "Space / Click = Open Both · V = Race 50× · T = Cycle Pity Cap (12 / 8 / 16) · R = Reset",
@@ -1017,34 +1087,36 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "bsp-dungeon",
+    number: 13,
     accent: "#a855f7",
-    category: "systems",
+    category: "generation",
     thumb: "thumbs/bsp-dungeon.jpg",
     module: "./entries/bsp-dungeon/index.js",
     title: {
-      en: "Procedural Dungeon (BSP + MST)",
-      pl: "Proceduralny Loch (BSP + MST)",
+      en: "BSP dungeon and corridor tree",
+      pl: "Loch BSP i drzewo połączeń",
     },
     kicker: {
       en: "WORLD GEN · PLAYABLE MINI-GAME #13",
       pl: "GENERACJA ŚWIATA · GRYWALNA MINI-GRA #13",
     },
     question: {
-      en: "How roguelikes generate thousands of 3D dungeons and NEVER trap the player away from the exit.",
-      pl: "Jak roguelike generuje tysiące lochów 3D i NIGDY nie odcina gracza od wyjścia.",
+      en: "Check whether the exit is reachable.",
+      pl: "Sprawdź, czy da się dotrzeć do wyjścia.",
     },
     note: {
-      en: "Press Space or Click to roll new seeds, and walk with WASD (or watch the Delver auto-walk the verified path). Toggle [T] between BSP + Spanning Tree (0 overlapping rooms, 100% Flood-Fill solvable) vs Pure Random (ugly overlaps & unreachable red exit islands!).",
-      pl: "Wciśnij Spację lub Kliknij po nowy seed i chodź WASD (albo obserwuj auto-marsz rycerza). Przełączaj [T] między BSP + Drzewem (0 kolizji, 100% przejścia) a Czystym Losowaniem (nachodzące pokoje i odcięte czerwone wyspy!).",
+      en: "Generate a layout and follow BSP splits. Corridors connect sibling subtrees. Compare exit reachability with random room placement.",
+      pl: "Wylosuj układ i śledź podziały BSP. Korytarze łączą sąsiednie poddrzewa. Porównaj osiągalność wyjścia z losowym rozmieszczeniem pokoi.",
     },
     hint: {
-      en: "Space / Click = New Seed · WASD = Explore · T = BSP+MST / Random · X = BSP Splits & Graph",
-      pl: "Spacja / Klik = Nowy Seed · WASD = Zwiedzaj · T = BSP+MST / Losowy · X = Drzewo BSP",
+      en: "Space / Click = New Seed · WASD = Explore · T = BSP / Random · X = BSP Splits & Graph",
+      pl: "Spacja / Klik = Nowy Seed · WASD = Zwiedzaj · T = BSP / Losowy · X = Drzewo BSP",
     },
   },
   {
     id: "ai-director",
     youtubeUrl: "https://www.youtube.com/shorts/67Ys3lmQm24",
+    number: 12,
     accent: "#ef4444",
     category: "ai",
     thumb: "thumbs/ai-director.jpg",
@@ -1072,6 +1144,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "bullet-magnetism",
+    number: 11,
     accent: "#f43f5e",
     category: "feel",
     thumb: "thumbs/bullet-magnetism.jpg",
@@ -1099,33 +1172,35 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "flow-field",
+    number: 10,
     accent: "#22c55e",
     category: "crowds",
     thumb: "thumbs/flow-field.jpg",
     module: "./entries/flow-field/index.js",
     title: {
-      en: "Flow Field & Dynamic NavMesh",
-      pl: "Flow Field i Dynamiczny NavMesh",
+      en: "Flow fields on a dynamic grid",
+      pl: "Pole przepływu na zmiennej siatce",
     },
     kicker: {
       en: "CROWD PATHING · PLAYABLE MINI-GAME #10",
       pl: "NAWIGACJA TŁUMU · GRYWALNA MINI-GRA #10",
     },
     question: {
-      en: "How RTS games move 96+ units around walls you paint LIVE using ONE O(grid) vector field instead of 96 A* runs.",
-      pl: "Jak gry RTS prowadzą 96+ jednostek wokół ścian rysowanych NA ŻYWO jednym polem wektorów zamiast 96 osobnych A*.",
+      en: "Watch how the crowd routes around walls.",
+      pl: "Sprawdź, jak tłum omija ściany.",
     },
     note: {
-      en: "Click & drag across tiles to paint or erase 3D Obsidian Walls LIVE, and Shift+Click (or press Space) to move the Golden Goal Spire! Watch 96 Hover-Bots reroute like liquid along the 1× BFS Flow Arrows — then press [T] for Naive mode to see them jam dead-stuck.",
-      pl: "Przeciągnij LPM po kafelkach, żeby malować lub usuwać ściany 3D NA ŻYWO, a Shift+Klik (lub Spacja) przenosi Złoty Cel! Zobacz, jak 96 botów opływa ściany po jednym polu strzałek — a potem wciśnij [T] (tryb Naiwny), żeby zobaczyć zator.",
+      en: "Move the goal and watch the arrows. Compare one BFS with the sum of separate A* node expansions from agent positions at the last rebuild.",
+      pl: "Przesuń cel i obserwuj strzałki. Liczniki pokazują rozwinięcia jednego BFS i sumę niezależnych A* z pozycji agentów przy ostatnim przeliczeniu.",
     },
     hint: {
-      en: "Drag LPM = Paint/Erase Walls · Right-Drag = Orbit · Shift+Click / Space = Move Goal · T = Flow/Naive · V = Maze · X = Arrows",
+      en: "Left-Drag = Paint/Erase Walls · Right-Drag = Orbit · Shift+Click / Space = Move Goal · T = Flow/Naive · V = Maze · X = Arrows",
       pl: "Przeciągnij LPM = Rysuj/Usuń ściany · PPM = Kamera · Shift+Klik / Spacja = Cel · T = Flow/Naiwny · V = Labirynt · X = Strzałki",
     },
   },
   {
     id: "boids-flocking",
+    number: 9,
     accent: "#06b6d4",
     category: "crowds",
     thumb: "thumbs/boids-flocking.jpg",
@@ -1153,6 +1228,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "stealth-cones",
+    number: 8,
     accent: "#8b5cf6",
     category: "ai",
     thumb: "thumbs/stealth-cones.jpg",
@@ -1180,6 +1256,7 @@ export const CODEX_ENTRIES = [
   },
   {
     id: "camera-deadzone",
+    number: 7,
     accent: "#eab308",
     category: "feel",
     thumb: "thumbs/camera-deadzone.jpg",
@@ -1208,6 +1285,7 @@ export const CODEX_ENTRIES = [
   {
     id: "fake-1hp",
     tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7713169501717531937",
+    number: 6,
     accent: "#ec4899",
     category: "feel",
     thumb: "thumbs/fake-1hp.jpg",
@@ -1237,6 +1315,7 @@ export const CODEX_ENTRIES = [
     id: "hitstop",
     youtubeUrl: "https://www.youtube.com/shorts/WS8PTV8YxUg",
     tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7713227660360535329",
+    number: 5,
     accent: "#f97316",
     category: "feel",
     thumb: "thumbs/hitstop.jpg",
@@ -1250,8 +1329,8 @@ export const CODEX_ENTRIES = [
       pl: "FEEL WALKI · GRYWALNA MINI-GRA #05",
     },
     question: {
-      en: "Smash stone golems with a giant warhammer and feel why a 60 ms freeze makes hits 10× heavier.",
-      pl: "Rozbijaj kamienne golemy wielkim młotem i poczuj, czemu 60 ms zamrożenia daje 10× cięższe ciosy.",
+      en: "Smash stone golems with a giant warhammer and feel why a 60 ms freeze makes hits heavier.",
+      pl: "Rozbijaj kamienne golemy wielkim młotem i poczuj, czemu 60 ms zamrożenia daje cięższe ciosy.",
     },
     note: {
       en: "Stride around the forge with WASD and swing your Runed Warhammer with Space or Click (3rd hit = Overhead Anvil Crush!). Toggle Full Juice vs Raw (0 ms), cycle Hitstop (0 / 60 / 115 ms), and watch the live 60 FPS Frame Strip freeze in gold.",
@@ -1265,6 +1344,7 @@ export const CODEX_ENTRIES = [
   {
     id: "coyote-time",
     youtubeUrl: "https://www.youtube.com/shorts/RsNwNSZVkN4",
+    number: 4,
     accent: "#2dd4bf",
     category: "feel",
     thumb: "thumbs/coyote-time.jpg",
@@ -1293,6 +1373,7 @@ export const CODEX_ENTRIES = [
   {
     id: "rubber-banding",
     tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7712763365185047841",
+    number: 3,
     accent: "#f59e0b",
     category: "ai",
     thumb: "thumbs/rubber-banding.jpg",
@@ -1321,6 +1402,7 @@ export const CODEX_ENTRIES = [
   {
     id: "attack-tokens",
     tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7712387575897476385",
+    number: 2,
     accent: "#10b981",
     category: "ai",
     thumb: "thumbs/attack-tokens.jpg",
@@ -1349,56 +1431,30 @@ export const CODEX_ENTRIES = [
   {
     id: "astar",
     tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7712035543835479335",
+    number: 1,
     accent: "#38bdf8",
     category: "crowds",
     thumb: "thumbs/astar.jpg",
     module: "./entries/astar/index.js",
     title: {
-      en: "A* Pathfinding",
-      pl: "A* — Szukanie drogi",
+      en: "A*, BFS and Dijkstra",
+      pl: "A*, BFS i Dijkstra",
     },
     kicker: {
       en: "PATHFINDING · PLAYABLE MINI-GAME #01",
       pl: "PATHFINDING · GRYWALNA MINI-GRA #01",
     },
     question: {
-      en: "Paint & erase 3D maze walls by dragging, move the Goal, or walk the numbers to 0.",
-      pl: "Rysuj i usuwaj ściany 3D przeciągnięciem myszki, przestawiaj Metę albo przejdź labirynt sam.",
+      en: "Compare expanded tiles.",
+      pl: "Porównaj liczbę rozwiniętych pól.",
     },
     note: {
-      en: "Click & drag directly across tiles to paint or erase stone walls live while distance numbers recalculate instantly. Use Clear to design from scratch, Shift+Click to move Goal (0), or walk with WASD.",
-      pl: "Kliknij i przeciągnij myszką po kafelkach, żeby malować albo gumkować ściany 3D na żywo. Użyj Wyczyść, żeby narysować własny labirynt od zera, Shift+Klik przenosi Metę, a WASD chodzi bohaterem.",
+      en: "Draw walls and switch searches. Tiles show cost g from the start. Point to a tile to see the estimate h and priority f = g + h.",
+      pl: "Rysuj ściany i zmieniaj algorytm. Liczby na polach to koszt g od startu. Wskaż pole, aby dodać do g szacunek h i odczytać priorytet f.",
     },
     hint: {
-      en: "Click & Drag = Paint/Erase Walls · Right-Drag = Orbit · Shift+Click = Move Goal · WASD = Walk · Space = Auto-Solve",
-      pl: "Przeciągnij LPM = Rysuj/Usuń ściany · PPM = Kamera · Shift+Klik = Meta · WASD = Chodzenie · Spacja = Auto-Solve",
-    },
-  },
-  {
-    id: "soft-body-punch",
-    accent: "#f97316",
-    category: "feel",
-    thumb: "thumbs/soft-body-punch.jpg",
-    module: "./entries/soft-body-punch/index.js",
-    title: {
-      en: "Soft-Body Punch",
-      pl: "Cios w miękkie ciało",
-    },
-    kicker: {
-      en: "COMBAT FEEL · PLAYABLE MINI-GAME #47",
-      pl: "FEEL WALKI · GRYWALNA MINI-GRA #47",
-    },
-    question: {
-      en: "Box a big man's face on a head that is solved, not animated: a live finite-element mesh of skin, fat, muscle, bone, jaw joint, neck and brain.",
-      pl: "Poboksuj grubemu po twarzy na głowie, która jest liczona, a nie animowana: żywa siatka elementów skończonych ze skórą, tłuszczem, mięśniami, kośćmi, stawem żuchwy, szyją i mózgiem.",
-    },
-    note: {
-      en: "Click the face to jab where you aim, right-click or Shift+click for a hook from that side, W for an uppercut. With WebGPU the head runs at 6 mm (~150,000 live tetrahedra via GPU Vertex Block Descent), falling back to a 12 mm (~19,000 tets) CPU solver elsewhere: Neo-Hookean skin, fat, muscle, brain and CSF fluid; rigid skull and jaw hanging in cartilage, muscle and tooth contact; seven neck vertebrae on discs. Nothing is keyframed — the dent, jowl wave, jaw shift, head swing and brain lag all come out of the solver. Use [C] for a live anatomical cross-section (K/L to sweep), [F] for peak-stress & 3D motion trails, [X] for X-ray, and [T] for a rigid canned-flinch prop.",
-      pl: "Kliknij w twarz, żeby uderzyć prostym tam, gdzie celujesz, PPM lub Shift+klik to sierp z tej strony, W to podbródkowy. W przeglądarkach z WebGPU głowa działa w siatce 6 mm (~150 tys. czworościanów liczonych na żywo na GPU przez Vertex Block Descent), a bez WebGPU automatycznie przełącza się na zapasową wersję CPU 12 mm (~19 tys. czworościanów): skóra, tłuszcz, mięśnie, mózg i płyn CSF jako materiał Neo-Hooke'a, czaszka i żuchwa jako bryły sztywne na chrząstce i zgryzie, siedem kręgów szyjnych na dyskach. Nic nie jest animowane — wgniecenie, fala na policzku, ruch żuchwy, odskok głowy i opóźnienie mózgu wychodzą z solvera. [C] włącza przekrój anatomiczny na żywo (K/L przesuwa płaszczyznę), [F] szczyty naprężeń i ślady 3D, [X] prześwietlenie, a [T] sztywną głowę z jedną gotową animacją.",
-    },
-    hint: {
-      en: "Click = Jab · Right / Shift+Click = Hook · A / D = Hooks · W = Uppercut · T = Soft · X = X-Ray · C = Slice (K/L) · F = Trails · E = GPU/CPU",
-      pl: "Klik = Prosty · PPM / Shift+Klik = Sierp · A / D = Sierpy · W = Podbródkowy · T = Fizyka · X = X-Ray · C = Przekrój (K/L) · F = Ślady · E = GPU/CPU",
+      en: "T · Algorithm / Space · Replay / WASD · Move",
+      pl: "T · Algorytm / Spacja · Powtórz / WASD · Ruch",
     },
   },
 ];

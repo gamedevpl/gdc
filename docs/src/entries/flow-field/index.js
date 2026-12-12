@@ -1,7 +1,4 @@
-// Entry #10: Flow Field & Dynamic NavMesh — Playable 3D Crowd Pathing Sandbox!
-// Demonstrates why RTS & Swarm games compute ONE backwards Dijkstra/BFS Flow Field (O(grid)) instead of
-// running 96 separate A* searches: paint/erase 3D walls live or move the Goal Beacon and watch 96 Hover-Bots
-// reroute like liquid in < 0.2 ms — vs slamming dead-stuck in Naive Straight-Line mode!
+import { gridSearch } from "../../grid-search.js";
 import { clamp, lerp } from "../../gl-utils.js";
 import { createFlowRenderer, COLS, ROWS, tileToWorld, worldToTile } from "./flow-renderer.js";
 
@@ -45,7 +42,22 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const flowX = new Float32Array(COLS * ROWS);
   const flowZ = new Float32Array(COLS * ROWS);
   let maxDist = 20;
-  let lastBfsOps = 0;
+  let lastBfsOps = 0, astarOps = 0, pathCount = 0;
+  // Compare node expansions for the units' positions at the last rebuild.
+  function compareSearches() {
+    astarOps = pathCount = 0;
+    for (const unit of units) {
+      const start = worldToTile(unit.x, unit.z);
+      if (!start || walls[start.idx]) continue;
+      const result = gridSearch({ cols: COLS, rows: ROWS, start, goal,
+        dirs: [[1,0,1],[-1,0,1],[0,1,1],[0,-1,1]],
+        heuristic: (x,z,gx,gz) => Math.abs(x-gx) + Math.abs(z-gz),
+        isWalkable: (c,r) => c >= 0 && c < COLS && r >= 0 && r < ROWS && !walls[r * COLS + c],
+      });
+      astarOps += result.expanded;
+      pathCount++;
+    }
+  }
   let wallCount = 0;
 
   const spawn = { c: 1, r: 5 };
@@ -158,6 +170,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
     maxDist = maxD;
     lastBfsOps = ops;
+    compareSearches();
     gridVersion++;
   }
 
@@ -220,6 +233,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (!ti || walls[ti.idx]) respawnUnit(u, false);
       units.push(u);
     }
+    compareSearches();
   }
 
   function reset() {
@@ -498,9 +512,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
       // Cost comparison bars: 1x Flow Field vs 96x Individual A*!
       const barX = px + 12, barW = panelW - 24;
-      const astarOps = UNIT_COUNT * Math.max(60, Math.round(lastBfsOps * 0.58));
-      const ratio = Math.max(1, Math.round(astarOps / Math.max(1, lastBfsOps)));
-
+      const scale = barW / Math.max(1, astarOps, lastBfsOps);
       // Bar 1: Shared Flow Field
       ctx.fillStyle = "rgba(15, 35, 34, 0.9)";
       ctx.beginPath();
@@ -508,7 +520,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       ctx.fill();
       ctx.fillStyle = "#22c55e";
       ctx.beginPath();
-      ctx.roundRect(barX, py + 32, Math.max(18, barW * (lastBfsOps / astarOps) * 4), 13, 4);
+      ctx.roundRect(barX, py + 32, scale * lastBfsOps, 13, 4);
       ctx.fill();
       ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillStyle = "#f8fafc";
@@ -524,11 +536,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       ctx.fill();
       ctx.fillStyle = "#ef4444";
       ctx.beginPath();
-      ctx.roundRect(barX, py + 50, barW, 13, 4);
+      ctx.roundRect(barX, py + 50, scale * astarOps, 13, 4);
       ctx.fill();
       ctx.fillStyle = "#fff1f2";
       ctx.fillText(
-        isPl ? `96× osobne A*: ~${astarOps} (${ratio}× drożej!)` : `96× Separate A*: ~${astarOps} (${ratio}× slower!)`,
+        isPl ? `${pathCount} × A* · ${astarOps} węzłów` : `${pathCount} × A* · ${astarOps} nodes`,
         barX + 6, py + 59.5
       );
 
@@ -691,7 +703,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         showField,
         presetIdx,
         wallCount,
-        lastBfsOps,
+        lastBfsOps, astarOps, pathCount,
         arrivals,
         stuckCount,
         goal: { ...goal },

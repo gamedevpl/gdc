@@ -1,6 +1,7 @@
 // Game Design Codex (GDC) shared application shell — sibling to FX Lab.
 // Fullscreen WebGL2 + 2D HUD, procedural Web Audio SFX/Music toggles, live keyboard/mouse gameplay, Follow-Cam & Shake!
-import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=31";
+import { renderGuide, observe, resetGuide } from "./guide.js";
+import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=32";
 import { clamp, cameraBasisFromOrbit, screenRayToPlaneY } from "./gl-utils.js";
 import { createAudioEngine } from "./audio.js?v=21";
 import { initSiteMenu } from "./site-menu.js";
@@ -63,6 +64,7 @@ canvas.addEventListener("webglcontextlost", (e) => {
 });
 canvas.addEventListener("webglcontextrestored", () => {
   entryCache.clear();
+  activeEntry = null;
   if (activeMeta) loadEntry(activeMeta.id, false);
 });
 
@@ -95,13 +97,16 @@ function applyEntryCam(base) {
   const aspect = cssW / Math.max(1, cssH);
   // Portrait phones collapse the left card to the bottom, so re-center negative desktop targetX offsets
   // and pull the camera back enough to keep wide twin-island & dual-castle dioramas fully in frame!
+  const closeUp = [9, 23, 43].includes(activeMeta?.number);
   const portraitBoost = isPortrait
-    ? clamp((base.portraitScale || 1.02) / Math.max(0.42, aspect), 1.32, base.portraitMaxBoost || 2.15)
+    ? clamp((base.portraitScale || 1.02) / Math.max(0.42, aspect), 1.32, base.portraitMaxBoost || (closeUp ? 1.65 : 2.15))
     : 1.0;
   const targetX = isPortrait && base.portraitTargetX != null
     ? base.portraitTargetX
     : (isPortrait && base.targetX < -1.1 ? 0 : base.targetX);
-  defaultCam = { ...base, targetX, dist: base.dist * portraitBoost };
+  // Reserve the left-hand card width for the maze on landscape screens.
+  const mazeOffset = activeMeta?.number === 1 && cssW >= 1180 && !isPortrait ? 2.8 : 0;
+  defaultCam = { ...base, targetX: targetX - mazeOffset, dist: base.dist * portraitBoost };
   Object.assign(cam, defaultCam);
   Object.assign(renderCam, cam);
 }
@@ -136,7 +141,9 @@ function syncLangUrl() {
 
 let copyTimer = null;
 function copyCurrentLink() {
-  const url = location.href;
+  const link = new URL(`${activeMeta.id}/${location.search}`, SITE_ROOT);
+  link.searchParams.delete("entry");
+  const url = link.href;
   const done = () => {
     const btn = $("copyLinkBtn");
     const lbl = $("copyLinkLabel");
@@ -384,7 +391,8 @@ function renderCatalogGrid() {
   const filtered = CODEX_ENTRIES.filter((item) => {
     if (catalogCategory !== "all" && item.category !== catalogCategory) return false;
     if (!q) return true;
-    const hay = `${item.title.en} ${item.title.pl} ${item.question.en} ${item.question.pl} ${item.kicker.en} ${item.kicker.pl} ${item.id}`.toLowerCase();
+    if (/^#\\d+$/.test(q)) return item.number === Number(q.slice(1));
+    const hay = `#${item.number} ${CODEX_CATEGORIES.find(c => c.id === item.category)?.[lang]} ${item.title.en} ${item.title.pl} ${item.question.en} ${item.question.pl} ${item.kicker.en} ${item.kicker.pl} ${item.id}`.toLowerCase();
     return hay.includes(q);
   });
   grid.innerHTML = "";
@@ -472,22 +480,27 @@ function syncPickerLabel() {
     ? activeMeta.title[lang]
     : (lang === "pl" ? "Katalog" : "Catalog");
 }
-window.addEventListener("resize", syncPickerLabel);
+window.addEventListener("resize", () => {
+  syncPickerLabel();
+  if (baseEntryCam) applyEntryCam(baseEntryCam);
+});
 
 function renderHud() {
   if (!activeMeta || !activeEntry) return;
   document.documentElement.lang = lang;
   $("lang").textContent = lang === "pl" ? "EN" : "PL";
   syncPickerLabel();
-  const idx = CODEX_ENTRIES.findIndex(e => e.id === activeMeta.id) + 1;
-  $("pickerCount").textContent = `${idx}/${CODEX_ENTRIES.length}`;
+  $("c").setAttribute("aria-label", activeMeta.title[lang]);
+  const idx = activeMeta.number;
+  $("pickerCount").textContent = `#${idx}`;
+  $("pickerCount").title = (lang === "pl" ? "Liczba lekcji " : "Total lessons ") + CODEX_ENTRIES.length;
   $("pickerDot").style.background = activeMeta.accent;
 
   const introEl = $("cardIntro");
   if (introEl && !introDismissed) {
     $("cardIntroText").textContent = lang === "pl"
-      ? `${CODEX_ENTRIES.length} grywalnych sztuczek z gier 3D — kliknij [T], żeby każdą popsuć.`
-      : `${CODEX_ENTRIES.length} playable 3D game-dev tricks — press [T] to break each one.`;
+      ? `${CODEX_ENTRIES.length} grywalnych mechanik. Wybierz lekcję lub zacznij od zadania.`
+      : `${CODEX_ENTRIES.length} playable mechanics. Pick a lesson or start the task.`;
     $("cardIntroBrowse").textContent = lang === "pl" ? `Wszystkie ${CODEX_ENTRIES.length} ▾` : `Browse ${CODEX_ENTRIES.length} ▾`;
   }
 
@@ -508,7 +521,11 @@ function renderHud() {
   $("kicker").textContent = activeMeta.kicker[lang];
   $("entryTitle").textContent = activeMeta.title[lang];
   $("entryNote").textContent = activeMeta.note[lang];
-  $("hintLine").textContent = activeMeta.hint[lang];
+  const touch = window.matchMedia("(pointer: coarse)").matches;
+  const gpu = activeMeta.number === 47 && activeEntry.getDebugState().engine !== "cpu";
+  $("hintLine").textContent = touch
+    ? (lang === "pl" ? "Dotknij wyróżnionego przycisku lub przeciągnij po scenie." : "Tap a highlighted control or drag on the scene.")
+    : activeMeta.hint[lang] + (gpu ? (lang === "pl" ? " / C · Przekrój / F · Ślady" : " / C · Slice / F · Trails") : "");
   const filmLine = $("filmLine");
   if (filmLine) {
     const yt = activeMeta.youtubeUrl;
@@ -540,16 +557,18 @@ function renderHud() {
   for (const act of activeEntry.getActions(lang)) {
     const b = document.createElement("button");
     b.type = "button";
+    b.dataset.action = act.id;
     b.textContent = act.label;
     if (act.pressed) b.setAttribute("aria-pressed", "true");
     b.addEventListener("click", () => {
       audio.unlock();
-      activeEntry.onAction(act.id);
+      observe(activeEntry, activeMeta, () => activeEntry.onAction(act.id));
       renderHud();
     });
     actionsWrap.appendChild(b);
   }
 
+  renderGuide(activeEntry, activeMeta, lang, renderHud);
   updateAudioButtons();
   syncCardCollapse();
   renderSiteMenu();
@@ -640,7 +659,7 @@ async function loadEntry(id, pushHistory = false) {
     audio.setTheme(meta.id);
     let inst = entryCache.get(meta.id);
     if (!inst) {
-      const mod = await import(`${meta.module}?v=30`);
+      const mod = await import(`${meta.module}?v=32`);
       if (seq !== loadSeq) return;
       inst = mod.createEntry(gl, { requestHudRefresh: renderHud, audio });
       entryCache.set(meta.id, inst);
@@ -649,13 +668,16 @@ async function loadEntry(id, pushHistory = false) {
 
     if (activeEntry && activeEntry !== inst) activeEntry.onDeactivate?.();
     activeEntry = inst;
+    document.querySelector(".card").scrollTop = 0;
     activeEntry.onActivate?.();
     applyEntryCam(inst.defaultCam);
     paused = false;
 
     if (pushHistory && location.protocol.startsWith("http")) {
       const rootPath = new URL(SITE_ROOT).pathname;
-      const targetUrl = `${rootPath}${meta.id}/${location.search}`;
+      const params = new URLSearchParams(location.search);
+      params.delete("entry");
+      const targetUrl = `${rootPath}${meta.id}/${params.size ? "?" + params : ""}`;
       try { history.replaceState(null, "", targetUrl); } catch {}
     }
 
@@ -704,6 +726,7 @@ $("pauseBtn").addEventListener("click", () => {
 $("resetBtn").addEventListener("click", () => {
   audio.unlock();
   if (activeEntry) {
+    resetGuide(activeEntry);
     activeEntry.reset();
     applyEntryCam(activeEntry.defaultCam);
     renderHud();
@@ -797,6 +820,7 @@ const GAME_KEYS = new Set([
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("catalogModal").hidden) { closeCatalog(); return; }
+  if ((e.key === "Enter" || e.code === "Space") && e.target?.matches("button:focus-visible")) return;
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
 
   audio.unlock();
@@ -805,7 +829,7 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     keys.add(e.code);
     if (activeEntry?.onKeyDown) {
-      activeEntry.onKeyDown(e.code, e.repeat);
+      observe(activeEntry, activeMeta, () => activeEntry.onKeyDown(e.code, e.repeat));
       renderHud();
     }
     return;
@@ -817,7 +841,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "BracketLeft") { stepEntry(-1); return; }
   if (e.code === "BracketRight") { stepEntry(1); return; }
   if (e.code === "KeyR") {
-    if (activeEntry) { activeEntry.reset(); applyEntryCam(activeEntry.defaultCam); renderHud(); }
+    if (activeEntry) { resetGuide(activeEntry); activeEntry.reset(); applyEntryCam(activeEntry.defaultCam); renderHud(); }
   }
   if (e.key >= "1" && e.key <= "9") {
     const idx = parseInt(e.key, 10) - 1;
@@ -849,8 +873,8 @@ window.__GDC__ = {
   loadEntry,
   setPaused(v) { paused = !!v; },
   step(dt) { if (activeEntry) activeEntry.update(dt, keys, pointer); },
-  action(id) { if (activeEntry) { activeEntry.onAction(id); renderHud(); } },
-  pressKey(code) { keys.add(code); activeEntry?.onKeyDown?.(code, false); renderHud(); },
+  action(id) { if (activeEntry) { observe(activeEntry, activeMeta, () => activeEntry.onAction(id)); renderHud(); } },
+  pressKey(code) { keys.add(code); if (activeEntry) observe(activeEntry, activeMeta, () => activeEntry.onKeyDown?.(code, false)); renderHud(); },
   releaseKey(code) { keys.delete(code); activeEntry?.onKeyUp?.(code); },
   getState() { return activeEntry?.getDebugState?.() || null; },
   getAudioState() {
@@ -870,10 +894,17 @@ window.__GDC__ = {
   },
 };
 
-const initialId = params.get("entry") || document.documentElement.dataset.entry || "rubber-banding";
+const initialId = params.get("entry") || document.documentElement.dataset.entry || "viscous-mud-island";
 loadEntry(initialId, false).then(() => {
   let prev = performance.now();
+  let sampledEntry = null;
+  document.addEventListener("visibilitychange", () => { sampledEntry = null; });
   function cleanFrame(now) {
+    // Sample display cadence before clamping the integration step.
+    // A background tab, paused frame or scene change breaks the sample pair.
+    const running = !paused && !document.hidden && activeLoads === 0;
+    if (running && sampledEntry === activeEntry && now > prev) activeEntry?.sampleFrame?.(now - prev);
+    sampledEntry = running ? activeEntry : null;
     const dt = Math.min(0.05, Math.max(0.001, (now - prev) / 1000));
     prev = now;
     if (activeEntry) {

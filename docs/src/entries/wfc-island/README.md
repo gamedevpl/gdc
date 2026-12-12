@@ -2,25 +2,27 @@
 
 # Wave Function Collapse (WFC)
 
-**How games like Townscaper & Bad North build seamless islands tile-by-tile using lowest-entropy constraint propagation.**
+**Check adjacent tile edges.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/wfc-island/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/wfc-island/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/wfc-island/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/wfc-island/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/wfc-island/">
-  <img src="../../../thumbs/wfc-island.jpg" alt="Wave Function Collapse (WFC) — playable 3D WebGL2 mini-game" width="760">
+  <img src="../../../thumbs/wfc-island.jpg" alt="Wave Function Collapse (WFC)" width="760">
 </a>
 
-*World & Systems · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #16 · Propagation narrows neighbouring possibilities after a tile is chosen.*
 
 </div>
 
----
-
-## The hidden game-design trick
+## How it works
 
 Watch the 8×8 archipelago collapse step-by-step from lowest entropy outward with zero broken coastlines — click ANY tile to pin a Town Village or Ocean block and watch neighbors re-solve live! Toggle [T] to Pure Random placement to see broken cliff-into-ocean edges light up in crimson.
+
+## Algorithm
+
+Select a low-entropy unresolved tile, collapse it and propagate compatible options through neighbouring cells.
 
 ## Controls & what to try
 
@@ -35,7 +37,27 @@ Watch the 8×8 archipelago collapse step-by-step from lowest entropy outward wit
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
 
+## Simplifications
+
+An 8×8 grid uses a small authored tile vocabulary.
+
+## Tuned for the demo
+
+Pin a shoreline constraint and compare seeds on the 64-cell island.
+
+## Production considerations
+
+Handle contradictions explicitly and test impossible pins.
+
+## What you learned
+
+Propagation narrows neighbouring possibilities after a tile is chosen.
+
+## Sources
+
+- [Maxim Gumin, WaveFunctionCollapse](https://github.com/mxgmn/WaveFunctionCollapse)
+
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`wfc-mesh.js`](../../wfc-mesh.js) — Shared procedural 3D character / prop mesh generator.

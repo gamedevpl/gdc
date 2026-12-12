@@ -32,21 +32,13 @@ const COST_BOLT = 12;                          // [H] Mana cost of one healthy L
 const WAIT_TIMER_ESCALATIONS_SEC = [299, 899, 1799, 3599]; // [H] Parody mobile wait-timers (5m -> 15m -> 30m -> 60m)
 const BLUE_COTTAGE_CAP = 6;                    // [H] Maximum Blue cottages on the West island
 const FLATTEN_BRUSH_RADIUS = 2.05;             // [H] Terrain flatten brush radius in world units
-const BOLT_CLICK_COOLDOWN_SEC = 0.24;          // [H] Click cooldown for zero-cost chain lightning (Infinite Mana)
-const BOLT_DRAG_COOLDOWN_SEC = 0.28;           // [H] Drag repeat interval for zero-cost chain lightning (Infinite Mana)
 const STEP2_AUTO_ADVANCE_SEC = 2.0;            // [H] Dwell time after pulling a breaker before unlocking Step 3 sandbox
 const CRATER_HEAL_RATE = 0.42;                 // [H] Crater terrain recovery rate/sec after restoring Mana Cap
 const SCORCH_HEAL_RATE = 0.48;                 // [H] Scorch fade rate/sec after restoring Mana Cap
 const VILLAGER_SPEED = 1.05;                   // [H] Autonomous villager strolling speed (world units/sec)
 const BONUS_COTTAGE_COOLDOWN_SEC = 1.6;        // [H] Cooldown between bonus sculpted Blue cottages
 const IGNORE_FLATNESS_SPAWN_CD_SEC = 1.4;      // [H] Cooldown between tilted cliff-cottages when Flatness is sabotaged
-const AUTO_VOLLEY_TARGETS = [                  // [H] 5-bolt dramatic storm cascade across both islands when Mana Cap breaks
-  { x: 2.85, z: 0.15, delay: 0.0, chain: true },
-  { x: -1.45, z: -0.40, delay: 0.16, chain: true },
-  { x: 3.75, z: -0.95, delay: 0.34, chain: false },
-  { x: 3.15, z: 1.35, delay: 0.54, chain: true },
-  { x: -0.85, z: 0.85, delay: 0.74, chain: false },
-];
+
 
 // Sculpted twin-lobe island grid (26 x 22 quads, 15.6 x 12.6 world units)
 const NX = 26;
@@ -186,7 +178,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const villagers = []; // { id, team, x, z, yaw, targetX, targetZ, walkPhase, speedNorm, waitT, cheerT }
   const pines = [];     // { x, z, yaw, scale, highland }
   const bolts = [];     // { pts: [[x,y,z],...], t, dur, col }
-  const pendingVolley = []; // { x, z, delay, chain } staggered auto-bolts on Infinite Mana pull
   const shockwaves = [];// { x, y, z, rad, maxRad, col, t, dur }
   const particles = []; // { x, y, z, vx, vy, vz, col, rad, life, maxLife }
   const manaOrbs = [];  // { sx, sy, sz, tx, ty, tz, t, dur }
@@ -196,7 +187,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let nextId = 1;
   let manaOrbTimer = 0.6;
   let dragSculptAcc = 0;
-  let dragBoltCooldown = 0;
   let ignoreFlatnessSpawnCd = 0;
   let bonusCottageCd = 0;
   let sculptSoundCd = 0;
@@ -730,19 +720,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     }
   }
 
-  function triggerInfiniteManaVolley() {
-    pendingVolley.length = 0;
-    const ty = sampleTerrainY(2.85, 0.15);
-    addToast(2.85, ty + 2.5, 0.15, "⚡ ∞ FREE STORM!", "⚡ ∞ DARMOWA BURZA!", "#fb923c", 1.85);
-    for (const t of AUTO_VOLLEY_TARGETS) {
-      if (t.delay <= 0) {
-        spawnLightningStrike(t.x, t.z, { chain: t.chain, fiery: true });
-      } else {
-        pendingVolley.push({ x: t.x, z: t.z, delay: t.delay, chain: t.chain });
-      }
-    }
-  }
-
   function completeStep1() {
     if (step1Done) return;
     step1Done = true;
@@ -910,12 +887,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         }
       }
     } else if (key === "mana") {
-      if (!isNowHealthy) {
-        // Immediate unmistakable 3-bolt lightning volley across the Red/central ridge (<0.5s)!
-        triggerInfiniteManaVolley();
-      } else {
-        pendingVolley.length = 0;
-      }
+      if (!isNowHealthy) tool = "lightning";
     } else if (key === "noTimers") {
       if (!isNowHealthy) {
         for (const c of cottages) {
@@ -953,11 +925,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     rebuildSpikePattern();
 
     if (!nextHealthy) {
-      triggerInfiniteManaVolley();
+      tool = "lightning";
       for (const c of cottages) c.popupShake = 1.0;
       triggerShake(0.32, 0.42);
     } else {
-      pendingVolley.length = 0;
       hasRestoredOnce = true;
       templeManaGlow = 1.0;
       const ky = sampleTerrainY(BLUE_KEEP.x, BLUE_KEEP.z);
@@ -993,14 +964,12 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     pointerClaimed = false;
     pointerMovedOnce = false;
     dragSculptAcc = 0;
-    dragBoltCooldown = 0;
     ignoreFlatnessSpawnCd = 0;
     bonusCottageCd = 0;
 
     cottages.length = 0;
     villagers.length = 0;
     bolts.length = 0;
-    pendingVolley.length = 0;
     shockwaves.length = 0;
     particles.length = 0;
     manaOrbs.length = 0;
@@ -1111,18 +1080,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       step2WatchTimer = Math.max(step2WatchTimer, 1.75);
     }
 
-    // Infinite Mana breaker ON -> clicking ANYWHERE rains absurd zero-cost chain lightning craters!
-    if (!rules.mana) {
-      spawnLightningStrike(pos[0], pos[2], { chain: true, fiery: true });
-      dragBoltCooldown = BOLT_CLICK_COOLDOWN_SEC;
-      return true;
-    }
-
-    // Healthy Bolt tool
     if (tool === "lightning") {
-      if (mana >= COST_BOLT) {
-        mana -= COST_BOLT;
-        spawnLightningStrike(pos[0], pos[2], { chain: false, fiery: false });
+      if (!rules.mana || mana >= COST_BOLT) {
+        if (rules.mana) mana -= COST_BOLT;
+        spawnLightningStrike(pos[0], pos[2], { chain: false, fiery: true });
       } else {
         const ky = sampleTerrainY(BLUE_KEEP.x, BLUE_KEEP.z);
         addToast(BLUE_KEEP.x, ky + 2.6, BLUE_KEEP.z, `NEED ${COST_BOLT} MANA ✦`, `POTRZEBA ${COST_BOLT} MANY ✦`, "#f87171", 1.2);
@@ -1145,13 +1106,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     if (!down || !claimed || !pos || !isOnIsland(pos[0], pos[2])) return;
 
     handPos.dip = 1.0;
-    if (!rules.mana) {
-      if (dragBoltCooldown <= 0) {
-        spawnLightningStrike(pos[0], pos[2], { chain: true, fiery: true });
-        dragBoltCooldown = BOLT_DRAG_COOLDOWN_SEC;
-      }
-      return;
-    }
     if (tool === "flatten") {
       applyFlattenBrush(pos[0], pos[2], 0.26);
     }
@@ -1250,7 +1204,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     time += dt;
 
     if (shakeTimer > 0) shakeTimer = Math.max(0, shakeTimer - dt);
-    if (dragBoltCooldown > 0) dragBoltCooldown = Math.max(0, dragBoltCooldown - dt);
     if (ignoreFlatnessSpawnCd > 0) ignoreFlatnessSpawnCd = Math.max(0, ignoreFlatnessSpawnCd - dt);
     if (bonusCottageCd > 0) bonusCottageCd = Math.max(0, bonusCottageCd - dt);
     if (sculptSoundCd > 0) sculptSoundCd = Math.max(0, sculptSoundCd - dt);
@@ -1267,18 +1220,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     const prevSpike = spikeLerp;
     spikeLerp += (targetSpike - spikeLerp) * Math.min(1, dt * 6.5);
     if (Math.abs(spikeLerp - prevSpike) > 0.002) worldDirty = true;
-
-    // Process staggered 3-bolt Infinite-Mana auto-volley
-    for (let i = pendingVolley.length - 1; i >= 0; i--) {
-      pendingVolley[i].delay -= dt;
-      if (pendingVolley[i].delay <= 0) {
-        const v = pendingVolley[i];
-        pendingVolley.splice(i, 1);
-        if (!rules.mana) {
-          spawnLightningStrike(v.x, v.z, { chain: v.chain, fiery: true });
-        }
-      }
-    }
 
     // Smoothly heal lightning craters & scorch when Mana Cap is restored!
     if (rules.mana) {
@@ -1301,10 +1242,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       dragSculptAcc += dt;
       if (dragSculptAcc >= 0.06) {
         dragSculptAcc = 0;
-        if (!rules.mana && dragBoltCooldown <= 0) {
-          spawnLightningStrike(hoverPos[0], hoverPos[2], { chain: true, fiery: true });
-          dragBoltCooldown = BOLT_DRAG_COOLDOWN_SEC;
-        } else if (rules.mana && tool === "flatten") {
+        if (tool === "flatten") {
           applyFlattenBrush(hoverPos[0], hoverPos[2], 0.24);
         }
       }
@@ -1571,9 +1509,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       title = pl
         ? "Przywróć harmonię [T] · Wolna piaskownica"
         : "Restore Harmony [T] · Free Sabotage Board";
-      sub = sb === 0
-        ? (pl ? "Królestwo w pełni zdrowe — testuj dowolny bezpiecznik [1][2][3]" : "Sunlit Kingdom healthy — flip any breaker [1][2][3] to test!")
-        : (pl ? `Zepsute reguły: ${sb}/3 — naciśnij [T], by uzdrowić wyspę` : `${sb}/3 rules sabotaged — press [T] to restore sunlight!`);
+      const bluePop = villagers.filter(v => v.team === 0).length;
+      const balance = rules.mana ? `${Math.floor(mana)}/${MANA_MAX}` : "∞";
+      sub = `Mana ${balance} · ${pl ? "Niebiescy" : "Blue villagers"} ${bluePop} · ${pl ? "Reguły" : "Rules"} ${3 - sb}/3`;
       progress = (3 - sb) / 3;
       accent = sb === 0 ? "#4ade80" : "#f87171";
       done = sb === 0 && hasRestoredOnce;
@@ -1934,6 +1872,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     getDebugState() {
       const sb = sabotagedCount();
       return {
+        mana: Math.round(mana),
         genreHealth: Math.round(((3 - sb) / 3) * 100),
         rules: { ...rules },
         sabotagedCount: sb,

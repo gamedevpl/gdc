@@ -37,8 +37,8 @@ const CREATURE_SPEED = 3.25;      // [H] brisk trot across the sanctuary
 const HAND_OMEGA = 15.5;          // [H] critically-damped God-Hand spring frequency
 const HAND_ZETA = 0.88;           // [H] God-Hand damping ratio
 const HITSTOP_SLAP = 0.068;       // [H] crisp punchy freeze-frame on slap impact
-const SLAPS_FOR_STEP1 = 2;        // [H] 2 slaps lock in "owner = friendly -> -0.65"
-const PETS_FOR_STEP2 = 2;         // [H] 2 pets bloom the golden halo & lock in "owner = enemy -> +0.85"
+const SLAPS_FOR_STEP1 = 2;        // [H] Tutorial repetitions, independent of the chosen split.
+const PETS_FOR_STEP2 = 2;         // [H] Tutorial repetitions, independent of the chosen split.
 
 const PLAZA_POS = { x: 0.0, z: 0.15 };
 
@@ -111,7 +111,7 @@ function varianceScore(list) {
   return v / list.length;
 }
 
-function buildDecisionTree(data, remainingAttrs = ATTRIBUTES, depth = 0) {
+function buildDecisionTree(data, remainingAttrs = ATTRIBUTES) {
   if (!data.length) {
     return { leaf: true, value: PRIOR_OPINION, count: 0 };
   }
@@ -140,32 +140,13 @@ function buildDecisionTree(data, remainingAttrs = ATTRIBUTES, depth = 0) {
     for (const v of ATTR_VALUES[bestAttr]) {
       const sub = data.filter((e) => e[bestAttr] === v);
       branches[v] = sub.length
-        ? buildDecisionTree(sub, nextAttrs, depth + 1)
+        ? buildDecisionTree(sub, nextAttrs)
         : { leaf: true, value: PRIOR_OPINION, count: 0 };
     }
     return { leaf: false, attr: bestAttr, branches };
   }
 
-  // At root only: when all episodes so far share one side (e.g. slapped at Your Village),
-  // split on the first single-valued attribute ("owner") so unseen opponents stay optimistic
-  // while unseen same-owner targets (Your Outpost) generalize immediately!
-  if (depth === 0 && baseVar <= 1e-4) {
-    for (const attr of remainingAttrs) {
-      const vals = ATTR_VALUES[attr];
-      const seenCount = vals.filter((v) => data.some((e) => e[attr] === v)).length;
-      if (seenCount === 1) {
-        const branches = {};
-        for (const v of vals) {
-          const sub = data.filter((e) => e[attr] === v);
-          branches[v] = sub.length
-            ? { leaf: true, value: meanScore(sub), count: sub.length }
-            : { leaf: true, value: PRIOR_OPINION, count: 0 };
-        }
-        return { leaf: false, attr, branches };
-      }
-    }
-  }
-
+  // Without a contrasting observation the data support only a mean.
   return { leaf: true, value: meanScore(data), count: data.length };
 }
 
@@ -703,8 +684,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     return evalDecisionTree(decisionTree, lm);
   }
 
-  function hasLearnedOwner(owner) {
-    return episodes.some((e) => e.owner === owner);
+  // Optional supervised target lets the player teach even a refused action.
+  let teaching = -1;
+  function describe(node, pl) {
+    if (node.leaf) return node.value.toFixed(2) + " (n=" + node.count + ")";
+    const words = pl ? {owner:"strona", defence:"obrona", friendly:"swoi", enemy:"obcy", weak:"słaba", strong:"silna"} : {};
+    return (words[node.attr] || node.attr) + " → " + Object.entries(node.branches)
+      .map(([value, child]) => (words[value] || value) + " " + describe(child, pl)).join(" / ");
   }
 
   function pickNextSandboxLandmark() {
@@ -752,7 +738,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   function activeEpisodeTarget() {
     if (questStep === 1) return LM_FRIENDLY_WEAK;
     if (questStep === 2) return LM_ENEMY_WEAK;
-    return creature.activeLandmark || LM_ENEMY_WEAK;
+    return LANDMARKS[teaching] || creature.activeLandmark || LM_ENEMY_WEAK;
   }
 
   function triggerSlap() {
@@ -797,8 +783,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           for (const v of villagers) if (v.team === "friendly") v.cheer = 1.6;
           spawnParticles(creature.x, creature.y + 2.2, creature.z, [0.38, 0.82, 1.0, 0.95], 16, 3.2, 3.4, 0.22);
           setBanner(
-            "Generalized owner=friendly → −0.65! Skips unseen Blue Outpost too → Next: Raid Raiders!",
-            "Uogólniono owner=friendly → −0.65! Ominie też Twój posterunek → Dalej: Obóz wroga!",
+            "One class so far. Reward the other side to test a split.",
+            "Jedna klasa przykładów. Teraz nagródź zachowanie po drugiej stronie.",
             "#38bdf8",
             3.0
           );
@@ -838,8 +824,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         audio?.inputIgnored?.();
         spawnPopup(creature.x, creature.y + 3.25, creature.z, "✗ SCARED!", "#f87171");
         setBanner(
-          `BRAIN BROKEN (weight ${globalWeight.toFixed(2)})! Two slaps made it forget who the enemy is!`,
-          `MÓZG ZEPSUTY (waga ${globalWeight.toFixed(2)})! Dwa klapsy — zapomniało, kto jest wrogiem!`,
+          `BRAIN BROKEN (weight ${globalWeight.toFixed(2)})! One weight controls all targets.`,
+          `MÓZG ZEPSUTY (waga ${globalWeight.toFixed(2)})! Jedna waga steruje wszystkimi celami.`,
           "#f87171",
           3.4
         );
@@ -885,15 +871,20 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     if (treeMode) {
       episodes.push({ owner: target.owner, defence: target.defence, score: PET_SCORE });
       refreshTree();
+      if (idle && getTargetOpinion(target) > 0.05) {
+        idle = false;
+        creature.state = "PLAZA_REST";
+        creature.stateTimer = 0;
+      }
       if (questStep === 2) {
         step2Pets++;
         if (step2Pets >= PETS_FOR_STEP2) {
-          alignment = Math.max(alignment, 0.48);
+
           audio?.goalWin?.();
           spawnParticles(creature.x, creature.y + 2.55, creature.z, [1.0, 0.92, 0.42, 0.98], 22, 3.2, 4.0, 0.24);
           setBanner(
-            "Flip [T] OFF and slap twice — watch it forget who the enemy is!",
-            "Przełącz [T] na WYŁ i daj 2 klapsy — zobacz, jak zapomni, kto jest wrogiem!",
+            "Flip [T] OFF and slap twice — compare all four scores!",
+            "Przełącz [T] na WYŁ i daj 2 klapsy — zobacz, jak spadnie ocena wszystkich celów!",
             "#4ade80",
             3.1
           );
@@ -917,53 +908,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     userInteracted = true;
     audio?.ruleSwitch?.(true);
     questStep = 3;
-    step1Slaps = SLAPS_FOR_STEP1;
-    step2Pets = PETS_FOR_STEP2;
     pendingNextStep = 0;
     stepAdvanceTimer = 0;
-    treeMode = true;
     toolMode = "pet";
-    idle = false;
-    episodes = [
-      { owner: "friendly", defence: "weak", score: SLAP_SCORE },
-      { owner: "friendly", defence: "weak", score: SLAP_SCORE },
-      { owner: "enemy", defence: "weak", score: PET_SCORE },
-      { owner: "enemy", defence: "weak", score: PET_SCORE },
-    ];
-    refreshTree();
-    alignment = 0.45;
-    globalWeight = GLOBAL_WEIGHT_INIT;
-    creature.activeLandmark = LM_ENEMY_WEAK;
-    creature.state = "MOVE_TARGET";
-    creature.stateTimer = 0;
-    setBanner(
-      "Flip [T] OFF and slap twice — watch it forget who the enemy is!",
-      "Przełącz [T] na WYŁ i daj 2 klapsy — zobacz, jak zapomni, kto jest wrogiem!",
-      "#fbbf24",
-      2.8
-    );
+    creature.state = "PLAZA_REST";
+    creature.stateTimer = 0.3;
     requestHudRefresh?.();
   }
 
   function toggleTreeMode() {
     userInteracted = true;
-    if (questStep < 3) {
-      questStep = 3;
-      step1Slaps = SLAPS_FOR_STEP1;
-      step2Pets = PETS_FOR_STEP2;
-      pendingNextStep = 0;
-      stepAdvanceTimer = 0;
-      if (!hasLearnedOwner("friendly")) {
-        episodes.push({ owner: "friendly", defence: "weak", score: SLAP_SCORE });
-        episodes.push({ owner: "friendly", defence: "weak", score: SLAP_SCORE });
-      }
-      if (!hasLearnedOwner("enemy")) {
-        episodes.push({ owner: "enemy", defence: "weak", score: PET_SCORE });
-        episodes.push({ owner: "enemy", defence: "weak", score: PET_SCORE });
-      }
-      refreshTree();
-    }
-
+    if (questStep < 3) skipToSandbox();
     treeMode = !treeMode;
     audio?.ruleSwitch?.(treeMode);
 
@@ -976,8 +931,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       creature.state = "MOVE_TARGET";
       creature.stateTimer = 0;
       setBanner(
-        "TREE AI OFF (1 Global Weight: +0.85): Slap twice — watch it forget who the enemy is!",
-        "DRZEWO AI WYŁ (1 waga: +0.85): Daj 2 klapsy — przestanie odróżniać wrogów!",
+        "TREE AI OFF (1 Global Weight: +0.85): Slap twice — compare all four scores!",
+        "DRZEWO AI WYŁ (1 waga: +0.85): Daj 2 klapsy — zmienisz ocenę wszystkich celów!",
         "#f87171",
         3.2
       );
@@ -986,7 +941,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       idle = false;
       if (brokenBrainSeen) {
         questDone = true;
-        alignment = Math.max(alignment, 0.36);
+
         audio?.goalWin?.();
       }
       creature.happyTimer = 0.9;
@@ -996,8 +951,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       spawnRing(creature.x, creature.z, [0.36, 0.96, 0.62, 0.90], 3.1, 0.60);
       spawnParticles(creature.x, creature.y + 2.2, creature.z, [1.0, 0.90, 0.38, 0.96], 18, 2.8, 3.5, 0.22);
       setBanner(
-        "TREE AI ON: 2-attribute memory restored! Protects Village & Outpost, raids Raiders!",
-        "DRZEWO AI WŁ: Pamięć 2 cech wróciła! Chroni wioskę i posterunek, najeżdża wroga!",
+        "Tree active · check the predictions for all four targets.",
+        "Drzewo aktywne · sprawdź prognozy dla czterech celów.",
         "#4ade80",
         2.9
       );
@@ -1025,6 +980,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     visualAlign = 0.0;
     globalWeight = GLOBAL_WEIGHT_INIT;
     episodes = [];
+    teaching = -1;
     refreshTree();
     friendlyAttacks = 0;
     enemyRaids = 0;
@@ -1433,36 +1389,12 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         textCol = "#fed7aa";
       }
     } else {
-      const fWeak = getTargetOpinion(LM_FRIENDLY_WEAK);
-      const fStrong = getTargetOpinion(LM_FRIENDLY_STRONG);
-      const eWeak = getTargetOpinion(LM_ENEMY_WEAK);
-      const eStrong = getTargetOpinion(LM_ENEMY_STRONG);
-      const fKnown = hasLearnedOwner("friendly");
-      const eKnown = hasLearnedOwner("enemy");
-      const defSplitEnemy = eKnown && Math.abs(eWeak - eStrong) > 0.15;
-
-      const fSym = !fKnown ? "?" : (fWeak < 0 && fStrong < 0 ? "✗" : "✓");
-      if (defSplitEnemy) {
-        const ewSym = eWeak >= 0 ? "✓" : "✗";
-        const esSym = eStrong >= 0 ? "✓" : "✗";
-        lineText = isPl
-          ? `🏠 Swoi: ${fSym}  ⚔️ Obóz: ${ewSym}  🏰 Fort: ${esSym}`
-          : `🏠 Yours: ${fSym}  ⚔️ Camp: ${ewSym}  🏰 Fort: ${esSym}`;
-        borderCol = "#38bdf8";
-        textCol = "#e0f2fe";
-      } else {
-        const eSym = !eKnown ? "?" : (eWeak >= 0 ? "✓" : "✗");
-        lineText = isPl
-          ? `🏠 Swoi: ${fSym}   ⚔️ Wrogowie: ${eSym}`
-          : `🏠 Yours: ${fSym}   ⚔️ Raiders: ${eSym}`;
-        if (fKnown && eKnown && fWeak < 0 && eWeak >= 0) {
-          borderCol = "#4ade80";
-          textCol = "#dcfce7";
-        } else if (fKnown && fWeak < 0) {
-          borderCol = "#38bdf8";
-          textCol = "#e0f2fe";
-        }
-      }
+      const root = decisionTree.leaf
+        ? (isPl ? "Średnia" : "Mean")
+        : (isPl ? (decisionTree.attr === "owner" ? "Strona" : "Obrona") : decisionTree.attr);
+      lineText = `${root} · n=${episodes.length} · ${LANDMARKS.map(lm => getTargetOpinion(lm).toFixed(2)).join(" / ")}`;
+      borderCol = "#38bdf8";
+      textCol = "#e0f2fe";
     }
 
     ctx.font = "800 11.5px system-ui, -apple-system, sans-serif";
@@ -1556,7 +1488,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           step: 3,
           total: 3,
           title: slapsDone === 0
-            ? (isPl ? "Daj mu 2 klapsy — zapomni, kto jest wrogiem!" : "Slap twice — watch it forget who the enemy is!")
+            ? (isPl ? "Daj mu 2 klapsy — spadnie ocena wszystkich celów!" : "Slap twice — compare all four scores!")
             : (isPl ? "Jeszcze 1 klaps — waga spadnie poniżej zera!" : "One more slap — drop weight below zero!"),
           sub: isPl
             ? `Jedna globalna waga (+${globalWeight.toFixed(2)}) — klaps odejmuje 0.50 (${slapsDone}/2)`
@@ -1582,10 +1514,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         drawMissionPill(ctx, {
           step: 3,
           total: 3,
-          title: isPl ? "Wytrenowane! Drzewo AI (owner + defence) działa" : "Master Trainer! 2-Attribute Tree AI restored",
+          title: isPl ? "Drzewo aktywne · porównaj prognozy" : "Tree active · compare predictions",
           sub: isPl
-            ? "Kliknij Twierdzę wroga lub Twój posterunek, albo przełącz [T]"
-            : "Click Raider Fort or your unseen Blue Outpost, or flip [T]",
+            ? "Wybierz cel przyciskiem „Ucz” i oceń zachowanie"
+            : "Select a training target with Teach and rate it",
           accent: "#4ade80",
           done: true,
           cssW,
@@ -1595,8 +1527,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           step: 3,
           total: 3,
           title: isPl
-            ? "Przełącz [T] na WYŁ i daj 2 klapsy — zapomni, kto jest wrogiem!"
-            : "Flip [T] OFF and slap twice — watch it forget who the enemy is!",
+            ? "Przełącz [T] na WYŁ i daj 2 klapsy — spadnie ocena wszystkich celów!"
+            : "Flip [T] OFF and slap twice — compare all four scores!",
           sub: isPl
             ? "Porównaj Drzewo 2 cech [T] z jedną globalną wagą (+0.85)"
             : "Compare 2-attribute Tree AI [T] vs single global weight (+0.85)",
@@ -1687,8 +1619,12 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         { id: "skip", label: pl ? "Pomiń do piaskownicy" : "Skip to Sandbox", pressed: false },
       ];
     }
-    // P2-1: Only Tree AI [T], Pet (+), Slap (−) — app.js already provides Reset (R)
+    const names = pl ? ["Wioska", "Posterunek", "Obóz", "Fort"] : ["Village", "Outpost", "Camp", "Fort"];
     return [
+      ...(treeMode ? [{
+        id: "teach", pressed: teaching >= 0,
+        label: (pl ? "Ucz · " : "Teach · ") + (names[teaching] || "Auto"),
+      }] : []),
       {
         id: "toggle-tree",
         label: treeMode
@@ -1706,6 +1642,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     reset,
     getActions,
     getControls: getActions,
+    explain(lang) {
+      if (!treeMode) return (lang === "pl" ? "Jedna waga dla wszystkich celów " : "One weight for all targets ") + globalWeight.toFixed(2);
+      return (lang === "pl" ? "Drzewo · " : "Tree · ") + describe(decisionTree, lang === "pl");
+    },
     getCameraOverride(cam) {
       if (shakeTimer <= 0) return null;
       const k = (shakeTimer / 0.22) * shakeMag;
@@ -1716,7 +1656,10 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     },
     onAction(id) {
       userInteracted = true;
-      if (id === "toggle-tree") {
+      if (id === "teach") {
+        teaching = teaching === LANDMARKS.length - 1 ? -1 : teaching + 1;
+        requestHudRefresh?.();
+      } else if (id === "toggle-tree") {
         toggleTreeMode();
       } else if (id === "pet") {
         if (pendingNextStep === 0) toolMode = "pet";
@@ -2084,7 +2027,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         treeMode,
         alignment: +alignment.toFixed(2),
         globalWeight: +globalWeight.toFixed(2),
-        episodes: episodes.length,
+        episodes: episodes.length, teaching: LANDMARKS[teaching]?.id ?? null,
         treeRootAttr: decisionTree && !decisionTree.leaf ? decisionTree.attr : null,
         opinions: Object.fromEntries(LANDMARKS.map((lm) => [lm.id, +getTargetOpinion(lm).toFixed(2)])),
         friendlyAttacks,

@@ -2,25 +2,27 @@
 
 # Sound Propagation & Acoustics
 
-**How stealth games route noise waves through doorways and dampen steps on carpet instead of alerting guards behind solid brick walls.**
+**Compare sound reach at the door.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/sound-propagation/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/sound-propagation/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/sound-propagation/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/sound-propagation/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/sound-propagation/">
-  <img src="../../../thumbs/sound-propagation.jpg" alt="Sound Propagation & Acoustics — playable 3D WebGL2 mini-game" width="760">
+  <img src="../../../thumbs/sound-propagation.jpg" alt="Sound Propagation &amp; Acoustics" width="760">
 </a>
 
-*Enemy & Race AI · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #39 · Traversal costs can model attenuation around doors and walls.*
 
 </div>
 
----
-
-## The hidden game-design trick
+## How it works
 
 Move with WASD and Click or press Space to emit noise inside the 3-room vault (press [V] to slam the heavy door shut)! With Corridor Acoustics ON [T], weighted BFS sound waves flow around walls and fade on the red carpet while thick stone shields Guard A. Turn [T] OFF for a naive radius circle that leaks straight through masonry.
+
+## Algorithm
+
+A grid flood accumulates propagation costs through connected spaces. Door state and material change the effective reach.
 
 ## Controls & what to try
 
@@ -34,7 +36,27 @@ Move with WASD and Click or press Space to emit noise inside the 3-room vault (p
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
 
+## Simplifications
+
+A grid approximates audibility for AI without a physical wave solver.
+
+## Tuned for the demo
+
+Open and close the same door while keeping the noise source fixed.
+
+## Production considerations
+
+Calibrate material weights and account for changing doors.
+
+## What you learned
+
+Traversal costs can model attenuation around doors and walls.
+
+## Sources
+
+- [Amit Patel, Introduction to A*](https://www.redblobgames.com/pathfinding/a-star/introduction.html)
+
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`lag-mesh.js`](../../lag-mesh.js) — Shared procedural 3D character / prop mesh generator.

@@ -2,25 +2,27 @@
 
 # Bullet Magnetism & Aim Assist
 
-**Why shots in Halo & Destiny hit when you miss: ±7.5° mid-air bullet curving & reticle friction.**
+**Compare the demo counters.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/bullet-magnetism/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/bullet-magnetism/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/bullet-magnetism/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/bullet-magnetism/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/bullet-magnetism/">
-  <img src="../../../thumbs/bullet-magnetism.jpg" alt="Bullet Magnetism & Aim Assist — playable 3D WebGL2 mini-game" width="760">
+  <img src="../../../thumbs/bullet-magnetism.jpg" alt="Bullet Magnetism &amp; Aim Assist" width="760">
 </a>
 
-*Game Feel & Camera · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #11 · Game assistance changes the outcome of the same player input.*
 
 </div>
 
----
-
-## The hidden game-design trick
+## How it works
 
 Watch the auto-demo fire deliberate +5.2° off-target shots (or aim with Mouse / A-D and fire with Click / Space)! With Magnetism ON [T] the plasma arc visibly curves into a headshot — toggle Raw 0° [T] or press Near-Miss Test [V] to watch identical shots whiz past.
+
+## Algorithm
+
+A bounded game assistance rule modifies the outcome of an input within a tolerance window.
 
 ## Controls & what to try
 
@@ -35,7 +37,27 @@ Watch the auto-demo fire deliberate +5.2° off-target shots (or aim with Mouse /
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
 
+## Simplifications
+
+A preset arcade scene uses a scripted input offset.
+
+## Tuned for the demo
+
+Use the same automatic trial with assistance enabled and disabled.
+
+## Production considerations
+
+Offer adjustable assistance and test different input devices.
+
+## What you learned
+
+Game assistance changes the outcome of the same player input.
+
+## Sources
+
+- Steve Swink, *Game Feel. A Game Designer’s Guide to Virtual Sensation*, Morgan Kaufmann, 2008.
+
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`range-renderer.js`](./range-renderer.js) — Dedicated 3D WebGL2 diorama renderer for this mini-game.

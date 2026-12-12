@@ -2,25 +2,27 @@
 
 # GOAP — Goal-Oriented Action Planning
 
-**How F.E.A.R. soldiers dynamically chain actions together — and instantly invent a backup plan when you blow up their ammo crate.**
+**Change the world and inspect the plan.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/goap-planner/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/goap-planner/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/goap-planner/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/goap-planner/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/goap-planner/">
-  <img src="../../../thumbs/goap-planner.jpg" alt="GOAP — Goal-Oriented Action Planning — playable 3D WebGL2 mini-game" width="760">
+  <img src="../../../thumbs/goap-planner.jpg" alt="GOAP — Goal-Oriented Action Planning" width="760">
 </a>
 
-*Enemy & Race AI · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #36 · When a precondition fails, a planner can find another sequence to the goal.*
 
 </div>
 
----
-
-## The hidden game-design trick
+## How it works
 
 Watch the live GOAP plan chain in the top-right HUD ([Get Ammo] → [Take Cover] → [Flank Fire]) — then Click the Ammo Crate or press [V] to blow it up! With GOAP ON [T], the soldier replans in 1 tick ([Grab Grenade] → [Rush Flank]). Switch [T] to Rigid Script to watch hardcoded AI freeze at the rubble.
+
+## Algorithm
+
+A planner searches for a low-cost action sequence with matching preconditions and effects. Removing an available resource invalidates the plan.
 
 ## Controls & what to try
 
@@ -33,7 +35,27 @@ Watch the live GOAP plan chain in the top-right HUD ([Get Ammo] → [Take Cover]
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
 
+## Simplifications
+
+The action graph is small and costs are fixed.
+
+## Tuned for the demo
+
+Change the supply state midway through the example plan.
+
+## Production considerations
+
+Bound search work and invalidate plans when relevant facts change.
+
+## What you learned
+
+When a precondition fails, a planner can find another sequence to the goal.
+
+## Sources
+
+- Jeff Orkin, *Three States and a Plan. The A.I. of F.E.A.R.*, GDC 2006.
+
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`lag-mesh.js`](../../lag-mesh.js) — Shared procedural 3D character / prop mesh generator.

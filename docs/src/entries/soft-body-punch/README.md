@@ -2,27 +2,27 @@
 
 # Soft-Body Punch
 
-**Box a big man's face on a head that is solved, not animated: a live finite-element mesh of skin, fat, muscle, bone, jaw joint, neck and brain.**
+**Watch deformation in slow motion.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/soft-body-punch/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/soft-body-punch/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/soft-body-punch/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/soft-body-punch/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/soft-body-punch/">
-  <img src="../../../../media/soft-body-punch.gif" alt="Soft-Body Punch live WebGPU 150k-tetrahedra finite-element deformation in slow motion" width="760">
+  <img src="../../../../media/soft-body-punch.gif" alt="Soft-Body Punch" width="760">
 </a>
 
-*Game Feel & Camera · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #47 · A numerical mesh reveals relative motion between simulated layers.*
 
 </div>
 
----
+## How it works
 
-## The hidden game-design trick
+Tap the model. Compare a canned animation with a finite-element simulation. Try X-ray and slow motion. This is an illustrative game model. The live CPU mesh has about 19,000 tetrahedra. The optional WebGPU solver uses about 150,000. Use X for X-ray, V for slow motion and T for the rigid reference.
 
-Click the face to jab where you aim, right-click or Shift+click for a hook from that side, W for an uppercut. With WebGPU the head runs at 6 mm (~150,000 live tetrahedra via GPU Vertex Block Descent), falling back to a 12 mm (~19,000 tets) CPU solver elsewhere: Neo-Hookean skin, fat, muscle, brain and CSF fluid; rigid skull and jaw hanging in cartilage, muscle and tooth contact; seven neck vertebrae on discs. Nothing is keyframed — the dent, jowl wave, jaw shift, head swing and brain lag all come out of the solver. Use [C] for a live anatomical cross-section (K/L to sweep), [F] for peak-stress & 3D motion trails, [X] for X-ray, and [T] for a rigid canned-flinch prop.
+## Algorithm
 
-> **WebGPU + CPU Fallback:** Runs a live 6 mm (~150,000 tetrahedra) GPU Vertex Block Descent solver when WebGPU is available, with an instant 12 mm (~19,000 tets) CPU fallback via `E` or on WebGL2-only browsers.
+A tetrahedral mesh integrates deformation under constraints. The CPU path uses XPBD and the optional GPU path uses vertex block descent.
 
 ## Controls & what to try
 
@@ -34,16 +34,37 @@ Click the face to jab where you aim, right-click or Shift+click for a hook from 
 | `W` | Uppercut |
 | `T` | Soft |
 | `X` | X-Ray |
-| `C` | Slice (K/L) |
-| `F` | Trails |
+| `C` | Slice (K/L, GPU only) |
+| `F` | Trails (GPU only) |
 | `E` | GPU/CPU |
 | `Right-Drag` / `Scroll` | Orbit 3D diorama / zoom |
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
 
+## Simplifications
+
+Tissue parameters and mesh resolution are illustrative. No clinical validation is implied.
+
+## Tuned for the demo
+
+The 12 mm CPU mesh and 6 mm GPU mesh use different resolutions. Cross-section and stress trails require the GPU path.
+
+## Production considerations
+
+Check convergence, energy stability and the CPU fallback independently.
+
+## What you learned
+
+A numerical mesh reveals relative motion between simulated layers.
+
+## Sources
+
+- [Macklin, Müller and Chentanez, XPBD](https://matthias-research.github.io/pages/publications/XPBD.pdf)
+- Chen et al., *Vertex Block Descent*, ACM Transactions on Graphics, 2024.
+
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`face-data.js`](./face-data.js) — Packed surface skin, skull, jaw, and paint weight buffers.
 - [`face-renderer-wgpu.js`](./face-renderer-wgpu.js) — Zero-copy WebGPU renderer with Marching-Tetrahedra anatomical cross-section, peak-stress memory & trails.
 - [`face-renderer.js`](./face-renderer.js) — WebGL2 renderer for the CPU soft-body fallback path.

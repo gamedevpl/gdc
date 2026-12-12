@@ -1020,6 +1020,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       return {
         realisticMode,
         showOverlay,
+        crouchToggled,
         crouching: thief.crouching,
         thiefPos: [Number(thief.x.toFixed(2)), Number(thief.z.toFixed(2))],
         relicsCollected: relics.filter((r) => r.collected).length,

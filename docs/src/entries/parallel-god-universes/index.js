@@ -241,6 +241,9 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let designedSide = "left";   // "left" | "right" — toggled with [T] to prove the rule causes the outcome
   let tool = "volcano";        // "quake" | "swamp" | "volcano" | "armageddon"
   let step1Casts = 0;
+  // Same ordered targets and power functions. Only the mana gate differs.
+  const targets = [[0, 0], [-1.12, -0.62], [1.10, -0.56]];
+  const target = () => targets[Math.min(step1Casts, targets.length - 1)];
   let armageddonTriggered = false;
   let armageddonReadyAnnounced = false;
   let stepAdvanceTimer = 0;
@@ -252,7 +255,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let shakeTimer = 0;
   let shakeMag = 0;
   let armageddonSky = 0;       // 0..1 incandescent sky flash during Armageddon climax
-  let armageddonClashTimer = 0;
 
   let bannerText = "";
   let bannerColor = "#38bdf8";
@@ -441,7 +443,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     delayedEvents = [];
     syncArc.timer = 0;
     armageddonSky = 0;
-    armageddonClashTimer = 0;
+    left.clash = right.clash = 0;
     worldDirty = true;
   }
 
@@ -761,151 +763,80 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     const wx = isl.cx + lx;
     const wz = ISLAND_CZ + lz;
 
+    if (!designed) addCallout(isl.side, lx, lz, "0 MANA", "0 MANY", "#67e8f9");
     if (powerId === "quake") {
-      if (designed) {
-        carveQuake(isl, lx, lz, { radius: 1.05, amp: 0.36, scorchAmt: 0.38, killRadius: 0.38, angle: time * 0.7 });
-        spawnRing(wx, gy + 0.10, wz, 0.22, 1.35, [0.96, 0.72, 0.26, 0.92], 0.58);
-        spawnSparks(wx, gy + 0.25, wz, [0.94, 0.74, 0.36, 0.92], 14, 2.6, 2.4);
-        addCallout(isl.side, lx, lz, `-${COST_QUAKE} MANA · QUAKE`, `-${COST_QUAKE} MANY · TRZĘSIENIE`, "#f59e0b");
-        audio?.hammerImpact?.(true, false);
-      } else {
-        carveQuake(isl, lx, lz, { radius: 1.55, amp: 0.62, scorchAmt: 0.72, killRadius: 0.95, angle: 0.4 });
-        spawnRing(wx, gy + 0.10, wz, 0.28, 2.15, [1.0, 0.48, 0.20, 0.94], 0.72);
-        spawnSparks(wx, gy + 0.30, wz, [1.0, 0.56, 0.24, 0.95], 20, 3.4, 3.0);
-        addCallout(isl.side, lx, lz, "∞ FREE QUAKE!", "∞ DARMOWE TRZĘSIENIE!", "#fb7185");
-        triggerShake(0.22, 0.32);
-        audio?.hammerImpact?.(true, true);
-        // Cascading free aftershocks
-        delayedEvents.push(
-          { delay: 0.14, side: isl.side, kind: "quake", lx: clamp(lx + 0.82, -2.2, 2.2), lz: clamp(lz - 0.55, -2.2, 2.2) },
-          { delay: 0.28, side: isl.side, kind: "quake", lx: clamp(lx - 0.78, -2.2, 2.2), lz: clamp(lz + 0.62, -2.2, 2.2) }
-        );
-      }
+      carveQuake(isl, lx, lz, { radius: 1.05, amp: 0.36, scorchAmt: 0.38, killRadius: 0.38, angle: time * 0.7 });
+      spawnRing(wx, gy + 0.10, wz, 0.22, 1.35, [0.96, 0.72, 0.26, 0.92], 0.58);
+      spawnSparks(wx, gy + 0.25, wz, [0.94, 0.74, 0.36, 0.92], 14, 2.6, 2.4);
+      if (designed) addCallout(isl.side, lx, lz, `-${COST_QUAKE} MANA · QUAKE`, `-${COST_QUAKE} MANY · TRZĘSIENIE`, "#f59e0b");
+      audio?.hammerImpact?.(true, false);
       return;
     }
-
     if (powerId === "swamp") {
-      if (designed) {
-        carveSwamp(isl, lx, lz, { radius: 1.25, sinkDepth: 0.24, killRadius: 0.36 });
-        spawnRing(wx, gy + 0.10, wz, 0.24, 1.52, [0.64, 0.36, 0.96, 0.92], 0.65);
-        spawnSparks(wx, gy + 0.24, wz, [0.68, 0.42, 0.98, 0.92], 14, 2.0, 2.2);
-        addCallout(isl.side, lx, lz, `-${COST_SWAMP} MANA · SWAMP`, `-${COST_SWAMP} MANY · BAGNO`, "#c084fc");
-        audio?.waterRipple?.();
-      } else {
-        carveSwamp(isl, lx, lz, { radius: 1.88, sinkDepth: 0.40, killRadius: 1.05 });
-        spawnRing(wx, gy + 0.10, wz, 0.30, 2.35, [0.76, 0.28, 0.96, 0.94], 0.78);
-        spawnSparks(wx, gy + 0.28, wz, [0.74, 0.32, 0.98, 0.95], 20, 2.6, 2.5);
-        addCallout(isl.side, lx, lz, "∞ MEGA SWAMP!", "∞ MEGA BAGNO!", "#fb7185");
-        audio?.waterRipple?.();
-        delayedEvents.push(
-          { delay: 0.15, side: isl.side, kind: "swamp", lx: clamp(lx - 0.85, -2.1, 2.1), lz: clamp(lz - 0.65, -2.1, 2.1) },
-          { delay: 0.30, side: isl.side, kind: "swamp", lx: clamp(lx + 0.88, -2.1, 2.1), lz: clamp(lz + 0.60, -2.1, 2.1) }
-        );
-      }
+      carveSwamp(isl, lx, lz, { radius: 1.25, sinkDepth: 0.24, killRadius: 0.36 });
+      spawnRing(wx, gy + 0.10, wz, 0.24, 1.52, [0.64, 0.36, 0.96, 0.92], 0.65);
+      spawnSparks(wx, gy + 0.24, wz, [0.68, 0.42, 0.98, 0.92], 14, 2.0, 2.2);
+      if (designed) addCallout(isl.side, lx, lz, `-${COST_SWAMP} MANA · SWAMP`, `-${COST_SWAMP} MANY · BAGNO`, "#c084fc");
+      audio?.waterRipple?.();
       return;
     }
-
     if (powerId === "volcano") {
-      if (designed) {
-        // Controlled single volcano: keeps surviving towns regenerating mana!
-        carveVolcano(isl, lx, lz, { radius: 1.18, depth: 0.42, volcanoRim: 0.82, lavaCore: 0.88, killRadius: 0.56 });
-        spawnRing(wx, gy + 0.14, wz, 0.28, 1.85, [1.0, 0.44, 0.14, 0.95], 0.76);
-        spawnSparks(wx, gy + 0.42, wz, [1.0, 0.48, 0.12, 0.96], 18, 3.1, 3.2);
-        addCallout(isl.side, lx, lz, `-${COST_VOLCANO} MANA · VOLCANO`, `-${COST_VOLCANO} MANY · WULKAN`, "#fb923c");
-        triggerShake(0.18, 0.26);
-        audio?.golemShatter?.(true);
-      } else {
-        // Reckless infinite-power volcanic chain eruption -> rapid ~70%+ wasteland!
-        carveVolcano(isl, lx, lz, { radius: 1.72, depth: 0.64, volcanoRim: 1.10, lavaCore: 1.0, killRadius: 1.32 });
-        spawnBolt(wx, wz, gy, 1.15, "crimson");
-        spawnRing(wx, gy + 0.14, wz, 0.34, 2.48, [1.0, 0.38, 0.10, 0.96], 0.88);
-        spawnSparks(wx, gy + 0.48, wz, [1.0, 0.44, 0.10, 0.98], 26, 3.8, 3.8);
-        addCallout(isl.side, lx, lz, "∞ FREE VOLCANO!", "∞ DARMOWY WULKAN!", "#fb7185");
-        triggerShake(0.28, 0.38);
-        audio?.golemShatter?.(true);
-        const offsets = [
-          [0.95, -0.68, 0.11],
-          [-0.96, 0.64, 0.23],
-          [0.26, 1.02, 0.35],
-        ];
-        for (const [ox, oz, delay] of offsets) {
-          delayedEvents.push({
-            delay,
-            side: isl.side,
-            kind: "volcano",
-            lx: clamp(lx + ox, -2.25, 2.25),
-            lz: clamp(lz + oz, -2.25, 2.25),
-          });
-        }
-      }
+      // Controlled single volcano: keeps surviving towns regenerating mana!
+      carveVolcano(isl, lx, lz, { radius: 1.18, depth: 0.42, volcanoRim: 0.82, lavaCore: 0.88, killRadius: 0.56 });
+      spawnRing(wx, gy + 0.14, wz, 0.28, 1.85, [1.0, 0.44, 0.14, 0.95], 0.76);
+      spawnSparks(wx, gy + 0.42, wz, [1.0, 0.48, 0.12, 0.96], 18, 3.1, 3.2);
+      if (designed) addCallout(isl.side, lx, lz, `-${COST_VOLCANO} MANA · VOLCANO`, `-${COST_VOLCANO} MANY · WULKAN`, "#fb923c");
+      triggerShake(0.18, 0.26);
+      audio?.golemShatter?.(true);
       return;
     }
-
     if (powerId === "armageddon") {
-      if (designed) {
-        // EARNED ARMAGEDDON FINALE! Incandescent golden sky + champion bolts + decisive clash!
-        armageddonSky = 1.0;
-        armageddonClashTimer = 3.2;
-        ensureRaidersForArmageddon(isl);
+      // EARNED ARMAGEDDON FINALE! Incandescent golden sky + champion bolts + decisive clash!
+      armageddonSky = 1.0;
+      isl.clash = 3.2;
+      ensureRaidersForArmageddon(isl);
 
-        spawnBolt(isl.cx, ISLAND_CZ, Math.max(0.2, sampleField(isl.heights, 0, 0)), 1.65, "gold");
-        spawnSkyPillar(isl.cx, Math.max(0.2, sampleField(isl.heights, 0, 0)), ISLAND_CZ, [1.0, 0.88, 0.34, 0.92], 0.72, 8.2, 1.15);
-        spawnRing(isl.cx, Math.max(0.2, sampleField(isl.heights, 0, 0)) + 0.16, ISLAND_CZ, 0.35, 3.15, [1.0, 0.88, 0.30, 0.98], 1.05);
-        spawnSparks(isl.cx, 1.2, ISLAND_CZ, [1.0, 0.92, 0.44, 0.98], 34, 4.2, 4.4);
-        addCallout(isl.side, 0, 0, `★ ARMAGEDDON! (-${COST_ARMAGEDDON})`, `★ ARMAGEDON! (-${COST_ARMAGEDDON})`, "#facc15");
-        triggerShake(0.32, 0.48);
-        audio?.chestLegendary?.();
+      spawnBolt(isl.cx, ISLAND_CZ, Math.max(0.2, sampleField(isl.heights, 0, 0)), 1.65, "gold");
+      spawnSkyPillar(isl.cx, Math.max(0.2, sampleField(isl.heights, 0, 0)), ISLAND_CZ, [1.0, 0.88, 0.34, 0.92], 0.72, 8.2, 1.15);
+      spawnRing(isl.cx, Math.max(0.2, sampleField(isl.heights, 0, 0)) + 0.16, ISLAND_CZ, 0.35, 3.15, [1.0, 0.88, 0.30, 0.98], 1.05);
+      spawnSparks(isl.cx, 1.2, ISLAND_CZ, [1.0, 0.92, 0.44, 0.98], 34, 4.2, 4.4);
+      if (designed) addCallout(isl.side, 0, 0, `★ ARMAGEDDON! (-${COST_ARMAGEDDON})`, `★ ARMAGEDON! (-${COST_ARMAGEDDON})`, "#facc15");
+      triggerShake(0.32, 0.48);
+      audio?.chestLegendary?.();
 
-        // Empower all living blue villagers into golden champions rallying to the decisive center clash!
-        for (const v of isl.villagers) {
-          if (!v.alive) continue;
-          if (v.team === "blue") {
-            v.champion = true;
-            v.speed = 1.18;
-            v.tx = (isl.rng() - 0.5) * 0.7;
-            v.tz = (isl.rng() - 0.5) * 0.7;
-          } else {
-            v.speed = 0.88;
-            v.tx = (isl.rng() - 0.5) * 0.6;
-            v.tz = (isl.rng() - 0.5) * 0.6;
-          }
+      // Empower all living blue villagers into golden champions rallying to the decisive center clash!
+      for (const v of isl.villagers) {
+        if (!v.alive) continue;
+        if (v.team === "blue") {
+          v.champion = true;
+          v.speed = 1.18;
+          v.tx = (isl.rng() - 0.5) * 0.7;
+          v.tz = (isl.rng() - 0.5) * 0.7;
+        } else {
+          v.speed = 0.88;
+          v.tx = (isl.rng() - 0.5) * 0.6;
+          v.tz = (isl.rng() - 0.5) * 0.6;
         }
-        // Summon 6 cascading golden champion bolts across the sky
-        for (let i = 0; i < 6; i++) {
-          const ang = (i / 6) * Math.PI * 2 + 0.3;
-          const rad = 0.95 + (i % 2) * 0.55;
-          delayedEvents.push({
-            delay: 0.10 + i * 0.13,
-            side: isl.side,
-            kind: "armaGold",
-            lx: Math.cos(ang) * rad,
-            lz: Math.sin(ang) * rad,
-          });
-        }
-      } else {
-        // Broken side free Armageddon: hollow cataclysm spamming crimson bolts into the smoking crater!
-        spawnBolt(wx, wz, gy, 1.45, "crimson");
-        carveVolcano(isl, lx, lz, { radius: 1.65, depth: 0.62, volcanoRim: 0.85, lavaCore: 1.0, killRadius: 1.45 });
-        spawnRing(wx, gy + 0.14, wz, 0.32, 2.55, [1.0, 0.30, 0.18, 0.96], 0.82);
-        spawnSparks(wx, gy + 0.45, wz, [1.0, 0.38, 0.14, 0.96], 24, 3.8, 3.4);
-        addCallout(isl.side, lx, lz, "∞ FREE ARMAGEDDON!", "∞ DARMOWY ARMAGEDON!", "#fb7185");
-        triggerShake(0.26, 0.36);
-        for (let i = 0; i < 4; i++) {
-          const ang = (i / 4) * Math.PI * 2 + 0.5;
-          delayedEvents.push({
-            delay: 0.12 + i * 0.14,
-            side: isl.side,
-            kind: "armaBroken",
-            lx: clamp(Math.cos(ang) * 1.35, -2.2, 2.2),
-            lz: clamp(Math.sin(ang) * 1.35, -2.2, 2.2),
-          });
-        }
+      }
+      // Summon 6 cascading golden champion bolts across the sky
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2 + 0.3;
+        const rad = 0.95 + (i % 2) * 0.55;
+        delayedEvents.push({
+          delay: 0.10 + i * 0.13,
+          side: isl.side,
+          kind: "armaGold",
+          lx: Math.cos(ang) * rad,
+          lz: Math.sin(ang) * rad,
+        });
       }
     }
   }
 
   // Mirrored Power Cast onto BOTH Twin Islands!
   function castActivePower(lx, lz, fromSide = "left") {
+    if (pendingNextStep) return;
+    if (questStep === 1) [lx, lz] = target();
     const pwr = POWERS[tool] || POWERS.volcano;
     cursor.side = fromSide;
     cursor.lx = lx;
@@ -966,8 +897,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         stepAdvanceTimer = 1.65;
         audio?.goalWin?.();
         setBanner(
-          "STEP 1 COMPLETE! MANA SAVED THE TOWNS · FREE ∞ CREATED A WASTELAND!",
-          "KROK 1 UKOŃCZONY! MANA OCALIŁA OSADY · DARMO ∞ STWORZYŁO PUSTKOWIE!",
+          `Towns left · mana ${countLivingTowns(designedIsl)} · free ${countLivingTowns(brokenIsl)}`,
+          `Ocalałe osady · mana ${countLivingTowns(designedIsl)} · darmowe ${countLivingTowns(brokenIsl)}`,
           "#fb923c",
           2.6
         );
@@ -1005,10 +936,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       tool = "armageddon";
       armageddonTriggered = false;
       armageddonReadyAnnounced = false;
-      // Keep the dramatic crater visible! Only give Designed island a clean ~34 starting charge toward 52 (~4.6s)
-      const dIsl = getDesignedIsland();
-      dIsl.mana = Math.max(dIsl.mana, MANA_START);
-      ensureRaidersForArmageddon(dIsl);
       audio?.ruleSwitch?.(true);
     } else {
       if (freshIslands) initTwinIslands();
@@ -1226,7 +1153,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     if (syncArc.timer > 0) syncArc.timer = Math.max(0, syncArc.timer - dt);
     if (cursor.strikeAnim > 0) cursor.strikeAnim = Math.max(0, cursor.strikeAnim - dt * 3.2);
     if (armageddonSky > 0) armageddonSky = Math.max(0, armageddonSky - dt * 0.30);
-    if (armageddonClashTimer > 0) armageddonClashTimer = Math.max(0, armageddonClashTimer - dt);
+    for (const isl of [left, right]) isl.clash = Math.max(0, isl.clash - dt);
 
     for (const isl of [left, right]) {
       if (isl.outOfManaFlash > 0) isl.outOfManaFlash = Math.max(0, isl.outOfManaFlash - dt * 1.8);
@@ -1253,32 +1180,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         const gy = Math.max(0.1, sampleField(isl.heights, ev.lx, ev.lz));
         const wx = isl.cx + ev.lx;
         const wz = ISLAND_CZ + ev.lz;
-        if (ev.kind === "volcano") {
-          spawnBolt(wx, wz, gy, 1.05, "crimson");
-          carveVolcano(isl, ev.lx, ev.lz, { radius: 1.46, depth: 0.56, volcanoRim: 0.92, lavaCore: 0.96, killRadius: 1.12 });
-          spawnRing(wx, gy + 0.10, wz, 0.25, 2.05, [1.0, 0.44, 0.14, 0.92], 0.68);
-          spawnSparks(wx, gy + 0.30, wz, [1.0, 0.52, 0.16, 0.95], 14, 3.2, 3.0);
-          triggerShake(0.16, 0.22);
-        } else if (ev.kind === "quake") {
-          carveQuake(isl, ev.lx, ev.lz, { radius: 1.32, amp: 0.52, scorchAmt: 0.62, killRadius: 0.85, angle: time });
-          spawnRing(wx, gy + 0.10, wz, 0.24, 1.80, [1.0, 0.54, 0.22, 0.90], 0.62);
-          spawnSparks(wx, gy + 0.26, wz, [0.98, 0.64, 0.28, 0.92], 12, 2.8, 2.5);
-          triggerShake(0.14, 0.20);
-        } else if (ev.kind === "swamp") {
-          carveSwamp(isl, ev.lx, ev.lz, { radius: 1.55, sinkDepth: 0.34, killRadius: 0.85 });
-          spawnRing(wx, gy + 0.10, wz, 0.24, 1.95, [0.72, 0.32, 0.96, 0.90], 0.66);
-          spawnSparks(wx, gy + 0.22, wz, [0.70, 0.36, 0.96, 0.90], 12, 2.2, 2.1);
-        } else if (ev.kind === "armaGold") {
+        if (ev.kind === "armaGold") {
           spawnBolt(wx, wz, gy, 1.32, "gold");
           spawnSkyPillar(wx, gy, wz, [1.0, 0.90, 0.38, 0.88], 0.42, 7.6, 0.95);
           spawnRing(wx, gy + 0.12, wz, 0.22, 1.95, [1.0, 0.86, 0.30, 0.96], 0.78);
           spawnSparks(wx, gy + 0.35, wz, [1.0, 0.92, 0.42, 0.98], 16, 3.2, 3.4);
-          triggerShake(0.15, 0.22);
-        } else if (ev.kind === "armaBroken") {
-          spawnBolt(wx, wz, gy, 1.22, "crimson");
-          carveVolcano(isl, ev.lx, ev.lz, { radius: 1.38, depth: 0.50, volcanoRim: 0.68, lavaCore: 0.95, killRadius: 1.15 });
-          spawnRing(wx, gy + 0.10, wz, 0.26, 2.05, [1.0, 0.28, 0.16, 0.94], 0.72);
-          spawnSparks(wx, gy + 0.32, wz, [1.0, 0.40, 0.16, 0.95], 14, 3.2, 3.0);
           triggerShake(0.15, 0.22);
         }
       }
@@ -1333,7 +1239,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         }
 
         // During Armageddon clash on Designed island, golden champions rout red raiders on contact!
-        if (isDesigned(isl) && armageddonClashTimer > 0 && v.team === "red") {
+        if (isl.clash > 0 && v.team === "red") {
           for (const ch of isl.villagers) {
             if (!ch.alive || ch.team !== "blue" || !ch.champion) continue;
             if (Math.hypot(ch.lx - v.lx, ch.lz - v.lz) < 0.65) {
@@ -1354,7 +1260,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           v.waitCd -= dt;
           if (v.waitCd <= 0) {
             v.waitCd = v.champion ? 0.15 : (0.5 + isl.rng() * 1.3);
-            if (v.team === "blue" && v.champion && armageddonClashTimer > 0) {
+            if (v.team === "blue" && v.champion && isl.clash > 0) {
               const targetRed = isl.villagers.find((r) => r.alive && r.team === "red");
               if (targetRed) {
                 v.tx = targetRed.lx;
@@ -1426,7 +1332,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     ctx.font = `800 ${fontPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     const tw = ctx.measureText(text).width;
     const hasMana = manaVal != null;
-    const barW = hasMana ? (compact ? 42 : 66) : 0;
+    const barW = hasMana ? (compact ? 28 : 66) : 0;
     const rungW = hasMana && rungTag ? ctx.measureText(rungTag).width + 8 : 0;
     const gap = hasMana ? 8 : 0;
     const pw = tw + barW + rungW + gap + 20;
@@ -1497,11 +1403,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         step: 1,
         total: 3,
         title: pl
-          ? `Rzuć 3 moce — patrz na koszt! (${step1Casts}/${STEP1_CAST_GOAL})`
-          : `Cast 3 Powers (Watch the Cost!) (${step1Casts}/${STEP1_CAST_GOAL})`,
+          ? `Wywołaj 3 erupcje (${step1Casts}/${STEP1_CAST_GOAL})`
+          : `Trigger 3 eruptions (${step1Casts}/${STEP1_CAST_GOAL})`,
         sub: pl
-          ? "Wulkan kosztuje 30 many · Lewa się broni, Prawa zamienia w krater"
-          : "Volcano costs 30 mana · Designed island holds, Free ∞ turns to crater",
+          ? "Dotknij wyspy · cel zmienia się sam · koszt 30 lub 0"
+          : "Tap either island · auto-aim · cost 30 or 0",
         progress: step1Casts / STEP1_CAST_GOAL,
         accent: "#fb923c",
         cssW,
@@ -1536,7 +1442,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       });
     }
 
-    // 2. Ultra-clean bottom island badges (ZERO spreadsheet HUD)
+    // 2. Show the same settlement and damage measurements on both islands.
     const lp = projectToScreen(viewProj, LEFT_CX, 0.0, ISLAND_CZ + 3.85, cssW, cssH);
     const mp = projectToScreen(viewProj, 0.0, 0.0, ISLAND_CZ + 3.85, cssW, cssH);
     const rp = projectToScreen(viewProj, RIGHT_CX, 0.0, ISLAND_CZ + 3.85, cssW, cssH);
@@ -1550,30 +1456,25 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
     function badgeFor(isl, proj, minX, maxX) {
       if (!proj) return;
-      const towns = countLivingTowns(isl);
-      if (isDesigned(isl)) {
-        const label = compact
-          ? (pl ? `MANA · ${towns} ✓` : `LADDER · ${towns} ✓`)
-          : (pl ? `DRABINKA MANY · ${towns} OSAD ✓` : `MANA LADDER · ${towns} TOWNS ✓`);
-        const rung = compact
+      const towns = `${countLivingTowns(isl)}/${isl.settlements.length}`;
+      const damage = `${calcRuinedPct(isl)}%`;
+      const paid = isDesigned(isl);
+      const mode = paid ? "MANA" : (pl ? "DARMO" : "FREE");
+      const label = compact || maxX - minX < 375
+        ? `${paid ? "M" : "∞"} ${towns} · ${damage}`
+        : `${mode} · ${towns} ${pl ? "OSAD" : "TOWNS"} · ${damage} ${pl ? "ZNISZCZEŃ" : "RUINED"}`;
+      if (paid) {
+        const rung = compact || maxX - minX < 375
           ? `${Math.floor(isl.mana)}`
           : `${Math.floor(isl.mana)}/${MANA_MAX} · ${nextAffordableLabel(isl.mana, pl)}`;
         const col = isl.mana >= COST_ARMAGEDDON ? "#facc15" : "#4ade80";
         drawIslandBadge(ctx, proj.x, proj.y, label, col, isl.mana, rung, cssW, cssH, minX, maxX, isl.outOfManaFlash);
       } else {
-        const ruined = calcRuinedPct(isl);
-        const label = ruined >= 15
-          ? (compact
-              ? (pl ? `DARMO ∞ · KRATER ✗` : `FREE ∞ · CRATER ✗`)
-              : (pl ? `DARMO ∞ · KRATER ${ruined}% ✗` : `FREE ∞ · CRATER ${ruined}% ✗`))
-          : (compact
-              ? (pl ? `DARMO ∞ · ${towns}` : `FREE ∞ · ${towns}`)
-              : (pl ? `DARMO ∞ · ${towns} OSAD` : `FREE ∞ · ${towns} TOWNS`));
         drawIslandBadge(ctx, proj.x, proj.y, label, "#fb7185", null, null, cssW, cssH, minX, maxX, 0);
       }
     }
 
-    badgeFor(left, lp, cardRight, Math.max(cardRight + 170, splitX - 6));
+    badgeFor(left, lp, cardRight, splitX - 6);
     badgeFor(right, rp, splitX + 6, cssW - 8);
 
     // 3. Transient World Callouts
@@ -1753,6 +1654,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     },
     update,
     render(w, h, cam, ovCtx, cssW, cssH, lang) {
+      if (questStep === 1) [cursor.lx, cursor.lz] = target();
       lastCam = { ...cam };
       lastCssW = cssW;
       lastCssH = cssH;
@@ -1795,7 +1697,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
                 : lerp(1.18, 1.0, (s.popAnim - 0.72) / 0.28));
           const goldTint = s.inspireFlash > 0.02
             ? [1.0, 0.90, 0.36, s.inspireFlash * 0.62]
-            : (armageddonSky > 0.05 && isDesigned(isl) ? [1.0, 0.88, 0.38, armageddonSky * 0.35] : [1, 1, 1, 0]);
+            : (armageddonSky > 0.05 && isl.clash > 0 ? [1.0, 0.88, 0.38, armageddonSky * 0.35] : [1, 1, 1, 0]);
 
           if (s.isCastle) {
             meshes.push({

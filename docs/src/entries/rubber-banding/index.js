@@ -305,6 +305,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     getDebugState() {
       const p = lastState.cars[0];
       return {
+        rubber: sim.getRubberBandOn(),
         playerControl: lastState.playerControl,
         followCam,
         x: +p.x.toFixed(2),

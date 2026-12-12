@@ -17,7 +17,7 @@
   <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 51 playable 3D game mechanics in WebGL2 and WebGPU" width="820">
 </a>
 
-*Flip any mechanic ON vs OFF while you play (`T`): feel 115 ms Coyote Time, Corner Correction, GGPO Rollback Netcode, GOAP Planning, Influence Maps, NavMesh Funnel String-Pulling, Structural Collapse, and Chunk Streaming firsthand.*
+*Follow the highlighted controls or the on-screen missions. Compare results and inspect the implementation of each experiment.*
 
 </div>
 
@@ -25,7 +25,16 @@
 
 ## Play & toggle the trick live
 
-Every entry lets you disable the "invisible" game-design trick on the fly (`T`) so you can immediately feel why raw honest math often plays worse than carefully crafted illusions.
+Choose a scene and follow its three steps, or skip ahead to explore. Use the controls shown in each scene. The label by the controls explains what the numbers represent.
+
+| Label | Meaning |
+| --- | --- |
+| LIVE | Algorithm counters or whole-page frame intervals. Frame intervals do not identify garbage collection. |
+| SIMULATED | Values from a simplified game or network model. |
+| ESTIMATED | Model-based quantities such as geometric complexity or a terrain score. |
+| DEMO | Authored parameters used to illustrate a design choice. |
+
+Each entry links to an English guide with the algorithm, assumptions, adjustable parameters, technical references and production considerations.
 
 <p align="center">
   <a href="https://gamedevpl.github.io/gdc/">
@@ -37,7 +46,7 @@ Every entry lets you disable the "invisible" game-design trick on the fly (`T`) 
 
 ## Featured: Live WebGPU Soft-Body Punch (150k tetrahedra)
 
-Hit a head that is **solved live**, not keyframed — 150,000 finite-element tetrahedra of skin, fat, muscle, skull, jaw, neck vertebrae & brain running in WebGPU compute (with instant CPU fallback), live anatomical cross-sections (`C`), and 66× Phantom-camera slow-mo.
+Explore a deformable head with about 150,000 tetrahedra on WebGPU or about 20,000 in the CPU fallback. Toggle X-ray view (`X`), try a cross-section on WebGPU (`C`) and adjust slow motion (`V`).
 
 <p align="center">
   <a href="https://gamedevpl.github.io/gdc/soft-body-punch/">
@@ -55,223 +64,103 @@ Hit a head that is **solved live**, not keyframed — 150,000 finite-element tet
 
 Click any card to play it in your browser — no login, no install — or open **Code & notes** for a plain-English breakdown of the trick and controls.
 
-### Game Feel & Camera (16)
+<!-- catalog:start -->
+
+### Game Feel & Camera (14)
 
 <table>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/recoil-patterns/"><img src="./docs/thumbs/recoil-patterns.jpg" width="260" alt="Recoil Patterns & Dynamic Spread"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/recoil-patterns/">Recoil Patterns &amp; Spread</a></b><br>
-      <sub>Learnable 7-shaped spray curve with counter-pull vs pure random RNG bloom.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/recoil-patterns/"><img src="./docs/thumbs/recoil-patterns.jpg" width="260" alt="Recoil Patterns &amp; Dynamic Spread"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/recoil-patterns/">#35 · Recoil Patterns &amp; Dynamic Spread</a></b><br>
+      <sub>Compare results across arcade variants.</sub><br>
       <sub><a href="./docs/src/entries/recoil-patterns/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/ledge-mantle/"><img src="./docs/thumbs/ledge-mantle.jpg" width="260" alt="Ledge Grab & Auto-Mantle"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/ledge-mantle/">Ledge Grab &amp; Auto-Mantle</a></b><br>
-      <sub>Chest-vs-head probes vault 30 cm short jumps onto rooftops vs falling short.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/ledge-mantle/"><img src="./docs/thumbs/ledge-mantle.jpg" width="260" alt="Ledge Grab &amp; Auto-Mantle"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/ledge-mantle/">#34 · Ledge Grab &amp; Auto-Mantle</a></b><br>
+      <sub>Compare reaching a ledge.</sub><br>
       <sub><a href="./docs/src/entries/ledge-mantle/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/fixed-timestep/"><img src="./docs/thumbs/fixed-timestep.jpg" width="260" alt="Fixed Timestep vs Frame-Rate dt Bugs"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/fixed-timestep/">Fixed Timestep vs dt Bugs</a></b><br>
-      <sub>1/60 s accumulator across 15–144 FPS vs raw frame-dt wall tunneling.</sub><br>
-      <sub><a href="./docs/src/entries/fixed-timestep/">Code &amp; notes</a></sub>
+      <a href="https://gamedevpl.github.io/gdc/variable-jump/"><img src="./docs/thumbs/variable-jump.jpg" width="260" alt="Variable Jump &amp; Apex Hang-Time"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/variable-jump/">#32 · Variable Jump &amp; Apex Hang-Time</a></b><br>
+      <sub>Compare short and long jumps.</sub><br>
+      <sub><a href="./docs/src/entries/variable-jump/">Code &amp; notes</a></sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/variable-jump/"><img src="./docs/thumbs/variable-jump.jpg" width="260" alt="Variable Jump & Apex Hang-Time"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/variable-jump/">Variable Jump &amp; Apex Hang</a></b><br>
-      <sub>Tap-to-cut jump height, 0.45× apex hang-time &amp; 1.9× heavy fall vs floaty parabola.</sub><br>
-      <sub><a href="./docs/src/entries/variable-jump/">Code &amp; notes</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/corner-correction/"><img src="./docs/thumbs/corner-correction.jpg" width="260" alt="Corner Correction & Ceiling Nudge"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/corner-correction/">Corner Correction (Nudge)</a></b><br>
-      <sub>Secretly slide past a 2-pixel ceiling lip like Celeste &amp; Mario vs hard head-bonk.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/corner-correction/"><img src="./docs/thumbs/corner-correction.jpg" width="260" alt="Corner Correction &amp; Ceiling Nudge"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/corner-correction/">#31 · Corner Correction &amp; Ceiling Nudge</a></b><br>
+      <sub>Watch the jump near a corner.</sub><br>
       <sub><a href="./docs/src/entries/corner-correction/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/step-up-slopes/"><img src="./docs/thumbs/step-up-slopes.jpg" width="260" alt="Character Controller: Step-Up & Slopes"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/step-up-slopes/">Step-Up &amp; Slope Limits</a></b><br>
-      <sub>Auto-climb 28 cm curbs, walk 26° ramps, and slide off 58° cliffs (&gt;45° cap).</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/step-up-slopes/"><img src="./docs/thumbs/step-up-slopes.jpg" width="260" alt="Character Controller: Step-Up &amp; Slopes"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/step-up-slopes/">#30 · Character Controller: Step-Up &amp; Slopes</a></b><br>
+      <sub>Compare motion over a step and slope.</sub><br>
       <sub><a href="./docs/src/entries/step-up-slopes/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/ik-foot-placement/"><img src="./docs/thumbs/ik-foot-placement.jpg" width="260" alt="Inverse Kinematics (IK) Foot Placement"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/ik-foot-placement/">#23 · Inverse Kinematics (IK) Foot Placement</a></b><br>
+      <sub>Freeze a pose and compare foot positions.</sub><br>
+      <sub><a href="./docs/src/entries/ik-foot-placement/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/zf_NC2MWcvc">Short ↗</a></sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/ik-foot-placement/"><img src="./docs/thumbs/ik-foot-placement.jpg" width="260" alt="Inverse Kinematics (IK) Foot Placement"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/ik-foot-placement/">2-Bone Foot IK on Stairs</a></b><br>
-      <sub>Analytical Law-of-Cosines IK locks boots flush on steps vs rigid clipping &amp; floating.</sub><br>
-      <sub><a href="./docs/src/entries/ik-foot-placement/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/zf_NC2MWcvc">Short ↗</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/camera-spring-arm/"><img src="./docs/thumbs/camera-spring-arm.jpg" width="260" alt="Camera Spring Arm & Wall Occlusion"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/camera-spring-arm/">Camera Spring Arm</a></b><br>
-      <sub>Why 3rd-person cameras pull in smoothly &amp; fade pillars instead of clipping walls.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/camera-spring-arm/"><img src="./docs/thumbs/camera-spring-arm.jpg" width="260" alt="Camera Spring Arm &amp; Wall Occlusion"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/camera-spring-arm/">#22 · Camera Spring Arm &amp; Wall Occlusion</a></b><br>
+      <sub>Watch camera arm length.</sub><br>
       <sub><a href="./docs/src/entries/camera-spring-arm/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/animation-cancel/"><img src="./docs/thumbs/animation-cancel.jpg" width="260" alt="Frame Data & Animation Cancel"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/animation-cancel/">Frame Data &amp; Cancel</a></b><br>
-      <sub>Startup → Active → Recovery frames, and slicing 420 ms off with Dodge-Cancel.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/animation-cancel/"><img src="./docs/thumbs/animation-cancel.jpg" width="260" alt="Frame Data &amp; Animation Cancel"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/animation-cancel/">#21 · Frame Data &amp; Animation Cancel</a></b><br>
+      <sub>Compare the recovery phase.</sub><br>
       <sub><a href="./docs/src/entries/animation-cancel/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/hitboxes-iframes/"><img src="./docs/thumbs/hitboxes-iframes.jpg" width="260" alt="Hitboxes, Hurtboxes &amp; I-Frames"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/hitboxes-iframes/">#17 · Hitboxes, Hurtboxes &amp; I-Frames</a></b><br>
+      <sub>Watch collision volumes during a roll.</sub><br>
+      <sub><a href="./docs/src/entries/hitboxes-iframes/">Code &amp; notes</a></sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/hitboxes-iframes/"><img src="./docs/thumbs/hitboxes-iframes.jpg" width="260" alt="Hitboxes, Hurtboxes & I-Frames"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/hitboxes-iframes/">Hitboxes &amp; I-Frames</a></b><br>
-      <sub>Roll straight through a boss halberd with 280 ms golden Invincibility Frames.</sub><br>
-      <sub><a href="./docs/src/entries/hitboxes-iframes/">Code &amp; notes</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/bullet-magnetism/"><img src="./docs/thumbs/bullet-magnetism.jpg" width="260" alt="Bullet Magnetism & Aim Assist"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/bullet-magnetism/">Bullet Magnetism</a></b><br>
-      <sub>Why Halo &amp; Destiny shots land when you miss: ±7.5° mid-air curving vs Raw 0°.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/bullet-magnetism/"><img src="./docs/thumbs/bullet-magnetism.jpg" width="260" alt="Bullet Magnetism &amp; Aim Assist"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/bullet-magnetism/">#11 · Bullet Magnetism &amp; Aim Assist</a></b><br>
+      <sub>Compare the demo counters.</sub><br>
       <sub><a href="./docs/src/entries/bullet-magnetism/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/camera-deadzone/"><img src="./docs/thumbs/camera-deadzone.jpg" width="260" alt="Camera Deadzone & Look-Ahead"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/camera-deadzone/">Camera Deadzone</a></b><br>
-      <sub>Compare a smart deadzone + look-ahead box against a jittery locked camera.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/camera-deadzone/"><img src="./docs/thumbs/camera-deadzone.jpg" width="260" alt="Camera Deadzone &amp; Look-Ahead"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/camera-deadzone/">#07 · Camera Deadzone &amp; Look-Ahead</a></b><br>
+      <sub>Watch the background during reversals.</sub><br>
       <sub><a href="./docs/src/entries/camera-deadzone/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/fake-1hp/"><img src="./docs/thumbs/fake-1hp.jpg" width="260" alt="Fake 1 HP &amp; Death's Door"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/fake-1hp/">#06 · Fake 1 HP &amp; Death's Door</a></b><br>
+      <sub>Compare the bar with actual HP.</sub><br>
+      <sub><a href="./docs/src/entries/fake-1hp/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7713169501717531937">TikTok ↗</a></sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/fake-1hp/"><img src="./docs/thumbs/fake-1hp.jpg" width="260" alt="Fake 1 HP & Death's Door"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/fake-1hp/">Fake 1 HP &amp; Death's Door</a></b><br>
-      <sub>Hidden bottom-of-bar HP, lethal 1 HP clamps &amp; mercy enemy aim scatter.</sub><br>
-      <sub><a href="./docs/src/entries/fake-1hp/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7713169501717531937">TikTok ↗</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/hitstop/"><img src="./docs/thumbs/hitstop.jpg" width="260" alt="Hitstop & Game Juice"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/hitstop/">Hitstop &amp; Game Juice</a></b><br>
-      <sub>Smash golems and feel why a 60 ms freeze makes hits 10× heavier.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/hitstop/"><img src="./docs/thumbs/hitstop.jpg" width="260" alt="Hitstop &amp; Game Juice"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/hitstop/">#05 · Hitstop &amp; Game Juice</a></b><br>
+      <sub>Compare the impact pause and flash.</sub><br>
       <sub><a href="./docs/src/entries/hitstop/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/WS8PTV8YxUg">Short ↗</a> · <a href="https://www.tiktok.com/@plgamedev/video/7713227660360535329">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/coyote-time/"><img src="./docs/thumbs/coyote-time.jpg" width="260" alt="Coyote Time & Buffering"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/coyote-time/">Coyote Time &amp; Buffering</a></b><br>
-      <sub>Feel why 115 ms invisible ledges &amp; jump buffers make platforming fair.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/coyote-time/"><img src="./docs/thumbs/coyote-time.jpg" width="260" alt="Coyote Time &amp; Buffering"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/coyote-time/">#04 · Coyote Time &amp; Buffering</a></b><br>
+      <sub>Test a jump just past the edge.</sub><br>
       <sub><a href="./docs/src/entries/coyote-time/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/RsNwNSZVkN4">Short ↗</a></sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/soft-body-punch/"><img src="./docs/thumbs/soft-body-punch.jpg" width="260" alt="Soft-Body Punch"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/soft-body-punch/">Soft-Body Punch</a></b><br>
-      <sub>A head solved live as a finite-element mesh: WebGPU 6 mm (150k tets) + live cross-section, with 12 mm CPU fallback.</sub><br>
-      <sub><a href="./docs/src/entries/soft-body-punch/">Code &amp; notes</a></sub>
-    </td>
-    <td colspan="2" align="center" valign="middle">
-      <sub><b>Every folder has a human-friendly guide:</b> click <b>Code &amp; notes</b> under any card for a visual breakdown of the trick ON vs OFF, controls, and source files.</sub>
-    </td>
-  </tr>
-</table>
-
-### World & Systems (15)
-
-<table>
-  <tr>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/viscous-mud-island/"><img src="./docs/thumbs/viscous-mud-island.jpg" width="260" alt="Viscous Mud Sediment: Smooth Rivers and Basalt Dams"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/viscous-mud-island/">Viscous Mud &amp; Basalt Dams</a></b><br>
-      <sub>256×256 WebGPU (+ CPU fallback) soil, water, honey-like mud &amp; cooling lava vs sharp square grid canyons.</sub><br>
-      <sub><a href="./docs/src/entries/viscous-mud-island/">Code &amp; notes</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/parallel-god-universes/"><img src="./docs/thumbs/parallel-god-universes.jpg" width="260" alt="Mana Price Ladder vs Free Powers on Twin Islands"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/parallel-god-universes/">Mana Price Ladder (Twin Islands)</a></b><br>
-      <sub>Mirrored God Hand on twin islands: escalating Quake → Swamp → Volcano → Armageddon costs vs free spam.</sub><br>
-      <sub><a href="./docs/src/entries/parallel-god-universes/">Code &amp; notes</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/god-game-sabotage-lab/"><img src="./docs/thumbs/god-game-sabotage-lab.jpg" width="260" alt="God-Game Sabotage Lab: Flatness, Mana & Wait-Timers"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/god-game-sabotage-lab/">God-Game Sabotage Lab</a></b><br>
-      <sub>Playable mini god-game with 3 live sabotage breakers: break Flatness, Mana Scarcity, or add Wait-Timers.</sub><br>
-      <sub><a href="./docs/src/entries/god-game-sabotage-lab/">Code &amp; notes</a></sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/chunk-streaming/"><img src="./docs/thumbs/chunk-streaming.jpg" width="260" alt="Chunk Streaming & Hysteresis"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/chunk-streaming/">Chunk Streaming &amp; Hysteresis</a></b><br>
-      <sub>Inner load + outer unload buffer rings prevent border thrashing &amp; 48 ms hitches.</sub><br>
-      <sub><a href="./docs/src/entries/chunk-streaming/">Code &amp; notes</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/structural-collapse/"><img src="./docs/thumbs/structural-collapse.jpg" width="260" alt="Structural Support & Collapse Graph"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/structural-collapse/">Structural Collapse Graph</a></b><br>
-      <sub>BFS integrity hops from grounded foundations collapse unsupported tower wings.</sub><br>
-      <sub><a href="./docs/src/entries/structural-collapse/">Code &amp; notes</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/snapshot-interpolation/"><img src="./docs/thumbs/snapshot-interpolation.jpg" width="260" alt="Snapshot Interpolation & Jitter Buffer"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/snapshot-interpolation/">Snapshot Interpolation</a></b><br>
-      <sub>Turn jittery 20 Hz server snapshots into silky 60 FPS motion with a 100 ms buffer.</sub><br>
-      <sub><a href="./docs/src/entries/snapshot-interpolation/">Code &amp; notes</a></sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/rollback-netcode/"><img src="./docs/thumbs/rollback-netcode.jpg" width="260" alt="Rollback Netcode (GGPO) vs Delay"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/rollback-netcode/">Rollback Netcode (GGPO)</a></b><br>
-      <sub>0 ms input lag at 120 ms ping + visible 4-frame rewind ghosts vs delay netcode.</sub><br>
-      <sub><a href="./docs/src/entries/rollback-netcode/">Code &amp; notes</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/object-pooling/"><img src="./docs/thumbs/object-pooling.jpg" width="260" alt="Object Pooling vs GC Freeze Spikes"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/object-pooling/">Object Pooling vs GC</a></b><br>
-      <sub>Recycle a pre-allocated bullet pool (flat 8.3 ms) vs 195 ms GC freeze spikes.</sub><br>
-      <sub><a href="./docs/src/entries/object-pooling/">Code &amp; notes</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/lod-billboards/"><img src="./docs/thumbs/lod-billboards.jpg" width="260" alt="Level of Detail (LOD) & Impostors"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/lod-billboards/">Level of Detail (LOD)</a></b><br>
-      <sub>Swap distant castles across 4 real tiers (964 → 148 → 24 → 2-tri billboards).</sub><br>
-      <sub><a href="./docs/src/entries/lod-billboards/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/hOUrDx42y3M">Short ↗</a></sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/client-prediction/"><img src="./docs/thumbs/client-prediction.jpg" width="260" alt="Client-Side Prediction & Reconciliation"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/client-prediction/">Client Prediction &amp; Replay</a></b><br>
-      <sub>0 ms local movement at 200 ms ping + input buffer replay after a server desync.</sub><br>
-      <sub><a href="./docs/src/entries/client-prediction/">Code &amp; notes</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/frustum-culling/"><img src="./docs/thumbs/frustum-culling.jpg" width="260" alt="Frustum & Occlusion Culling"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/frustum-culling/">Frustum &amp; Occlusion Culling</a></b><br>
-      <sub>See how your GPU drops everything outside the 62° camera cone &amp; behind walls.</sub><br>
-      <sub><a href="./docs/src/entries/frustum-culling/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/l_eRN3RZUNM">Short ↗</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/wfc-island/"><img src="./docs/thumbs/wfc-island.jpg" width="260" alt="Wave Function Collapse (WFC)"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/wfc-island/">Wave Function Collapse</a></b><br>
-      <sub>Build seamless 3D islands tile-by-tile with lowest-entropy constraint propagation.</sub><br>
-      <sub><a href="./docs/src/entries/wfc-island/">Code &amp; notes</a></sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/lag-compensation/"><img src="./docs/thumbs/lag-compensation.jpg" width="260" alt="Lag Compensation & Server Rewind"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/lag-compensation/">Lag Compensation &amp; Rewind</a></b><br>
-      <sub>Why sniper shots land at 180 ms ping — and why you sometimes die "behind a wall".</sub><br>
-      <sub><a href="./docs/src/entries/lag-compensation/">Code &amp; notes</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/pity-timer/"><img src="./docs/thumbs/pity-timer.jpg" width="260" alt="Pity Timer & Pseudo-Random Drops"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/pity-timer/">Pity Timer &amp; PRD Drops</a></b><br>
-      <sub>Race True 10% RNG against Hidden Pity + PRD side by side off the same seed.</sub><br>
-      <sub><a href="./docs/src/entries/pity-timer/">Code &amp; notes</a></sub>
-    </td>
-    <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/bsp-dungeon/"><img src="./docs/thumbs/bsp-dungeon.jpg" width="260" alt="Procedural Dungeon (BSP + MST)"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/bsp-dungeon/">Procedural Dungeon (BSP)</a></b><br>
-      <sub>Roll 3D roguelike dungeons that never trap the player vs broken random placement.</sub><br>
-      <sub><a href="./docs/src/entries/bsp-dungeon/">Code &amp; notes</a></sub>
     </td>
   </tr>
 </table>
@@ -281,79 +170,76 @@ Click any card to play it in your browser — no login, no install — or open *
 <table>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/"><img src="./docs/thumbs/creature-mirror-mind.jpg" width="260" alt="Teaching a Creature With Slaps and Strokes"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/">Teaching a Creature (Opinions vs Penalty)</a></b><br>
-      <sub>2-attribute opinion learner (owner &amp; defence) generalizes across unseen towns vs one global penalty.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/"><img src="./docs/thumbs/creature-mirror-mind.jpg" width="260" alt="Creature training and decision trees"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/">#49 · Creature training and decision trees</a></b><br>
+      <sub>Switch training targets and inspect the split.</sub><br>
       <sub><a href="./docs/src/entries/creature-mirror-mind/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/sound-propagation/"><img src="./docs/thumbs/sound-propagation.jpg" width="260" alt="Sound Propagation & Acoustics"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/sound-propagation/">Sound Propagation Acoustics</a></b><br>
-      <sub>BFS sound waves bend through doorways &amp; fade on carpet vs wall-piercing circles.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/sound-propagation/"><img src="./docs/thumbs/sound-propagation.jpg" width="260" alt="Sound Propagation &amp; Acoustics"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/sound-propagation/">#39 · Sound Propagation &amp; Acoustics</a></b><br>
+      <sub>Compare sound reach at the door.</sub><br>
       <sub><a href="./docs/src/entries/sound-propagation/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/offscreen-courtesy/"><img src="./docs/thumbs/offscreen-courtesy.jpg" width="260" alt="First-Shot Miss & Off-Screen AI"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/offscreen-courtesy/">Off-Screen AI &amp; 1st-Shot Miss</a></b><br>
-      <sub>BioShock &amp; Doom warning misses + off-screen courtesy vs instant backstabs.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/offscreen-courtesy/"><img src="./docs/thumbs/offscreen-courtesy.jpg" width="260" alt="First-Shot Miss &amp; Off-Screen AI"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/offscreen-courtesy/">#38 · First-Shot Miss &amp; Off-Screen AI</a></b><br>
+      <sub>Compare offscreen character behaviour.</sub><br>
       <sub><a href="./docs/src/entries/offscreen-courtesy/">Code &amp; notes</a></sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/influence-maps/"><img src="./docs/thumbs/influence-maps.jpg" width="260" alt="Influence Maps & Tactical Flanking"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/influence-maps/">Influence Maps &amp; Flanking</a></b><br>
-      <sub>3D threat/cover/flank heatmap guides raiders behind walls instead of into fire.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/influence-maps/"><img src="./docs/thumbs/influence-maps.jpg" width="260" alt="Influence Maps &amp; Tactical Flanking"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/influence-maps/">#37 · Influence Maps &amp; Tactical Flanking</a></b><br>
+      <sub>Observe decisions on the influence map.</sub><br>
       <sub><a href="./docs/src/entries/influence-maps/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/goap-planner/"><img src="./docs/thumbs/goap-planner.jpg" width="260" alt="GOAP — Goal-Oriented Action Planning"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/goap-planner/">GOAP Action Planning</a></b><br>
-      <sub>Blow up the ammo crate and watch F.E.A.R.-style AI invent a grenade backup plan.</sub><br>
+      <b><a href="https://gamedevpl.github.io/gdc/goap-planner/">#36 · GOAP — Goal-Oriented Action Planning</a></b><br>
+      <sub>Change the world and inspect the plan.</sub><br>
       <sub><a href="./docs/src/entries/goap-planner/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/behavior-trees/"><img src="./docs/thumbs/behavior-trees.jpg" width="260" alt="Behavior Trees vs Spaghetti FSM"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/behavior-trees/">Behavior Trees vs FSM</a></b><br>
-      <sub>Live priority Selector tree graph preempting Chase to Heal vs fragile FSM deadlock.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/behavior-trees/"><img src="./docs/thumbs/behavior-trees.jpg" width="260" alt="Behavior tree and state machine"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/behavior-trees/">#26 · Behavior tree and state machine</a></b><br>
+      <sub>Add an alarm and compare priorities.</sub><br>
       <sub><a href="./docs/src/entries/behavior-trees/">Code &amp; notes</a></sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/utility-ai/"><img src="./docs/thumbs/utility-ai.jpg" width="260" alt="Utility AI (Sims / NPC Needs)"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/utility-ai/">Utility AI (NPC Needs)</a></b><br>
-      <sub>How NPCs balance Hunger, Sleep &amp; Wolf Danger with Utility Curves + Hysteresis.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/utility-ai/"><img src="./docs/thumbs/utility-ai.jpg" width="260" alt="Utility AI and hysteresis"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/utility-ai/">#20 · Utility AI and hysteresis</a></b><br>
+      <sub>Compare decisions with similar needs.</sub><br>
       <sub><a href="./docs/src/entries/utility-ai/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/ai-director/"><img src="./docs/thumbs/ai-director.jpg" width="260" alt="AI Director (L4D Pacing)"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/ai-director/">AI Director (L4D Pacing)</a></b><br>
-      <sub>Build-Up → Peak → Relax intensity curves &amp; mercy medkits vs constant spawns.</sub><br>
+      <b><a href="https://gamedevpl.github.io/gdc/ai-director/">#12 · AI Director (L4D Pacing)</a></b><br>
+      <sub>Track intensity and rest periods.</sub><br>
       <sub><a href="./docs/src/entries/ai-director/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/67Ys3lmQm24">Short ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/stealth-cones/"><img src="./docs/thumbs/stealth-cones.jpg" width="260" alt="Stealth Vision Cones"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/stealth-cones/">Stealth Vision Cones (? → !)</a></b><br>
-      <sub>65° raycasted cones, fill bars &amp; distraction coins vs realistic 140° instant spot.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/stealth-cones/"><img src="./docs/thumbs/stealth-cones.jpg" width="260" alt="Stealth Vision Cones (? → !)"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/stealth-cones/">#08 · Stealth Vision Cones (? → !)</a></b><br>
+      <sub>Watch suspicion build.</sub><br>
       <sub><a href="./docs/src/entries/stealth-cones/">Code &amp; notes</a></sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/rubber-banding/"><img src="./docs/thumbs/rubber-banding.jpg" width="260" alt="Rubber Banding"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/rubber-banding/">Rubber Banding</a></b><br>
-      <sub>Drive the Figure-8 overpass GP track and feel rival speed stretch like a tether.</sub><br>
+      <b><a href="https://gamedevpl.github.io/gdc/rubber-banding/">#03 · Rubber Banding</a></b><br>
+      <sub>Watch the gap between cars.</sub><br>
       <sub><a href="./docs/src/entries/rubber-banding/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7712763365185047841">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/attack-tokens/"><img src="./docs/thumbs/attack-tokens.jpg" width="260" alt="Attack Tokens"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/attack-tokens/">Attack Tokens</a></b><br>
-      <sub>Fight 5 skeletons: polite turns with 1 Token vs instant dogpile with Tokens OFF.</sub><br>
+      <b><a href="https://gamedevpl.github.io/gdc/attack-tokens/">#02 · Attack Tokens</a></b><br>
+      <sub>Watch how many opponents act together.</sub><br>
       <sub><a href="./docs/src/entries/attack-tokens/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7712387575897476385">TikTok ↗</a></sub>
-    </td>
-    <td align="center" valign="middle">
-      <sub><b>Tip:</b> Press <code>T</code> inside any mini-game to switch between the real game-dev trick and the "honest" naive version — or hit <code>[</code> / <code>]</code> to step through all 51.</sub>
     </td>
   </tr>
 </table>
@@ -364,64 +250,212 @@ Click any card to play it in your browser — no login, no install — or open *
   <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/jump-point-search/"><img src="./docs/thumbs/jump-point-search.jpg" width="260" alt="Jump Point Search (JPS) vs A*"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/jump-point-search/">Jump Point Search (JPS)</a></b><br>
-      <sub>Leap straight across open rooms in 10× fewer expanded nodes than classic A*.</sub><br>
+      <b><a href="https://gamedevpl.github.io/gdc/jump-point-search/">#42 · Jump Point Search (JPS) vs A*</a></b><br>
+      <sub>Compare route costs and node counts.</sub><br>
       <sub><a href="./docs/src/entries/jump-point-search/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/formation-slots/"><img src="./docs/thumbs/formation-slots.jpg" width="260" alt="Formation Movement & Squad Slots"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/formation-slots/">Formation Slots (RTS)</a></b><br>
-      <sub>Wedge/Phalanx slots squeeze through narrow castle gates without blob jamming.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/formation-slots/"><img src="./docs/thumbs/formation-slots.jpg" width="260" alt="Formation Movement &amp; Squad Slots"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/formation-slots/">#41 · Formation Movement &amp; Squad Slots</a></b><br>
+      <sub>Watch formation width at the gate.</sub><br>
       <sub><a href="./docs/src/entries/formation-slots/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/navmesh-funnel/"><img src="./docs/thumbs/navmesh-funnel.jpg" width="260" alt="NavMesh & Funnel String-Pulling"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/navmesh-funnel/">NavMesh &amp; Funnel Pulling</a></b><br>
-      <sub>Pull a taut path tight around pillar corners instead of zig-zagging centroids.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/navmesh-funnel/"><img src="./docs/thumbs/navmesh-funnel.jpg" width="260" alt="NavMesh &amp; Funnel String-Pulling"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/navmesh-funnel/">#40 · NavMesh &amp; Funnel String-Pulling</a></b><br>
+      <sub>Compare lengths through the same portals.</sub><br>
       <sub><a href="./docs/src/entries/navmesh-funnel/">Code &amp; notes</a></sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/steering-avoidance/"><img src="./docs/thumbs/steering-avoidance.jpg" width="260" alt="Steering & Obstacle Avoidance"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/steering-avoidance/">Steering &amp; Whisker Avoid</a></b><br>
-      <sub>6 hover-skiffs carve through sandstone pillars using 3 raycast feelers vs blind Seek.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/steering-avoidance/"><img src="./docs/thumbs/steering-avoidance.jpg" width="260" alt="Steering &amp; Obstacle Avoidance"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/steering-avoidance/">#29 · Steering &amp; Obstacle Avoidance</a></b><br>
+      <sub>Watch reactions to obstacles.</sub><br>
       <sub><a href="./docs/src/entries/steering-avoidance/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/fog-of-war/"><img src="./docs/thumbs/fog-of-war.jpg" width="260" alt="Fog of War & RTS Vision"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/fog-of-war/">Fog of War &amp; RTS Vision</a></b><br>
-      <sub>3-state visibility: Pitch Fog → Shroud memory → raycasted Live Vision behind ridges.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/fog-of-war/"><img src="./docs/thumbs/fog-of-war.jpg" width="260" alt="Fog of War &amp; RTS Vision"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/fog-of-war/">#28 · Fog of War &amp; RTS Vision</a></b><br>
+      <sub>Compare visibility and map memory.</sub><br>
       <sub><a href="./docs/src/entries/fog-of-war/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/quadtree-collisions/"><img src="./docs/thumbs/quadtree-collisions.jpg" width="260" alt="Quadtree & Spatial Hashing"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/quadtree-collisions/">Quadtree &amp; Spatial Hashing</a></b><br>
-      <sub>Handle 96+ live collisions by recursively splitting quadrants instead of O(n²) pairs.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/quadtree-collisions/"><img src="./docs/thumbs/quadtree-collisions.jpg" width="260" alt="Quadtree and pair testing"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/quadtree-collisions/">#19 · Quadtree and pair testing</a></b><br>
+      <sub>Compare the number of pair tests.</sub><br>
       <sub><a href="./docs/src/entries/quadtree-collisions/">Code &amp; notes</a></sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/flow-field/"><img src="./docs/thumbs/flow-field.jpg" width="260" alt="Flow Field & Dynamic NavMesh"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/flow-field/">Flow Field &amp; NavMesh</a></b><br>
-      <sub>Steer 96 hover-bots around walls you paint live using one O(grid) vector field.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/flow-field/"><img src="./docs/thumbs/flow-field.jpg" width="260" alt="Flow fields on a dynamic grid"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/flow-field/">#10 · Flow fields on a dynamic grid</a></b><br>
+      <sub>Watch how the crowd routes around walls.</sub><br>
       <sub><a href="./docs/src/entries/flow-field/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/boids-flocking/"><img src="./docs/thumbs/boids-flocking.jpg" width="260" alt="Boids & Flocking"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/boids-flocking/">Boids &amp; Flocking</a></b><br>
-      <sub>72 reef fish with zero leader — toggle Separation, Alignment &amp; Cohesion live.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/boids-flocking/"><img src="./docs/thumbs/boids-flocking.jpg" width="260" alt="Boids &amp; Flocking (3 Rules)"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/boids-flocking/">#09 · Boids &amp; Flocking (3 Rules)</a></b><br>
+      <sub>Watch spacing and heading.</sub><br>
       <sub><a href="./docs/src/entries/boids-flocking/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/astar/"><img src="./docs/thumbs/astar.jpg" width="260" alt="A* Pathfinding"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/astar/">A* Pathfinding</a></b><br>
-      <sub>Drag to paint 3D maze walls live while distance numbers recalculate instantly.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/astar/"><img src="./docs/thumbs/astar.jpg" width="260" alt="A*, BFS and Dijkstra"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/astar/">#01 · A*, BFS and Dijkstra</a></b><br>
+      <sub>Compare expanded tiles.</sub><br>
       <sub><a href="./docs/src/entries/astar/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7712035543835479335">TikTok ↗</a></sub>
     </td>
   </tr>
 </table>
+
+### World & Systems (2)
+
+<table>
+  <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/chunk-streaming/"><img src="./docs/thumbs/chunk-streaming.jpg" width="260" alt="Chunk Streaming &amp; Hysteresis"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/chunk-streaming/">#46 · Chunk Streaming &amp; Hysteresis</a></b><br>
+      <sub>Compare reloads along a boundary.</sub><br>
+      <sub><a href="./docs/src/entries/chunk-streaming/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/object-pooling/"><img src="./docs/thumbs/object-pooling.jpg" width="260" alt="Object pooling and new allocations"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/object-pooling/">#27 · Object pooling and new allocations</a></b><br>
+      <sub>Compare object creation after startup.</sub><br>
+      <sub><a href="./docs/src/entries/object-pooling/">Code &amp; notes</a></sub>
+    </td>
+  </tr>
+</table>
+
+### Physics (3)
+
+<table>
+  <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/soft-body-punch/"><img src="./docs/thumbs/soft-body-punch.jpg" width="260" alt="Soft-Body Punch"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/soft-body-punch/">#47 · Soft-Body Punch</a></b><br>
+      <sub>Watch deformation in slow motion.</sub><br>
+      <sub><a href="./docs/src/entries/soft-body-punch/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/structural-collapse/"><img src="./docs/thumbs/structural-collapse.jpg" width="260" alt="Structural Support &amp; Collapse Graph"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/structural-collapse/">#45 · Structural Support &amp; Collapse Graph</a></b><br>
+      <sub>Check bridge support after removing a pillar.</sub><br>
+      <sub><a href="./docs/src/entries/structural-collapse/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/fixed-timestep/"><img src="./docs/thumbs/fixed-timestep.jpg" width="260" alt="Physics steps and collision detection"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/fixed-timestep/">#33 · Physics steps and collision detection</a></b><br>
+      <sub>At 15 Hz compare point and segment tests.</sub><br>
+      <sub><a href="./docs/src/entries/fixed-timestep/">Code &amp; notes</a></sub>
+    </td>
+  </tr>
+</table>
+
+### Rendering (2)
+
+<table>
+  <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/lod-billboards/"><img src="./docs/thumbs/lod-billboards.jpg" width="260" alt="Level of Detail (LOD) &amp; Impostors"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/lod-billboards/">#25 · Level of Detail (LOD) &amp; Impostors</a></b><br>
+      <sub>Watch the valley triangle count.</sub><br>
+      <sub><a href="./docs/src/entries/lod-billboards/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/hOUrDx42y3M">Short ↗</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/frustum-culling/"><img src="./docs/thumbs/frustum-culling.jpg" width="260" alt="Frustum &amp; Occlusion Culling"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/frustum-culling/">#18 · Frustum &amp; Occlusion Culling</a></b><br>
+      <sub>Compare visible object counts.</sub><br>
+      <sub><a href="./docs/src/entries/frustum-culling/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/l_eRN3RZUNM">Short ↗</a></sub>
+    </td>
+  </tr>
+</table>
+
+### Networking (4)
+
+<table>
+  <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/snapshot-interpolation/"><img src="./docs/thumbs/snapshot-interpolation.jpg" width="260" alt="Snapshot Interpolation &amp; Jitter Buffer"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/snapshot-interpolation/">#44 · Snapshot Interpolation &amp; Jitter Buffer</a></b><br>
+      <sub>Watch smoothness during packet loss.</sub><br>
+      <sub><a href="./docs/src/entries/snapshot-interpolation/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/rollback-netcode/"><img src="./docs/thumbs/rollback-netcode.jpg" width="260" alt="Rollback Netcode (GGPO) vs Delay"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/rollback-netcode/">#43 · Rollback Netcode (GGPO) vs Delay</a></b><br>
+      <sub>Compare response and correction at the same ping.</sub><br>
+      <sub><a href="./docs/src/entries/rollback-netcode/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/client-prediction/"><img src="./docs/thumbs/client-prediction.jpg" width="260" alt="Client-Side Prediction &amp; Reconciliation"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/client-prediction/">#24 · Client-Side Prediction &amp; Reconciliation</a></b><br>
+      <sub>Compare client and server motion.</sub><br>
+      <sub><a href="./docs/src/entries/client-prediction/">Code &amp; notes</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/lag-compensation/"><img src="./docs/thumbs/lag-compensation.jpg" width="260" alt="Lag Compensation &amp; Server Rewind"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/lag-compensation/">#15 · Lag Compensation &amp; Server Rewind</a></b><br>
+      <sub>Compare positions at different times.</sub><br>
+      <sub><a href="./docs/src/entries/lag-compensation/">Code &amp; notes</a></sub>
+    </td>
+  </tr>
+</table>
+
+### Economy (3)
+
+<table>
+  <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/god-game-sabotage-lab/"><img src="./docs/thumbs/god-game-sabotage-lab.jpg" width="260" alt="God-Game Sabotage Lab: Flatness, Mana &amp; Wait-Timers"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/god-game-sabotage-lab/">#51 · God-Game Sabotage Lab: Flatness, Mana &amp; Wait-Timers</a></b><br>
+      <sub>Change one rule at a time and observe outcomes.</sub><br>
+      <sub><a href="./docs/src/entries/god-game-sabotage-lab/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/parallel-god-universes/"><img src="./docs/thumbs/parallel-god-universes.jpg" width="260" alt="Mana costs on twin islands"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/parallel-god-universes/">#50 · Mana costs on twin islands</a></b><br>
+      <sub>Compare surviving settlements and the percentage of land ruined after each attempt.</sub><br>
+      <sub><a href="./docs/src/entries/parallel-god-universes/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/pity-timer/"><img src="./docs/thumbs/pity-timer.jpg" width="260" alt="Pity Timer &amp; Pseudo-Random Drops"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/pity-timer/">#14 · Pity Timer &amp; Pseudo-Random Drops</a></b><br>
+      <sub>Compare dry streaks.</sub><br>
+      <sub><a href="./docs/src/entries/pity-timer/">Code &amp; notes</a></sub>
+    </td>
+  </tr>
+</table>
+
+### Procedural worlds (3)
+
+<table>
+  <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/viscous-mud-island/"><img src="./docs/thumbs/viscous-mud-island.jpg" width="260" alt="Viscous Mud Sediment: Smooth Rivers &amp; Basalt Dams"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/viscous-mud-island/">#48 · Viscous Mud Sediment: Smooth Rivers &amp; Basalt Dams</a></b><br>
+      <sub>Compare replays on the same slope.</sub><br>
+      <sub><a href="./docs/src/entries/viscous-mud-island/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/wfc-island/"><img src="./docs/thumbs/wfc-island.jpg" width="260" alt="Wave Function Collapse (WFC)"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/wfc-island/">#16 · Wave Function Collapse (WFC)</a></b><br>
+      <sub>Check adjacent tile edges.</sub><br>
+      <sub><a href="./docs/src/entries/wfc-island/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/bsp-dungeon/"><img src="./docs/thumbs/bsp-dungeon.jpg" width="260" alt="BSP dungeon and corridor tree"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/bsp-dungeon/">#13 · BSP dungeon and corridor tree</a></b><br>
+      <sub>Check whether the exit is reachable.</sub><br>
+      <sub><a href="./docs/src/entries/bsp-dungeon/">Code &amp; notes</a></sub>
+    </td>
+  </tr>
+</table>
+
+<!-- catalog:end -->
 
 ---
 
@@ -431,8 +465,8 @@ Click any card to play it in your browser — no login, no install — or open *
 | --- | --- |
 | **`WASD` / Arrows** | Move, drive, run, or steer |
 | **`Space` / Left-Click** | Primary action (jump, attack, fire, nitro, paint walls, smash blocks) |
-| **`T`** | Toggle the mechanic ON vs OFF (strict vs fair, raw vs assisted) |
-| **`X`** / **`V`** | X-Ray debug overlay / instant edge-case test |
+| **`T`** | Scene-specific comparison where available. Check the displayed controls. |
+| **`X`** / **`V`** | Scene-specific controls such as overlays or test scenarios |
 | **`[` / `]`** | Previous / next diorama across all 51 |
 | **Right-Drag / Scroll** | Orbit 3D diorama / zoom |
 | **`P`** · **`R`** · **`M`/`B`** | Pause · reset · SFX / ambient audio |
@@ -461,3 +495,12 @@ Then open <http://localhost:8092/>. Append `?hud=0` for clean recording capture 
 ## License
 
 MIT — see [LICENSE](./LICENSE).
+
+
+## Maintaining the lessons
+
+Edit `docs/src/catalog.js` and `docs/src/lessons.js` together. The catalog cards above are generated from these files. Step definitions pair an action with an observable scene field. Run `node scripts/sync-catalog.mjs` after changing the catalog. GitHub Pages serves the committed files directly.
+
+- `node scripts/sync-catalog.mjs --check` verifies route metadata and entry counts.
+- `node --test tests/*.test.mjs` runs deterministic search checks.
+- With Python Playwright and Chromium available, run `python tests/catalog.py` for all routes and `python tests/labs.py` for the controlled experiments.

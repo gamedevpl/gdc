@@ -1,6 +1,6 @@
 // Entry #20: Utility AI (Sims / NPC Needs & Hysteresis) — Playable 3D Woodland Camp!
 // Shows why smart NPCs (The Sims, RimWorld, Halo) score smooth 0..1 Utility Curves + Hysteresis commitment
-// instead of brittle if/else trees that thrash wildly back-and-forth when Hunger & Fatigue tie!
+// Compare with and without action retention.
 import { clamp, lerp } from "../../gl-utils.js";
 import { createStudioRenderer, pushBox, projectToScreen, drawWorldPill, drawBanner, drawMobilePill } from "../../studio-gl.js";
 import { getUtilityMeshes } from "../../utility-mesh.js";
@@ -62,7 +62,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const defaultCam = { yaw: 0.0, pitch: 0.68, dist: 16.5, targetX: 0.0, targetY: 0.65, targetZ: 0.0, fovDeg: 40 };
 
   let time = 0;
-  let utilityOn = true; // ON: Smooth Utility Curves + Hysteresis | OFF: Brittle if/else thrashing!
+  let utilityOn = true; // Compare with and without action retention.
   let userInteracted = false;
 
   // Camper NPC needs & state
@@ -74,7 +74,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     action: "EAT", // EAT | SLEEP | FLEE | CAMPFIRE
     uEat: 0.5, uSleep: 0.3, uFlee: 0, uWarm: 0.18,
     switchCount: 0,
-    thrashTimer: 0,
     recentSwitches: [],
   };
 
@@ -96,7 +95,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     npc.x = -0.5; npc.z = 0.2; npc.yaw = -1.2; npc.walkPhase = 0; npc.speedNorm = 0;
     npc.hunger = 68; npc.fatigue = 52; npc.danger = 0;
     npc.action = "EAT";
-    npc.switchCount = 0; npc.thrashTimer = 0; npc.recentSwitches = [];
+    npc.switchCount = 0; npc.recentSwitches = [];
     wolf.x = -5.4; wolf.z = -4.1; wolf.yaw = 1.5; wolf.runPhase = 0;
     wolf.charging = false; wolf.chargeT = 0; wolf.autoProwlCd = 7.0;
     bannerTimer = 0;
@@ -149,44 +148,23 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     npc.hunger = clamp(npc.hunger + 4.8 * dt, 0, 100);
     npc.fatigue = clamp(npc.fatigue + 3.9 * dt, 0, 100);
 
-    // 3. Decision Brain: Utility AI + Hysteresis vs Brittle if/else!
+    // Compare with and without action retention.
     const prevAct = npc.action;
     npc.uEat = Math.pow(npc.hunger / 100, 1.65);
     npc.uSleep = Math.pow(npc.fatigue / 100, 1.65);
     npc.uFlee = npc.danger > 16 ? clamp(Math.pow(npc.danger / 100, 1.15) * 1.45, 0, 1.25) : 0;
     npc.uWarm = 0.22;
 
-    if (utilityOn) {
-      // Smooth Utility Scoring + Commitment Hysteresis (+0.18 stickiness until need is fulfilled!)
-      const hEat = (npc.action === "EAT" && npc.hunger > 14) ? 0.18 : 0;
-      const hSleep = (npc.action === "SLEEP" && npc.fatigue > 14) ? 0.18 : 0;
-      const hFlee = (npc.action === "FLEE" && npc.danger > 8) ? 0.14 : 0;
-      const scores = [
-        ["FLEE", npc.uFlee + hFlee],
-        ["EAT", npc.uEat + hEat],
-        ["SLEEP", npc.uSleep + hSleep],
-        ["CAMPFIRE", npc.uWarm],
-      ];
-      scores.sort((a, b) => b[1] - a[1]);
-      npc.action = scores[0][0];
-    } else {
-      // Naive Rigid if/else WITHOUT hysteresis: when hunger & fatigue both hover near threshold,
-      // tiny micro-changes flip priority every 0.35s -> classic NPC thrashing loop!
-      if (npc.danger > 55) {
-        npc.action = "FLEE";
-      } else {
-        npc.thrashTimer += dt;
-        // Keep hunger & fatigue tightly neck-and-neck if neither reached station yet so thrashing is unmistakable!
-        if (Math.abs(npc.hunger - npc.fatigue) < 20 && npc.hunger > 42 && npc.fatigue > 42) {
-          if (npc.thrashTimer >= 0.42) {
-            npc.thrashTimer = 0;
-            npc.action = npc.action === "EAT" ? "SLEEP" : "EAT";
-          }
-        } else {
-          npc.action = npc.hunger >= npc.fatigue ? "EAT" : "SLEEP";
-        }
-      }
-    }
+    // Keep the same scores and stimuli. Only the current action's retention bonus changes.
+    const bonus = (act, eligible, value) => utilityOn && npc.action === act && eligible ? value : 0;
+    const scores = [
+      ["FLEE", npc.uFlee + bonus("FLEE", npc.danger > 8, 0.14)],
+      ["EAT", npc.uEat + bonus("EAT", npc.hunger > 14, 0.18)],
+      ["SLEEP", npc.uSleep + bonus("SLEEP", npc.fatigue > 14, 0.18)],
+      ["CAMPFIRE", npc.uWarm],
+    ];
+    scores.sort((a, b) => b[1] - a[1]);
+    npc.action = scores[0][0];
 
     if (npc.action !== prevAct) {
       npc.switchCount++;
@@ -233,7 +211,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     ctx.clearRect(0, 0, cssW, cssH);
     const isPl = lang === "pl";
     const isCompact = cssW < 640;
-    const isThrashing = !utilityOn && npc.recentSwitches.length >= 3;
+    const isThrashing = npc.recentSwitches.length >= 3;
 
     if (viewProj) {
       // Station Pills placed cleanly below front edge so Camper's pill floating overhead never collides!
@@ -253,7 +231,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (cp) {
         let txt, col;
         if (isThrashing) {
-          txt = isPl ? "PĘTLA IF/ELSE! (MIOTA SIĘ!) ✗" : "IF/ELSE THRASHING! (STUCK!) ✗";
+          txt = isPl ? "CZĘSTE ZMIANY" : "FREQUENT CHANGES";
           col = "#f87171";
         } else if (npc.action === "FLEE") {
           txt = isPl ? `UTILITY: UCIEKAJ (${Math.min(1, npc.uFlee).toFixed(2)})!` : `UTILITY: FLEE (${Math.min(1, npc.uFlee).toFixed(2)})!`;
@@ -276,7 +254,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (isCompact) {
         drawMobilePill(
           ctx,
-          `${utilityOn ? `UTILITY: ${npc.action}` : `IF/ELSE (${npc.recentSwitches.length} flips)`} · H:${Math.round(npc.hunger)}% S:${Math.round(npc.fatigue)}%`,
+          `${utilityOn ? `UTILITY: ${npc.action}` : `UTILITY (${npc.recentSwitches.length} flips)`} · H:${Math.round(npc.hunger)}% S:${Math.round(npc.fatigue)}%`,
           utilityOn ? "#f59e0b" : "#f87171",
           cssW
         );
@@ -293,7 +271,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.font = "800 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "left";
         ctx.fillStyle = utilityOn ? "#fbbf24" : "#f87171";
-        ctx.fillText(utilityOn ? "UTILITY AI + HYSTERESIS (+0.18)" : `NAIVE IF/ELSE · ${npc.recentSwitches.length} FLIPS / 6s!`, px + 12, py + 21, panelW - 24);
+        ctx.fillText(utilityOn ? "UTILITY AI + HYSTERESIS (+0.18)" : `NO HYSTERESIS · ${npc.recentSwitches.length} FLIPS / 6s!`, px + 12, py + 21, panelW - 24);
 
         const bars = [
           { lbl: isPl ? "GŁÓD (EAT)" : "EAT SCORE", val: clamp(npc.uEat, 0, 1), col: "#f59e0b", active: npc.action === "EAT" },
@@ -329,7 +307,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     getActions(lang) {
       const pl = lang === "pl";
       return [
-        { id: "toggle-util", label: utilityOn ? (pl ? "Utility AI + Histereza [T]" : "Utility AI + Hysteresis [T]") : (pl ? "Naiwne if/else (Pętla) [T]" : "Naive if/else (Thrash) [T]"), pressed: utilityOn },
+        { id: "toggle-util", label: utilityOn ? (pl ? "Utility AI + Histereza [T]" : "Utility AI + Hysteresis [T]") : (pl ? "Bez histerezy [T]" : "No hysteresis [T]"), pressed: utilityOn },
         { id: "wolf-raid", label: pl ? "Atak Wilka! [V]" : "Send Wolf Raid! [V]", pressed: wolf.charging },
         { id: "boost-needs", label: pl ? "Podkręć Głód+Sen [X]" : "Spike Hunger+Sleep [X]", pressed: false },
       ];
@@ -339,13 +317,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (id === "toggle-util") {
         utilityOn = !utilityOn;
         audio?.ruleSwitch?.(utilityOn);
-        if (!utilityOn) {
-          // Put Hunger & Fatigue right near tie so if/else thrashing begins IMMEDIATELY!
-          npc.hunger = 58; npc.fatigue = 58; npc.thrashTimer = 0.30;
-          setBanner("NAIVE IF/ELSE: NO HYSTERESIS → CAMPER THRASHES BETWEEN FOOD & BED!", "#f87171", 2.1);
-        } else {
-          setBanner("UTILITY AI ON: SMOOTH CURVES + HYSTERESIS COMMITMENT!", "#fbbf24", 1.9);
-        }
+        setBanner(utilityOn ? "HYSTERESIS ON" : "HYSTERESIS OFF");
       } else if (id === "wolf-raid") {
         sendWolfRaid(null, null, { silent: false });
       } else if (id === "boost-needs") {

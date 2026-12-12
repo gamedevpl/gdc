@@ -116,6 +116,16 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     return clamp(base + dry * step + soft, base, 1.0);
   }
 
+  // Long-run reward frequency is the reciprocal of the expected waiting time.
+  function pityRate() {
+    let survival = 1, expected = 0;
+    for (let dry = 0; dry < pityCap; dry++) {
+      expected += survival;
+      survival *= 1 - calcPityChance(dry);
+    }
+    return 1 / expected;
+  }
+
   function rollBothOnce({ quiet = false } = {}) {
     pulls++;
     const u = rng(); // Exact same uniform random number evaluated by BOTH systems!
@@ -139,7 +149,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     left.bounce = 1.0;
     left.dropPop = 0.08;
 
-    // RIGHT: Hidden PRD + Hard Pity (same ~10-12% average, NEVER exceeds pityCap!)
+    // RIGHT: Hidden PRD + Hard Pity (NEVER exceeds pityCap!)
     const rChance = calcPityChance(right.dry);
     const hitPity = (right.dry + 1 >= pityCap);
     right.hitPity = hitPity;
@@ -337,7 +347,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.fillStyle = realPct >= 99 ? "#facc15" : "#34d399";
         ctx.beginPath(); ctx.roundRect(bx, py + 53, Math.max(8, bw * (realPct / 100)), 15, 4); ctx.fill();
         ctx.fillStyle = realPct >= 62 ? "#090d16" : "#ecfdf5";
-        ctx.fillText(isPl ? `PRAWA (Pity+PRD): ukryte ${realPct}% · Max ${right.maxDry}` : `RIGHT (Pity+PRD): real ${realPct}% · Max ${right.maxDry}`, bx + 6, py + 63.5);
+        ctx.fillText(isPl ? `Pity Ø${(pityRate()*100).toFixed(1)}% · teraz ${realPct}% · Max ${right.maxDry}` : `Pity Ø${(pityRate()*100).toFixed(1)}% · next ${realPct}% · Max ${right.maxDry}`, bx + 6, py + 63.5);
 
         const lAvg = pulls > 0 ? ((left.legendaries / pulls) * 100).toFixed(1) : "0.0";
         const rAvg = pulls > 0 ? ((right.legendaries / pulls) * 100).toFixed(1) : "0.0";
@@ -415,7 +425,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     },
     getDebugState() {
       return {
-        pityCap,
+        pityCap, pityRate: pityRate(),
         pulls,
         leftLegendaries: left.legendaries,
         leftDry: left.dry,

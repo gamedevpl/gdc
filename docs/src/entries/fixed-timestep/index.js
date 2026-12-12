@@ -1,14 +1,13 @@
-// Entry #33: Fixed Timestep vs Frame-Rate dt Bugs — Playable 3D Dual-Lane Physics Lab!
-// Compares a Reference Fixed 1/60s Accumulator + Alpha Interp lane (Back/Cyan) against a Subject lane
-// (Front/Amber-Red) at 15/30/60/144 FPS: Raw dt at 15 FPS overshoots jumps & TUNNELS straight through
-// a 22cm laser wall, while 144 FPS naive per-frame damping drags the runner short into the pit!
+// #33 One integrator, two clocks. Wall contact can be tested at endpoints or over a segment.
 import { clamp } from "../../gl-utils.js";
 import { createStudioRenderer, pushBox, projectToScreen, drawWorldPill, drawBanner, drawMobilePill } from "../../studio-gl.js";
 import { getLagMeshes } from "../../lag-mesh.js";
 
 const LANE_REF_Z = -1.70;
 const LANE_SUB_Z =  1.70;
-const START_X = -4.20;
+// Same launch position in both lanes. A 15 Hz sample can straddle the wall
+// at -4.05 and land inside it at -4.20. Both positions are selectable.
+const START_X = -4.05;
 const GAP_X0 = -1.40;
 const GAP_X1 =  1.20;
 const WALL_X0 = 3.69;
@@ -82,16 +81,18 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const defaultCam = { yaw: 0.06, pitch: 0.42, dist: 15.8, targetX: 0.2, targetY: 0.95, targetZ: 0.2, fovDeg: 38 };
 
   let time = 0;
+  let swept = false, offset = false;
   let fixedOn = true; // ON: Fixed 1/60s Accumulator + Alpha Interp | OFF: Raw 1/simFps frame dt!
-  let fpsIdx = 0;     // Default 15 FPS so toggling [T] immediately unleashes Euler overshoot + Wall Tunneling!
+  let fpsIdx = 0;
   let simFps = FPS_OPTIONS[fpsIdx];
   let userInteracted = false;
 
   function makeRunner() {
+    const launch = START_X - (offset ? 0.15 : 0);
     return {
-      x: START_X, y: 0.0, vx: BASE_VX, vy: 0.0,
-      prevX: START_X, prevY: 0.0,
-      renderX: START_X, renderY: 0.0,
+      x: launch, y: 0.0, vx: BASE_VX, vy: 0.0,
+      prevX: launch, prevY: 0.0,
+      renderX: launch, renderY: 0.0,
       grounded: true, jumped: false,
       stoppedAtWall: false, tunnelled: false, fellInPit: false,
       walkPhase: 0, speedNorm: 1.0,
@@ -120,7 +121,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let bannerTimer = 0;
   function setBanner(t, c = "#38bdf8", dur = 2.0) { bannerText = t; bannerColor = c; bannerTimer = dur; }
 
-  function stepRunner(r, dt, isRawDt) {
+  function stepRunner(r, dt) {
     if (r.stoppedAtWall || r.fellInPit) {
       r.speedNorm = 0;
       return;
@@ -136,26 +137,14 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       r.jumped = true;
     }
 
-    // Horizontal velocity: Fixed 60Hz uses exact normalized damping; Raw dt uses naive per-frame damping!
-    if (isRawDt) {
-      r.vx = clamp((r.vx + BASE_ACCEL * dt) * PER_FRAME_DAMP, 0.5, MAX_VX);
-    } else {
-      r.vx = clamp((r.vx + BASE_ACCEL * FIXED_DT) * PER_FRAME_DAMP, 0.5, MAX_VX);
-    }
-
+    // Exponential drag calibrated at 60 Hz. Use the same semi-implicit Euler on both tracks.
+    r.vx = clamp((r.vx + BASE_ACCEL * dt) * PER_FRAME_DAMP ** (dt / FIXED_DT), 0.5, MAX_VX);
     let nextX = prevX + r.vx * dt;
     let nextY = prevY;
 
     if (!r.grounded) {
-      if (isRawDt) {
-        // Explicit Euler: integrates position BEFORE gravity -> huge jump overshoot at low FPS!
-        nextY = prevY + r.vy * dt;
-        r.vy -= GRAVITY * dt;
-      } else {
-        // Symplectic / Semi-implicit Euler at fixed 1/60s!
-        r.vy -= GRAVITY * dt;
-        nextY = prevY + r.vy * dt;
-      }
+      r.vy -= GRAVITY * dt;
+      nextY = prevY + r.vy * dt;
       if (nextY > r.maxY) r.maxY = nextY;
 
       // Landing on right platform or left platform
@@ -174,33 +163,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       r.grounded = false;
     }
 
-    // Thin 0.22m Laser Wall collision test at x = [3.69 .. 3.91]!
-    // Notice: Un-swept discrete overlap test against the thin wall!
-    // At 1/60s (dx ≈ 0.094m), the runner ALWAYS hits [3.69..3.91] and stops cleanly at x = 3.41!
-    // At 15 FPS raw dt (dx ≈ 0.493m > 0.22m), nextX jumps straight across [3.69..3.91] -> TUNNELS THROUGH!
-    if (nextY < WALL_H) {
-      if (isRawDt) {
-        if (prevX < WALL_X0 && nextX > WALL_X1) {
-          r.tunnelled = true;
-        } else if (!r.tunnelled && nextX >= WALL_X0 && nextX <= WALL_X1) {
-          // Only stops if the discrete un-swept step actually lands inside the 22cm laser core!
-          // For 15 FPS (step 0.49m > 2.2x wall width), even a near-edge step skips right past unless 60Hz!
-          if (r.vx * dt > (WALL_X1 - WALL_X0) * 1.45) {
-            r.tunnelled = true;
-            nextX = Math.max(nextX, WALL_X1 + 0.12);
-          } else {
-            nextX = WALL_X0 - 0.28;
-            r.vx = 0;
-            r.stoppedAtWall = true;
-          }
-        }
-      } else {
-        if (prevX <= WALL_X0 && nextX >= WALL_X0 - 0.26) {
-          nextX = WALL_X0 - 0.28;
-          r.vx = 0;
-          r.stoppedAtWall = true;
-        }
-      }
+    // Horizontal point moving right. A discrete test only samples the new position.
+    const crossed = prevX < WALL_X0 && nextX > WALL_X1;
+    const inside = nextX >= WALL_X0 && nextX <= WALL_X1;
+    const fraction = nextX > prevX ? clamp((WALL_X0 - prevX) / (nextX - prevX), 0, 1) : 1;
+    const hitY = swept ? prevY + (nextY - prevY) * fraction : nextY;
+    if (hitY < WALL_H && (inside || (swept && crossed))) {
+      nextX = WALL_X0;
+      r.vx = 0;
+      r.stoppedAtWall = true;
+    } else if (crossed && prevY + (nextY - prevY) * fraction < WALL_H) {
+      r.tunnelled = true;
     }
 
     r.x = clamp(nextX, -5.8, 5.95);
@@ -217,6 +190,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     refAcc = 0;
     subAcc = 0;
     simTickAcc = 0;
+    lastSubsteps = 0;
+    lastAlpha = 0;
     runTimer = 0;
     runCounted = false;
     tunnelFlash = 0;
@@ -225,6 +200,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   function reset() {
     time = 0;
+    swept = offset = false;
     fixedOn = true;
     fpsIdx = 0;
     simFps = FPS_OPTIONS[fpsIdx];
@@ -237,8 +213,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     for (let i = 0; i < 21; i++) {
       ref.prevX = ref.x; ref.prevY = ref.y;
       sub.prevX = sub.x; sub.prevY = sub.y;
-      stepRunner(ref, FIXED_DT, false);
-      stepRunner(sub, FIXED_DT, false);
+      stepRunner(ref, FIXED_DT);
+      stepRunner(sub, FIXED_DT);
     }
     ref.renderX = ref.x; ref.renderY = ref.y;
     sub.renderX = sub.x; sub.renderY = sub.y;
@@ -256,52 +232,39 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     refAcc += sdt;
     while (refAcc >= FIXED_DT) {
       ref.prevX = ref.x; ref.prevY = ref.y;
-      stepRunner(ref, FIXED_DT, false);
+      stepRunner(ref, FIXED_DT);
       refAcc -= FIXED_DT;
     }
     const refAlpha = refAcc / FIXED_DT;
     ref.renderX = ref.prevX + (ref.x - ref.prevX) * refAlpha;
     ref.renderY = ref.prevY + (ref.y - ref.prevY) * refAlpha;
 
-    // 2. Front Lane (Subject): runs at throttled `simFps` display/frame rate!
-    const simFrameDt = 1 / simFps;
-    if (fixedOn) {
-      // FIXED TIMESTEP ON: Even at 15 FPS display throttle, physics drains exact 1/60s substeps + interpolates alpha!
-      subAcc += sdt;
-      let steps = 0;
-      while (subAcc >= FIXED_DT) {
-        sub.prevX = sub.x; sub.prevY = sub.y;
-        stepRunner(sub, FIXED_DT, false);
-        subAcc -= FIXED_DT;
-        steps++;
-      }
-      if (steps > 0) lastSubsteps = Math.max(1, Math.round(60 / simFps));
-      lastAlpha = subAcc / FIXED_DT;
-      sub.renderX = sub.prevX + (sub.x - sub.prevX) * lastAlpha;
-      sub.renderY = sub.prevY + (sub.y - sub.prevY) * lastAlpha;
-    } else {
-      // RAW FRAME dt OFF: Subject ONLY integrates once per `1 / simFps` frame with raw `simFrameDt`!
-      simTickAcc += sdt;
-      lastSubsteps = 1;
-      lastAlpha = clamp(simTickAcc / simFrameDt, 0, 1);
-      while (simTickAcc >= simFrameDt) {
-        simTickAcc -= simFrameDt;
-        sub.prevX = sub.x; sub.prevY = sub.y;
-        const wasTunnel = sub.tunnelled;
-        const wasPit = sub.fellInPit;
-        stepRunner(sub, simFrameDt, true);
+    // Release updates on each emulated display tick, including zero-step frames above 60 Hz.
+    const frameDt = 1 / simFps;
+    simTickAcc += sdt;
+    while (simTickAcc + 1e-10 >= frameDt) {
+      simTickAcc -= frameDt;
+      subAcc += frameDt;
+      const step = fixedOn ? FIXED_DT : frameDt;
+      lastSubsteps = 0;
+      while (subAcc + 1e-10 >= step) {
+        sub.prevX = sub.x;
+        sub.prevY = sub.y;
+        const wasTunnel = sub.tunnelled, wasPit = sub.fellInPit;
+        stepRunner(sub, step);
         if (!wasTunnel && sub.tunnelled) {
           wallTunnels++;
           tunnelFlash = 1.0;
           if (userInteracted) audio?.inputIgnored?.();
         }
-        if (!wasPit && sub.fellInPit) {
-          pitFalls++;
-          if (userInteracted) audio?.fallVoid?.();
-        }
+        if (!wasPit && sub.fellInPit) pitFalls++;
+        subAcc -= step;
+        lastSubsteps++;
       }
-      sub.renderX = sub.x;
-      sub.renderY = sub.y;
+      lastAlpha = clamp(subAcc / step, 0, 1);
+      // Compare states at the same simulated instant for equal 60 Hz clocks.
+      sub.renderX = sub.prevX + (sub.x - sub.prevX) * lastAlpha;
+      sub.renderY = sub.prevY + (sub.y - sub.prevY) * lastAlpha;
     }
 
     // Track clean synced stops & auto-loop every cycle!
@@ -339,17 +302,17 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const sp = projectToScreen(viewProj, sub.renderX, sub.renderY + 2.02, LANE_SUB_Z, cssW, cssH);
       if (sp) {
         let txt = fixedOn
-          ? (isPl ? `SYNCHRO · 0 BŁĘDU (${simFps} FPS) ✓` : `SYNCED · 0 DRIFT (${simFps} FPS) ✓`)
+          ? (isPl ? `KROK 1/60 s (${simFps} FPS) ✓` : `STEP 1/60 s (${simFps} FPS) ✓`)
           : (isPl ? `SUROWE dt (${simFps} FPS)` : `RAW FRAME dt (${simFps} FPS)`);
         let col = fixedOn ? "#4ade80" : "#fbbf24";
         if (!fixedOn && sub.tunnelled) {
           txt = isPl ? "PRZESZEDŁ PRZEZ ŚCIANĘ! (TUNNELING) ✗" : "TUNNELLED THROUGH WALL! ✗";
           col = "#f87171";
         } else if (!fixedOn && sub.fellInPit) {
-          txt = isPl ? `${simFps} FPS TŁUMIENIE → WPADŁ W PRZEPAŚĆ! ✗` : `${simFps} FPS DRAG → FELL IN PIT! ✗`;
+          txt = isPl ? `${simFps} FPS · WPADŁ W PRZEPAŚĆ! ✗` : `${simFps} FPS · FELL IN PIT! ✗`;
           col = "#f87171";
         } else if (!fixedOn && driftCm > 18) {
-          txt = isPl ? `BŁĄD EULERA @ ${simFps} FPS (+${driftCm}cm) ✗` : `EULER DRIFT @ ${simFps} FPS (+${driftCm}cm) ✗`;
+          txt = isPl ? `RÓŻNICA @ ${simFps} FPS (+${driftCm}cm) ✗` : `DELTA @ ${simFps} FPS (+${driftCm}cm) ✗`;
           col = "#fb923c";
         }
         const safeSx = (!isCompact && !document.body.classList.contains("no-hud") && sp.y < 235) ? Math.min(sp.x, cssW - 410) : sp.x;
@@ -389,7 +352,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.fillText(
           fixedOn
             ? (isPl ? `FIXED 1/60s AKUMULATOR · SYMULACJA ${simFps} FPS` : `FIXED 1/60s ACCUMULATOR · ${simFps} FPS DISPLAY`)
-            : (isPl ? `SUROWE dt = ${(1000 / simFps).toFixed(1)}ms (${simFps} FPS) · NIESTABILNE!` : `RAW FRAME dt = ${(1000 / simFps).toFixed(1)}ms (${simFps} FPS) · BROKEN!`),
+            : (isPl ? `SUROWE dt = ${(1000 / simFps).toFixed(1)}ms (${simFps} FPS)` : `RAW FRAME dt = ${(1000 / simFps).toFixed(1)}ms (${simFps} FPS)`),
           px + 12, py + 21, bw
         );
 
@@ -414,13 +377,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.beginPath(); ctx.roundRect(px + 12, py + 56, Math.max(14, bw * clamp(driftCm / 220, 0.06, 1)), 17, 4); ctx.fill();
         ctx.fillStyle = "#ffffff";
         ctx.fillText(
-          isPl ? `BŁĄD POZYCJI (DELTA): ${driftCm} cm ${driftCm < 4 ? "✓" : "✗"}` : `DELTA ERROR vs 60Hz REF: ${driftCm} cm ${driftCm < 4 ? "✓" : "✗"}`,
+          isPl ? `RÓŻNICA POZYCJI: ${driftCm} cm ${driftCm < 4 ? "✓" : "✗"}` : `DELTA vs 60Hz REF: ${driftCm} cm ${driftCm < 4 ? "✓" : "✗"}`,
           px + 18, py + 68, bw - 12
         );
 
         ctx.font = "600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.fillStyle = "#fda4af";
-        ctx.fillText(isPl ? `Przeniknięcia ściany: ${wallTunnels} · Upadki 144Hz: ${pitFalls}` : `Wall Tunnels (15Hz): ${wallTunnels} · Pit Falls (144Hz): ${pitFalls}`, px + 12, py + 98, bw);
+        ctx.fillText(isPl ? `Przeniknięcia ściany: ${wallTunnels} · Upadki: ${pitFalls}` : `Wall Tunnels: ${wallTunnels} · Pit Falls: ${pitFalls}`, px + 12, py + 98, bw);
         ctx.fillStyle = "#86efac";
         ctx.fillText(isPl ? `Czyste zatrzymania: ${syncStops} · FPS: ${simFps} Hz` : `Synced Wall Stops: ${syncStops} · Throttle: ${simFps} FPS`, px + 12, py + 120, bw);
         ctx.fillStyle = "#fde047";
@@ -439,6 +402,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     getActions(lang) {
       const pl = lang === "pl";
       return [
+        {
+          id: "offset", pressed: offset, label: offset ? "Start −15 cm" : "Start ±0 cm",
+        },
+        {
+          id: "sweep", pressed: swept,
+          label: swept ? (pl ? "Kolizja ciągła [C]" : "Swept [C]") : (pl ? "Kolizja dyskretna [C]" : "Discrete [C]"),
+        },
         {
           id: "toggle-fixed",
           label: fixedOn
@@ -460,37 +430,23 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     },
     onAction(id) {
       userInteracted = true;
-      if (id === "toggle-fixed") {
+      if (id === "offset") {
+        offset = !offset;
+        startSyncRun(true);
+      } else if (id === "sweep") {
+        swept = !swept;
+        startSyncRun(true);
+      } else if (id === "toggle-fixed") {
         fixedOn = !fixedOn;
         audio?.ruleSwitch?.(fixedOn);
         startSyncRun(true);
-        setBanner(
-          fixedOn
-            ? `FIXED 1/60s ON @ ${simFps} FPS: ZERO DRIFT & CLEAN LASER STOP! ✓`
-            : (simFps <= 30
-                ? `RAW dt @ ${simFps} FPS: EULER OVERSHOOT + TUNNELS THROUGH LASER WALL! ✗`
-                : (simFps >= 144
-                    ? "RAW dt @ 144 FPS: PER-FRAME DAMPING CHOKES JUMP INTO PIT! ✗"
-                    : "RAW dt @ 60 FPS: LOOKS FINE ON DEV MONITOR — PRESS [V] TO BREAK IT!")),
-          fixedOn ? "#22d3ee" : "#f87171",
-          2.2
-        );
+        setBanner(`${fixedOn ? "1/60 s" : "1/" + simFps + " s"} · ${simFps} FPS · ${swept ? "CCD" : "DISCRETE"}`);
       } else if (id === "cycle-fps") {
         fpsIdx = (fpsIdx + 1) % FPS_OPTIONS.length;
         simFps = FPS_OPTIONS[fpsIdx];
         audio?.ruleSwitch?.(true);
         startSyncRun(true);
-        setBanner(
-          fixedOn
-            ? `THROTTLE ${simFps} FPS (FIXED 1/60s): STILL 100% DETERMINISTIC! ✓`
-            : (simFps === 15
-                ? "15 FPS RAW dt: HUGE JUMP OVERSHOOT & TUNNELS STRAIGHT THROUGH WALL! ✗"
-                : simFps === 144
-                  ? "144 FPS RAW dt: NAIVE DAMPING DRAGS RUNNER SHORT INTO THE PIT! ✗"
-                  : `RAW FRAME dt @ ${simFps} FPS — COMPARE FRONT vs BACK LANE!`),
-          fixedOn ? "#22d3ee" : (simFps === 60 ? "#fde047" : "#f87171"),
-          2.1
-        );
+        setBanner(`${fixedOn ? "1/60 s" : "1/" + simFps + " s"} · ${simFps} FPS · ${swept ? "CCD" : "DISCRETE"}`);
       } else if (id === "sync-jump") {
         if (ref.stoppedAtWall || sub.stoppedAtWall || sub.fellInPit || sub.tunnelled) {
           startSyncRun(false);
@@ -504,7 +460,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     },
     onKeyDown(code, repeat) {
       if (repeat) return;
-      if (code === "KeyT") this.onAction("toggle-fixed");
+      if (code === "KeyC") this.onAction("sweep");
+      else if (code === "KeyT") this.onAction("toggle-fixed");
       else if (code === "KeyV") this.onAction("cycle-fps");
       else if (code === "Space") this.onAction("sync-jump");
     },
@@ -564,7 +521,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     getDebugState() {
       const driftCm = Math.round(Math.hypot(sub.renderX - ref.renderX, sub.renderY - ref.renderY) * 100);
       return {
-        fixedOn,
+        fixedOn, swept, lastSubsteps, stopped: sub.stoppedAtWall,
         simFps,
         driftCm,
         refX: Number(ref.renderX.toFixed(2)),

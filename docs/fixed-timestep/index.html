@@ -3,28 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Fixed Timestep vs Frame-Rate dt Bugs — Game Design Codex | gamedev.pl</title>
-<meta name="description" content="Why tying physics directly to frame delta-time lets players tunnel through walls at 15 FPS or jump half as high at 144 FPS.">
+<title>Physics steps and collision detection — Game Design Codex | gamedev.pl</title>
+<meta name="description" content="At 15 Hz compare point and segment tests. A large step can skip a thin wall. A swept test detects crossing between samples.">
 <link rel="canonical" href="https://gamedevpl.github.io/gdc/fixed-timestep/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Game Design Codex — gamedev.pl">
 <meta property="og:url" content="https://gamedevpl.github.io/gdc/fixed-timestep/">
-<meta property="og:title" content="Fixed Timestep vs Frame-Rate dt Bugs — Game Design Codex">
-<meta property="og:description" content="Why tying physics directly to frame delta-time lets players tunnel through walls at 15 FPS or jump half as high at 144 FPS.">
+<meta property="og:title" content="Physics steps and collision detection — Game Design Codex">
+<meta property="og:description" content="At 15 Hz compare point and segment tests. A large step can skip a thin wall. A swept test detects crossing between samples.">
 <meta property="og:image" content="https://gamedevpl.github.io/gdc/thumbs/fixed-timestep.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@plgamedev">
-<meta name="twitter:title" content="Fixed Timestep vs Frame-Rate dt Bugs — Game Design Codex">
-<meta name="twitter:description" content="Why tying physics directly to frame delta-time lets players tunnel through walls at 15 FPS or jump half as high at 144 FPS.">
+<meta name="twitter:title" content="Physics steps and collision detection — Game Design Codex">
+<meta name="twitter:description" content="At 15 Hz compare point and segment tests. A large step can skip a thin wall. A swept test detects crossing between samples.">
 <meta name="twitter:image" content="https://gamedevpl.github.io/gdc/thumbs/fixed-timestep.jpg">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="stylesheet" href="../style.css?v=21">
+<link rel="stylesheet" href="../style.css?v=32">
 </head>
 <body>
 <main>
-  <canvas id="c" aria-label="Interactive 3D Fixed Timestep vs Frame-Rate dt Bugs diorama"></canvas>
+  <canvas id="c" aria-label="Physics steps and collision detection"></canvas>
   <canvas id="ov" aria-hidden="true"></canvas>
 
   <header>
@@ -42,8 +42,8 @@
     <nav>
       <button id="catalogBtn" class="gdc-picker" type="button" aria-haspopup="dialog" aria-expanded="false">
         <span class="gdc-dot" id="pickerDot" aria-hidden="true"></span>
-        <span id="pickerName">Fixed Timestep vs Frame-Rate dt Bugs</span>
-        <span class="gdc-count" id="pickerCount">14/47</span>
+        <span id="pickerName">Physics steps and collision detection</span>
+        <span class="gdc-count" id="pickerCount">#33</span>
         <span class="gdc-caret" aria-hidden="true">▾</span>
       </button>
       <button id="lang" type="button" aria-label="Switch language">PL</button>
@@ -85,6 +85,6 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=21"></script>
+<script type="module" src="../src/app.js?v=32"></script>
 </body>
 </html>

@@ -3,28 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Flow Field &amp; Dynamic NavMesh — Game Design Codex | gamedev.pl</title>
-<meta name="description" content="How RTS games move 96+ units around walls you paint LIVE using ONE O(grid) vector field instead of 96 A* runs.">
+<title>Flow fields on a dynamic grid — Game Design Codex | gamedev.pl</title>
+<meta name="description" content="Watch how the crowd routes around walls. One distance field serves many starts that share a destination.">
 <link rel="canonical" href="https://gamedevpl.github.io/gdc/flow-field/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Game Design Codex — gamedev.pl">
 <meta property="og:url" content="https://gamedevpl.github.io/gdc/flow-field/">
-<meta property="og:title" content="Flow Field &amp; Dynamic NavMesh — Game Design Codex">
-<meta property="og:description" content="How RTS games move 96+ units around walls you paint LIVE using ONE O(grid) vector field instead of 96 A* runs.">
+<meta property="og:title" content="Flow fields on a dynamic grid — Game Design Codex">
+<meta property="og:description" content="Watch how the crowd routes around walls. One distance field serves many starts that share a destination.">
 <meta property="og:image" content="https://gamedevpl.github.io/gdc/thumbs/flow-field.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@plgamedev">
-<meta name="twitter:title" content="Flow Field &amp; Dynamic NavMesh — Game Design Codex">
-<meta name="twitter:description" content="How RTS games move 96+ units around walls you paint LIVE using ONE O(grid) vector field instead of 96 A* runs.">
+<meta name="twitter:title" content="Flow fields on a dynamic grid — Game Design Codex">
+<meta name="twitter:description" content="Watch how the crowd routes around walls. One distance field serves many starts that share a destination.">
 <meta name="twitter:image" content="https://gamedevpl.github.io/gdc/thumbs/flow-field.jpg">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="stylesheet" href="../style.css?v=21">
+<link rel="stylesheet" href="../style.css?v=32">
 </head>
 <body>
 <main>
-  <canvas id="c" aria-label="Interactive 3D Flow Field &amp; Dynamic NavMesh diorama"></canvas>
+  <canvas id="c" aria-label="Flow fields on a dynamic grid"></canvas>
   <canvas id="ov" aria-hidden="true"></canvas>
 
   <header>
@@ -42,8 +42,8 @@
     <nav>
       <button id="catalogBtn" class="gdc-picker" type="button" aria-haspopup="dialog" aria-expanded="false">
         <span class="gdc-dot" id="pickerDot" aria-hidden="true"></span>
-        <span id="pickerName">Flow Field &amp; Dynamic NavMesh</span>
-        <span class="gdc-count" id="pickerCount">37/47</span>
+        <span id="pickerName">Flow fields on a dynamic grid</span>
+        <span class="gdc-count" id="pickerCount">#10</span>
         <span class="gdc-caret" aria-hidden="true">▾</span>
       </button>
       <button id="lang" type="button" aria-label="Switch language">PL</button>
@@ -85,6 +85,6 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=21"></script>
+<script type="module" src="../src/app.js?v=32"></script>
 </body>
 </html>

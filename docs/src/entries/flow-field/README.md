@@ -1,33 +1,34 @@
 <div align="center">
 
-# Flow Field & Dynamic NavMesh
+# Flow fields on a dynamic grid
 
-**How RTS games move 96+ units around walls you paint LIVE using ONE O(grid) vector field instead of 96 A* runs.**
+**Watch how the crowd routes around walls.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/flow-field/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/flow-field/?lang=pl) · [All 47 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/flow-field/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/flow-field/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/flow-field/">
-  <img src="../../../thumbs/flow-field.jpg" alt="Flow Field & Dynamic NavMesh — playable 3D WebGL2 mini-game" width="760">
+  <img src="../../../thumbs/flow-field.jpg" alt="Flow fields on a dynamic grid" width="760">
 </a>
 
-*Pathfinding & Crowds · Press `T` while playing to flip the mechanic **ON vs OFF** and feel the difference immediately.*
+*Lesson #10 · One distance field serves many starts that share a destination.*
 
 </div>
 
----
+## How it works
 
-## The hidden game-design trick
+Move the goal and watch the arrows. Compare one BFS with the sum of separate A* node expansions from agent positions at the last rebuild.
 
-Click & drag across tiles to paint or erase 3D Obsidian Walls LIVE, and Shift+Click (or press Space) to move the Golden Goal Spire! Watch 96 Hover-Bots reroute like liquid along the 1× BFS Flow Arrows — then press [T] for Naive mode to see them jam dead-stuck.
+## Algorithm
+
+Reverse BFS computes distance from one goal. Units follow a local gradient. A separate set of A* runs provides reference counts.
 
 ## Controls & what to try
 
 | Input | Action |
 | --- | --- |
-| `Drag LPM` | Paint/Erase Walls |
-| `Right-Drag` | Orbit |
+| `Left-Drag` | Paint/Erase Walls |
 | `Shift+Click / Space` | Move Goal |
 | `T` | Flow/Naive |
 | `V` | Maze |
@@ -36,7 +37,28 @@ Click & drag across tiles to paint or erase 3D Obsidian Walls LIVE, and Shift+Cl
 | `[` / `]` | Jump to previous / next GDC mini-game |
 | `P` · `M` / `B` | Pause · SFX / ambient audio |
 
+## Simplifications
+
+Four-way BFS feeds steering. A* counts are a snapshot at field rebuild time.
+
+## Tuned for the demo
+
+The crowd has 96 agents. Counts are recorded on rebuild and exclude agents on blocked tiles.
+
+## Production considerations
+
+Measure rebuild frequency, local avoidance and changing goals independently.
+
+## What you learned
+
+One distance field serves many starts that share a destination.
+
+## Sources
+
+- [Amit Patel, Flow Field Pathfinding](https://www.redblobgames.com/pathfinding/tower-defense/)
+- [Shared grid search](../../grid-search.js)
+
 ## Source files
 
-- [`index.js`](./index.js) — Main playable mini-game simulation, game-feel toggle (`T`), HUD & input handler.
+- [`index.js`](./index.js) — Simulation, controls and scene feedback.
 - [`flow-renderer.js`](./flow-renderer.js) — Dedicated 3D WebGL2 diorama renderer for this mini-game.

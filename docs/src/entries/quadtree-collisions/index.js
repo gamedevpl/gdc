@@ -1,5 +1,5 @@
-// Entry #19: Quadtree & Spatial Hashing — Playable 3D Swarm Broadphase Visualizer!
-// Shows how games run 100+ live collisions at 120 FPS: a recursive Quadtree splits crowded areas into tiny cells
+// Entry #19: Quadtree and pair testing — Playable 3D Swarm Broadphase Visualizer!
+// Counts candidate pairs in a swarm: a recursive Quadtree splits crowded areas into tiny cells
 // so drones ONLY test nearby neighbors (~400 checks) instead of O(n²) brute-force (~4,560 checks every frame)!
 import { clamp } from "../../gl-utils.js";
 import { createStudioRenderer, pushBox, projectToScreen, drawWorldPill, drawBanner, drawMobilePill } from "../../studio-gl.js";
@@ -314,11 +314,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     }
 
     if (!document.body.classList.contains("no-hud")) {
-      const speedup = (bruteTotal / Math.max(1, checksThisFrame)).toFixed(1);
+      const pairRatio = (bruteTotal / Math.max(1, checksThisFrame)).toFixed(1);
       if (isCompact) {
         drawMobilePill(
           ctx,
-          `${quadtreeOn ? `QUADTREE (${speedup}× FASTER)` : "BRUTE O(n²)"} · ${checksThisFrame} checks`,
+          `${quadtreeOn ? `QUADTREE (${pairRatio}× PAIR RATIO)` : "BRUTE O(n²)"} · ${checksThisFrame} checks`,
           quadtreeOn ? "#06b6d4" : "#f87171",
           cssW
         );
@@ -335,7 +335,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.font = "800 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "left";
         ctx.fillStyle = quadtreeOn ? "#22d3ee" : "#f87171";
-        ctx.fillText(quadtreeOn ? `QUADTREE BROADPHASE · ${speedup}× FASTER` : `BRUTE-FORCE O(n²) · ${bruteTotal} PAIRS!`, px + 12, py + 21, panelW - 24);
+        ctx.fillText(quadtreeOn ? `QUADTREE BROADPHASE · ${pairRatio}× PAIR RATIO` : `BRUTE-FORCE O(n²) · ${bruteTotal} PAIRS!`, px + 12, py + 21, panelW - 24);
 
         // Two comparison bars: Active Checks vs Brute-Force O(n²)
         const bx = px + 12, bw = panelW - 24;

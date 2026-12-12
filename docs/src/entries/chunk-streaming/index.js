@@ -1,7 +1,4 @@
-// Entry #46: Chunk Streaming & Hysteresis — Playable 3D Open-World Level Streaming Visualizer!
-// Shows why open-world engines (Minecraft, GTA, Zelda) pair async 1-chunk/frame streaming with a wide
-// Hysteresis Deadband (Load at R_in = 2.1, Unload at R_out = 2.85): wiggling across a border triggers
-// 0 thrashing reloads and keeps frame time flat at 8.3ms instead of 48ms synchronous hitch spikes!
+// #46 Simulated chunk residency. The chart samples actual browser frame intervals.
 import { clamp } from "../../gl-utils.js";
 import { createStudioRenderer, pushBox, projectToScreen, drawWorldPill, drawBanner, drawMobilePill } from "../../studio-gl.js";
 import { getLagMeshes } from "../../lag-mesh.js";
@@ -59,7 +56,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   const defaultCam = { yaw: 0.14, pitch: 0.72, dist: 18.8, targetX: 0.0, targetY: 0.5, targetZ: 0.4, fovDeg: 40 };
 
   let time = 0;
-  let hysteresisOn = true;     // ON: Async 1/frame + Hysteresis (R_in 2.1 / R_out 2.85) | OFF: Sync Thrash!
+  let hysteresisOn = true, queued = true;
   let borderOscillate = false; // [V] Border-Oscillate Thrash Test
   let oscAnchor = { x: 0.72, z: 0.0 };
   let autoPatrol = true;
@@ -78,13 +75,15 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
   let worldDirty = true;
 
   // Frame-time oscilloscope & streaming metrics
-  const frameHistory = new Float32Array(64).fill(8.3);
+  const frameHistory = new Float32Array(64).fill(0);
   let histIdx = 0;
-  let histTimer = 0;
-  let lastFrameMs = 8.3;
-  let hitchFreezeT = 0;
+  let lastFrameMs = 0;
+  function sampleFrame(ms) {
+    lastFrameMs = ms;
+    frameHistory[histIdx] = ms;
+    histIdx = (histIdx + 1) % frameHistory.length;
+  }
   let thrashCount = 0;
-  let hitchCount = 0;
   let totalLoads = 0;
   let loadedChunks = 0;
 
@@ -134,14 +133,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
 
   function updateChunkStreaming({ instantWarmup = false } = {}) {
     const unloadRad = hysteresisOn ? R_OUT : R_IN;
-    let syncEvents = 0;
 
     for (const ch of chunks) {
       const [wx, wz] = chunkCenter(ch.cx, ch.cz);
       const distChunks = Math.hypot(wx - scout.x, wz - scout.z) / CHUNK_SIZE;
 
       if (!ch.loaded && distChunks <= R_IN) {
-        if (instantWarmup || !hysteresisOn) {
+        if (instantWarmup || !queued) {
           // Synchronous immediate load!
           if (!instantWarmup && time - ch.lastUnloadT < 1.8) {
             thrashCount++;
@@ -151,7 +149,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           ch.queued = false;
           ch.loadFlash = instantWarmup ? 0 : 1.0;
           totalLoads++;
-          syncEvents++;
           worldDirty = true;
         } else if (!ch.queued) {
           ch.queued = true;
@@ -161,20 +158,19 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ch.loaded = false;
         ch.queued = false;
         ch.lastUnloadT = time;
-        syncEvents++;
         worldDirty = true;
       } else if (ch.queued && distChunks > unloadRad) {
         ch.queued = false;
       }
     }
 
-    // Async Staggered Loading (1 chunk/frame when hysteresisOn = true -> flat 8.3ms frame time!)
-    if (hysteresisOn && asyncQueue.length > 0) {
+    if (queued && asyncQueue.length > 0) {
+      // Remove cancelled requests before computing indices into the queue.
+      asyncQueue = asyncQueue.filter(ch => ch.queued && !ch.loaded);
       // Load closest queued chunk first
       let bestIdx = -1, bestD = Infinity;
       for (let i = asyncQueue.length - 1; i >= 0; i--) {
         const ch = asyncQueue[i];
-        if (!ch.queued || ch.loaded) { asyncQueue.splice(i, 1); continue; }
         const [wx, wz] = chunkCenter(ch.cx, ch.cz);
         const d = Math.hypot(wx - scout.x, wz - scout.z);
         if (d < bestD) { bestD = d; bestIdx = i; }
@@ -193,32 +189,20 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       }
     }
 
-    // In Sync · No Hysteresis mode, synchronous streaming triggers real 48ms frame hitches!
-    if (!instantWarmup && !hysteresisOn && syncEvents > 0) {
-      const spikeMs = clamp(34 + syncEvents * 14, 42, 68);
-      lastFrameMs = spikeMs;
-      frameHistory[histIdx] = spikeMs;
-      histIdx = (histIdx + 1) % frameHistory.length;
-      hitchCount++;
-      hitchFreezeT = 0.085;
-      if (userInteracted) audio?.inputIgnored?.();
-    }
   }
 
   function reset() {
     time = 0;
+    hysteresisOn = queued = true;
     borderOscillate = false;
     autoPatrol = true;
     clickTarget = null;
     scout.x = -0.8; scout.z = 0.2; scout.yaw = 0.6; scout.walkPhase = 0;
     asyncQueue = [];
-    frameHistory.fill(8.3);
+    frameHistory.fill(0);
     histIdx = 0;
-    histTimer = 0;
-    lastFrameMs = 8.3;
-    hitchFreezeT = 0;
+    lastFrameMs = 0;
     thrashCount = 0;
-    hitchCount = 0;
     totalLoads = 0;
     bannerTimer = 0;
     for (const ch of chunks) {
@@ -237,22 +221,6 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     for (const ch of chunks) {
       if (ch.thrashFlash > 0) ch.thrashFlash = Math.max(0, ch.thrashFlash - dt * 1.8);
       if (ch.loadFlash > 0) ch.loadFlash = Math.max(0, ch.loadFlash - dt * 2.2);
-    }
-
-    // Record oscilloscope frame time
-    histTimer += dt;
-    if (histTimer >= 0.04) {
-      histTimer = 0;
-      const ms = hitchFreezeT > 0 ? lastFrameMs : (hysteresisOn ? 8.3 + Math.sin(time * 5.2) * 0.35 : 9.4 + Math.sin(time * 8) * 0.8);
-      lastFrameMs = ms;
-      frameHistory[histIdx] = ms;
-      histIdx = (histIdx + 1) % frameHistory.length;
-    }
-
-    // Visual frame hitch stall in Sync OFF mode!
-    if (hitchFreezeT > 0) {
-      hitchFreezeT = Math.max(0, hitchFreezeT - dt);
-      return;
     }
 
     // Scout movement: WASD, Border-Oscillate Test, Click Target, or Smooth Auto-Patrol
@@ -275,7 +243,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       scout.yaw = Math.atan2(mx, mz);
       scout.walkPhase += dt * 11;
     } else if (borderOscillate) {
-      // Rapid tight border straddle (±0.42 chunks across chunk boundary -> 0 thrash with hysteresis, nonstop hitches without!)
+      // Repeat the same path for both threshold configurations.
       const prevX = scout.x;
       const swing = Math.sin(time * 5.6) * (CHUNK_SIZE * 0.34);
       scout.x = clamp(oscAnchor.x + swing, -maxBound, maxBound);
@@ -326,6 +294,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     for (let i = 0; i < frameHistory.length; i++) {
       const idx = (histIdx + i) % frameHistory.length;
       const ms = frameHistory[idx];
+      if (!ms) continue;
       const h = clamp((ms / 70) * (bh - 8), 2, bh - 8);
       ctx.fillStyle = ms > 22 ? "#ef4444" : (hysteresisOn ? "#22c55e" : "#f59e0b");
       ctx.fillRect(px + 4 + i * stepW, py + bh - 3 - h, Math.max(2, stepW - 0.8), h);
@@ -335,9 +304,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
     ctx.textAlign = "left";
     ctx.fillStyle = hysteresisOn ? "#4ade80" : "#fca5a5";
     ctx.fillText(
-      hysteresisOn
-        ? (isPl ? "CZAS KLATKI: PŁASKIE 8.3ms (0 ZACIĘĆ ✓)" : "FRAME TIME: FLAT 8.3ms (0 HITCHES ✓)")
-        : (isPl ? "CZAS KLATKI: SKOKI 48ms SYNC HITCH! ✗" : "FRAME TIME: 48ms SYNC HITCH SPIKES! ✗"),
+      `LIVE · rAF ${lastFrameMs.toFixed(1)} ms`,
       px + 6, py + 12, bw - 10
     );
   }
@@ -353,19 +320,8 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       const sp = projectToScreen(viewProj, scout.x, 2.35, scout.z, cssW, cssH);
       if (sp) {
         const safeX = (!isCompact && !noHud && sp.y < 260) ? Math.min(sp.x, cssW - 415) : sp.x;
-        let txt, col;
-        if (!hysteresisOn && (hitchFreezeT > 0 || thrashCount > 0)) {
-          txt = isPl ? "48ms FRAME HITCH! (THRASHING) ✗" : "48ms FRAME HITCH! (THRASHING) ✗";
-          col = "#f87171";
-        } else if (hysteresisOn) {
-          txt = borderOscillate
-            ? (isPl ? "HISTEREZA: 0 PRZEŁADOWAŃ NA GRANICY ✓" : "HYSTERESIS: 0 THRASH AT BORDER ✓")
-            : (isPl ? "ASYNC + HISTEREZA · 0 ZACIĘĆ ✓" : "ASYNC + HYSTERESIS · 0 HITCHES ✓");
-          col = "#4ade80";
-        } else {
-          txt = isPl ? "SYNC · BRAK HISTEREZY (R_in = R_out)" : "SYNC · NO HYSTERESIS (R_in = R_out)";
-          col = "#fb923c";
-        }
+        const txt = (isPl ? "Przeładowania " : "Reloads ") + thrashCount;
+        const col = hysteresisOn ? "#4ade80" : "#fb923c";
         drawWorldPill(ctx, safeX, sp.y, txt, col, cssW, cssH, isCompact ? 8.5 : 10);
       }
 
@@ -387,9 +343,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       if (isCompact) {
         drawMobilePill(
           ctx,
-          hysteresisOn
-            ? `HYSTERESIS ON · ${loadedChunks}/81 Chunks · 0 Hitches ✓`
-            : `NO HYSTERESIS · Thrash:${thrashCount} · ${hitchCount} HITCHES! ✗`,
+          `${loadedChunks}/81 · ↻ ${thrashCount} · rAF ${lastFrameMs.toFixed(1)} ms`,
           hysteresisOn ? "#34d399" : "#f87171",
           cssW
         );
@@ -400,17 +354,15 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         const bw = panelW - 24;
         ctx.save();
         ctx.fillStyle = "rgba(8, 16, 28, 0.90)";
-        ctx.strokeStyle = hitchFreezeT > 0 ? "#ef4444" : (hysteresisOn ? "rgba(52, 211, 153, 0.84)" : "rgba(248, 113, 113, 0.85)");
-        ctx.lineWidth = hitchFreezeT > 0 ? 2.4 : 1.6;
+        ctx.strokeStyle = (hysteresisOn ? "rgba(52, 211, 153, 0.84)" : "rgba(248, 113, 113, 0.85)");
+        ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.roundRect(px, py, panelW, panelH, 10); ctx.fill(); ctx.stroke();
 
         ctx.font = "800 11px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "left";
         ctx.fillStyle = hysteresisOn ? "#34d399" : "#f87171";
         ctx.fillText(
-          hysteresisOn
-            ? (isPl ? "ASYNC STREAMING + HISTEREZA · 0 ZACIĘĆ" : "ASYNC STREAMING + HYSTERESIS · 0 HITCHES")
-            : (isPl ? "SYNC · BRAK HISTEREZY · THRASHING!" : "SYNC · NO HYSTERESIS · BORDER THRASH!"),
+          (isPl ? "Symulacja · " : "Simulation · ") + (queued ? "1 / tick" : "∞ / tick"),
           px + 12, py + 20, bw
         );
 
@@ -427,7 +379,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.fillText(
           hysteresisOn
             ? `DEADBAND: LOAD R_in ${R_IN.toFixed(1)} · UNLOAD R_out ${R_OUT.toFixed(2)} ✓`
-            : `NO DEADBAND: LOAD = UNLOAD = ${R_IN.toFixed(1)} (SYNC STALL!) ✗`,
+            : `NO DEADBAND: LOAD = UNLOAD = ${R_IN.toFixed(1)}`,
           px + 18, py + 108.5, bw - 12
         );
 
@@ -435,15 +387,15 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         ctx.fillStyle = "#fde047";
         ctx.fillText(
           isPl
-            ? `Załadowane: ${loadedChunks}/${GRID * GRID} · Kolejka Async: ${asyncQueue.length}`
-            : `Loaded Chunks: ${loadedChunks}/${GRID * GRID} · Async Queue: ${asyncQueue.length}`,
+            ? `Załadowane: ${loadedChunks}/${GRID * GRID} · Kolejka: ${asyncQueue.length}`
+            : `Loaded Chunks: ${loadedChunks}/${GRID * GRID} · Queue: ${asyncQueue.length}`,
           px + 12, py + 135, bw
         );
         ctx.fillStyle = thrashCount > 0 ? "#f87171" : "#cbd5e1";
         ctx.fillText(
           isPl
-            ? `Przeładowania (Thrash): ${thrashCount} · Zacięcia 48ms: ${hitchCount}`
-            : `Border Thrash Reloads: ${thrashCount} · 48ms Hitches: ${hitchCount}`,
+            ? `Przeładowania ${thrashCount} · Łącznie ${totalLoads}`
+            : `Reloads ${thrashCount} · Total ${totalLoads}`,
           px + 12, py + 156, bw
         );
         ctx.fillStyle = "#67e8f9";
@@ -468,9 +420,13 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
         {
           id: "toggle-hysteresis",
           label: hysteresisOn
-            ? (pl ? "Async + Histereza: WŁ [T]" : "Async + Hysteresis: ON [T]")
-            : (pl ? "Sync · Brak Histerezy [T]" : "Sync · No Hysteresis [T]"),
+            ? (pl ? "Histereza: WŁ [T]" : "Hysteresis: ON [T]")
+            : (pl ? "Brak Histerezy [T]" : "No Hysteresis [T]"),
           pressed: hysteresisOn,
+        },
+        {
+          id: "queue", pressed: queued,
+          label: queued ? (pl ? "Kolejka · 1/krok" : "Queue · 1/tick") : (pl ? "Bez kolejki" : "No queue"),
         },
         {
           id: "border-test",
@@ -485,15 +441,11 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       userInteracted = true;
       if (id === "toggle-hysteresis") {
         hysteresisOn = !hysteresisOn;
-        asyncQueue = [];
         audio?.ruleSwitch?.(hysteresisOn);
-        setBanner(
-          hysteresisOn
-            ? "HYSTERESIS ON: R_in 2.1 / R_out 2.85 + ASYNC 1/FRAME → FLAT 8.3ms ✓"
-            : "HYSTERESIS OFF (SYNC): SINGLE THRESHOLD → 48ms THRASH HITCHES! ✗",
-          hysteresisOn ? "#34d399" : "#f87171",
-          2.2
-        );
+      } else if (id === "queue") {
+        queued = !queued;
+        asyncQueue = [];
+        for (const ch of chunks) ch.queued = false;
       } else if (id === "border-test") {
         borderOscillate = !borderOscillate;
         autoPatrol = !borderOscillate;
@@ -504,13 +456,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           scout.x = oscAnchor.x;
           scout.z = oscAnchor.z;
           audio?.sandDash?.();
-          setBanner(
-            hysteresisOn
-              ? "BORDER-OSCILLATE TEST: HYSTERESIS DEADBAND KEEPS THRASH AT 0! ✓"
-              : "BORDER-OSCILLATE TEST: WATCH NONSTOP LOAD/UNLOAD 48ms HITCHES! ✗",
-            hysteresisOn ? "#34d399" : "#f87171",
-            2.2
-          );
+          setBanner("BORDER TEST · R in / R out");
         } else {
           audio?.ruleSwitch?.(false);
         }
@@ -547,7 +493,7 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
           x: scout.x, y: hoverY, z: scout.z,
           yaw: scout.yaw, animMode: 2, animA: scout.walkPhase, animB: 0.45,
           scale: 0.96,
-          tint: hitchFreezeT > 0 ? [1.0, 0.22, 0.28, 0.82] : [0.20, 0.94, 1.0, 0.48],
+          tint: [0.20, 0.94, 1.0, 0.48],
         },
       ];
 
@@ -592,15 +538,15 @@ export function createEntry(gl, { requestHudRefresh, audio } = {}) {
       });
       drawOverlay(ovCtx, cssW, cssH, viewProj, lang);
     },
+    sampleFrame,
     getDebugState() {
       return {
-        hysteresisOn,
+        hysteresisOn, queued,
         borderOscillate,
         loadedChunks,
         totalChunks: GRID * GRID,
         queuedChunks: asyncQueue.length,
         thrashCount,
-        hitchCount,
         totalLoads,
         lastFrameMs: +lastFrameMs.toFixed(1),
         scoutX: +scout.x.toFixed(2),
