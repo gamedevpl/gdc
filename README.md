@@ -524,5 +524,6 @@ MIT — see [LICENSE](./LICENSE).
 Edit `docs/src/catalog.js` and `docs/src/lessons.js` together. The catalog cards above are generated from these files. Step definitions pair an action with an observable scene field. Run `node scripts/sync-catalog.mjs` after changing the catalog. GitHub Pages serves the committed files directly.
 
 - `node scripts/sync-catalog.mjs --check` verifies route metadata and entry counts.
+- To refresh the social preview, capture [the cover](./scripts/cover.html) at 1200 × 630 CSS pixels and save it as `docs/thumbs/og.jpg`. Bump its image query in `docs/index.html`.
 - `node --test tests/*.test.mjs` runs deterministic search, autotiling, constraint and picking checks.
 - With Python Playwright and Chromium available, run `python tests/catalog.py` for all routes and `python tests/labs.py` for the controlled experiments.
