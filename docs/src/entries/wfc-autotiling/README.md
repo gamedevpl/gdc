@@ -23,11 +23,11 @@ Open [Lagoon at night](https://gamedevpl.github.io/gdc/wfc-autotiling/?scene=lag
 3. Use **Garden** on two adjacent roofs at the same height. A path replaces their shared railing. Grow one taller and the path closes. Tap again with Garden to return to a pitched roof.
 4. Raise an isolated tower to ten storeys above the quay for a clock face. Switch to **Night** to light the windows, lanterns and clock.
 
-Use **Copy link** in the card header to save the current layout. The URL holds the occupied floors, gardens, random seed, ferry endpoints, scene and lighting. Opening it starts a fresh edit history in WFC mode. There is no server-side save. Reset takes you back to the snapshot in the link you opened.
+Use the **chain icon** beside the town name to copy a link to the current layout. The URL holds the occupied floors, gardens, random seed, ferry endpoints, scene and lighting. Opening it starts a fresh edit history in WFC mode. There is no server-side save. Reset takes you back to the snapshot in the link you opened.
 
 ## Build a second skybridge
 
-Open [Arcades](https://gamedevpl.github.io/gdc/wfc-autotiling/?scene=arcades) or choose **Arcades** in the harbour. Select **Link** and click a window two storeys above the gallery on the left tower. Click the right tower. The new gallery spans the canal, and the roof of the original gallery becomes a terrace between them.
+Open [Arcades](https://gamedevpl.github.io/gdc/wfc-autotiling/?scene=arcades) or open the town selector at the top left and choose **Arcades**. Select **Link** in the bottom toolbar and click a window two storeys above the gallery on the left tower. Click the right tower. The new gallery spans the canal, and the roof of the original gallery becomes a terrace between them.
 
 <img src="./arcades.jpg" alt="Two high towers connected by a covered gallery above the water" width="760">
 
@@ -37,7 +37,7 @@ Open [Arcades](https://gamedevpl.github.io/gdc/wfc-autotiling/?scene=arcades) or
 
 ## Compare the same buildings with and without WFC
 
-Return to **Harbour** and choose **No WFC**. Independent choices produce five roof breaks on the starting layout. Rotate to find the red seams behind the towers. Choose **WFC + 3D** to see how compatible choices spread across those same buildings.
+Return to **Harbour**, open **WFC lesson** in the top right and choose **No WFC**. Independent choices produce five roof breaks on the starting layout. Rotate to find the red seams behind the towers. Choose **WFC + 3D** to see how compatible choices spread across those same buildings.
 
 Choose **Step**. A ring marks the storey being decided. Grey storeys still have multiple possibilities. On the first decision in the harbour the solver picks one of five wall finishes and propagation removes 17 options elsewhere. Press Step again to inspect the next decision.
 
@@ -60,23 +60,25 @@ The **Pruned** count sums eliminations during propagation. It excludes options d
 
 ## Controls
 
+The five tools along the bottom act on the town. Choose **Cut** to reveal **Lower by one**, or **Ferry** to edit a route. The sun or moon, map, layers and pause icons control the view and time. On phones these sit just above the tools. Press Escape or tap the water to dismiss an open panel without placing a block.
+
 | Input | Effect |
 | --- | --- |
 | Click or tap | Apply the selected tool. Build lays a quay, then adds floors |
-| Right click, Shift-click or Lower −1 (`E`) | Lower a column, or remove the selected cell in Slice |
+| Right click, Shift-click or Lower by one (`E`) | Lower a column, or remove the selected cell in Slice |
 | Cut (`F`) or Alt-click | Remove the floor under the pointer |
 | Link (`L`) | Pick a floor, then the destination building. Tap the source again to cancel |
 | Garden | Plant or remove a roof garden. It follows the column as it grows |
 | Ferry | Choose two points on water. Clear route removes the service |
 | Night / Day | Switch lighting in the rendered town |
-| Harbour / Arcades / Lagoon | Cycle between the three editable scenes. Undo returns to the previous layout |
+| Town selector | Pick Harbour, Arcades, Lagoon or an empty map. Undo restores the previous layout |
 | Slice (`Q`) | Enter or leave the floor plan. Use `K` and `H` to go up and down |
 | Map (`G`) | Zoom out to select a new centre |
 | Drag / wheel / middle drag | Orbit / zoom / pan |
 | `X` / `T` | Toggle blocks / switch WFC off or on |
 | `C` / Space | Advance one decision / reroll on the same layout |
 | `V` / `J` | Undo / redo, up to 120 edits |
-| Clear / `R` | Empty the map / restore the starting scene |
+| Empty map / `R` | Empty the map / restore the starting scene |
 | `P` · `M` · `B` | Pause animation · effects · ambient sound |
 
 ## Scope and implementation
@@ -94,4 +96,5 @@ Ferries reuse the four-way A* search from the Codex. The boat needs open water a
 - [picking.js](./picking.js) intersects the view ray with each storey or the selected editing plane.
 - [renderer.js](./renderer.js) draws the shadow map, planar reflection, town and water.
 - [index.js](./index.js) connects editing, replay and the bilingual Codex controls.
+- [controls.js](./controls.js) groups editing tools, the town picker and the WFC lesson.
 - [Tests](../../../../tests/autotiling.test.mjs) cover masks, compatibility, support, openings, recorded counts and picking.

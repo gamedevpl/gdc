@@ -34,24 +34,31 @@ def run():
         load('wfc-autotiling')
         original=step()
         assert original['bridges']==1 and original['breaks']==0 and original['pruned']>0
-        local=step(key='t')
+        assert page.locator('.town-tools button:visible').count()==5
+        assert page.locator('.card').is_hidden() and page.locator('[data-action=erase]').count()==0
+        page.locator('.town-lesson').click()
+        assert page.locator('.card .guide-target').is_visible()
+        page.locator('.card .guide-target').click()
+        local=step()
         assert local['breaks']==5 and local['heights']==original['heights']
         assert step(key='t')['breaks']==0
+        page.keyboard.press('Escape')
+        assert page.locator('.card').is_hidden()
         assert step(action='step')['manual']==0
         assert step(180,key='c')['manual']==1
         assert step(key='x')['mode']=='blocks'
         step(key='r')
         page.evaluate('__GDC__.renderNow()')
         # Right bank at the default 1366x820 orbit. Lower it, then undo.
-        page.mouse.click(968,529,button='right')
+        page.mouse.click(707,466,button='right')
         lowered=step()
         assert lowered['bridges']==0 and lowered['edit']==313,lowered
         assert step(action='undo')['heights']==original['heights']
         # Span the canal at the selected floor, leaving water directly below.
         step(action='link')
-        page.mouse.click(846,456)
+        page.mouse.click(598,401)
         assert step()['anchor']=={'i':311,'level':3}
-        page.mouse.click(980,523)
+        page.mouse.click(717,461)
         linked=step(30)
         assert linked['world'][312]==4 and linked['arches']==1 and linked['bridges']==0
         assert step(action='undo')['world']==original['world']
@@ -62,31 +69,32 @@ def run():
         step(action='slice')
         step(action='cut')
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(794,407)
+        page.mouse.click(553,357)
         carved=step(30)
         assert carved['world'][310]==5 and carved['arches']==1,carved
         step(action='build')
-        page.mouse.click(794,407)
+        page.mouse.click(553,357)
         assert step(30)['world']==original['world']
         assert step(action='up')['slice']==3
         assert step(action='down')['slice']==2
         step(action='slice')
         assert step(action='map')['overview']
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(1070,481)
+        page.mouse.click(758,429)
         assert not step()['overview'] and step()['world']==original['world']
         assert not any(step(action='empty')['heights'])
         page.evaluate('__GDC__.renderNow()')
         for height in range(1,18):
-            page.mouse.click(941,510)
+            page.mouse.click(683,445)
             s=step(30)
             page.evaluate('__GDC__.renderNow()')
             assert max(s['heights'])==height and sum(s['heights'])==height,s
-        page.mouse.click(941,510)
+        page.mouse.click(683,445)
         capped=step()
         assert capped['blocked'] and capped['heights']==s['heights']
-        step(action='erase')
-        page.mouse.click(941,510)
+        page.locator('[data-action=cut]').click()
+        page.locator('[data-action=erase]').click()
+        page.mouse.click(683,445)
         assert step()['floors']==15
         page.mouse.move(820,387)
         page.mouse.down()
@@ -94,12 +102,14 @@ def run():
         page.mouse.up()
         assert step()['floors']==15
         assert step(key='r')['heights']==original['heights']
-        arches=step(action='scene')
+        page.locator('.town-picker').click()
+        page.locator('[data-action=arcades]').click()
+        arches=step()
         assert arches['arches']==3 and arches['floors']>original['floors']
         step(action='link')
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(830,324)
-        page.mouse.click(1097,382)
+        page.mouse.click(583,283)
+        page.mouse.click(820,335)
         linked=step(30)
         assert linked['arches']==4 and linked['floors']==arches['floors']+4
         assert step(action='undo')['world']==arches['world']
@@ -108,24 +118,29 @@ def run():
         assert step(30)['ferry']!=lagoon['ferry']
         assert step(action='night')['night']
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(881,634)
+        page.mouse.click(630,559)
         assert len(step(30)['passage'])==9
         assert step(action='undo')['passage']==lagoon['passage']
         step(action='garden')
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(1038,520)
+        page.mouse.click(770,459)
         assert sum(step()['gardens'])==sum(lagoon['gardens'])+1
         assert step(action='undo')['gardens']==lagoon['gardens']
         step(action='ferry')
         assert not step(action='stop')['passage']
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(678,580)
-        page.mouse.click(930,640)
+        page.mouse.click(450,514)
+        page.mouse.click(673,566)
         assert len(step()['passage'])==9
         assert not step(action='undo')['passage']
         assert step(action='undo')['passage']==lagoon['passage']
         assert step(action='undo')['world']==arches['world']
         assert step(action='undo')['world']==original['world']
+        page.evaluate("async()=>{await __GDC__.loadEntry('astar')}")
+        assert not page.locator('.town-controls').count()
+        assert page.locator('.card #pauseBtn').is_visible() and page.locator('.card #copyLinkBtn').is_visible()
+        page.evaluate("async()=>{await __GDC__.loadEntry('wfc-autotiling')}")
+        assert page.locator('.town-tools button').count()==5 and page.locator('.town-controls #pauseBtn').count()==1
         load('astar')
         results=[step(),step(key='t'),step(key='t')]
         assert [x['algorithm'] for x in results]==['A*','BFS','Dijkstra']

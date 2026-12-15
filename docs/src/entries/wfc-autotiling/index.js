@@ -5,11 +5,12 @@ import { townHash, readTown } from './town-link.js';
 import { point, buildScene } from './geometry.js';
 import { pickFloor, pickPlane } from './picking.js';
 import { createRenderer } from './renderer.js';
+import { createControls } from './controls.js';
 
 export function createEntry(gl, { audio } = {}) {
   const renderer = createRenderer(gl);
-  const card = document.querySelector('.card');
   const clean = document.body.classList.contains('no-hud');
+  const controls = clean ? null : createControls();
   const history = [],
     future = [];
   const query = new URLSearchParams(location.search);
@@ -293,12 +294,12 @@ export function createEntry(gl, { audio } = {}) {
       audio?.stepTone(model.trace[manual].options);
       return;
     }
-    if (id === 'empty' || id === 'scene') {
+    if (id === 'empty' || id === 'scene' || scenes.includes(id)) {
       if (id === 'empty' && !world.some(Boolean) && !docks) return;
       save();
-      scenario = id === 'empty' ? 'empty' : nextScene();
+      scenario = id === 'scene' ? nextScene() : id;
       ({ world, gardens, docks } = scene(scenario));
-      if (id === 'scene') {
+      if (scenario !== 'empty') {
         seed = 690;
         mode = 'wfc';
       }
@@ -342,7 +343,7 @@ export function createEntry(gl, { audio } = {}) {
             { id: 'slice', label: pl ? 'Całe miasto' : 'Full town', pressed: true },
             { id: 'up', label: pl ? '↑ Wyżej' : '↑ Up' },
           ]
-        : [{ id: 'erase', label: pl ? 'Zdejmij −1' : 'Lower −1', pressed: tool === 'erase' }]),
+        : [{ id: 'erase', label: pl ? 'Zdejmij piętro' : 'Lower by one', pressed: tool === 'erase' }]),
       { id: 'undo', label: pl ? 'Cofnij' : 'Undo' },
       { id: 'redo', label: pl ? 'Ponów' : 'Redo' },
       ...(slice
@@ -363,8 +364,8 @@ export function createEntry(gl, { audio } = {}) {
       ...(!slice && mode !== 'blocks'
         ? [{ id: 'night', label: night ? (pl ? 'Dzień' : 'Day') : pl ? 'Noc' : 'Night' }]
         : []),
-      { id: 'scene', label: '› ' + names[nextScene()] },
-      { id: 'empty', label: pl ? 'Wyczyść' : 'Clear' },
+      ...scenes.map((id) => ({ id, label: names[id], pressed: scenario === id })),
+      { id: 'empty', label: pl ? 'Pusta plansza' : 'Empty map', pressed: scenario === 'empty' },
     ];
   }
   function explain(lang) {
@@ -406,10 +407,8 @@ export function createEntry(gl, { audio } = {}) {
   function getCameraOverride(cam) {
     // Match the visible part of the stage even when rotating or resizing.
     const w = innerWidth,
-      h = innerHeight,
-      side = w > 780 && w / h > 1.16;
-    const inset = clean ? 0 : side ? card.offsetWidth + 26 : Math.min(card.offsetHeight + 12, h * 0.47);
-    const top = clean ? 0 : 60;
+      h = innerHeight;
+    const { top, bottom, right } = controls?.insets() ?? { top: 0, bottom: 0, right: 0 };
     yaw = cam.yaw;
     renderedX = panX;
     renderedZ = panZ;
@@ -421,12 +420,11 @@ export function createEntry(gl, { audio } = {}) {
       : slice
         ? 1.15
         : Math.max(scenario === 'lagoon' ? 1.69 : scenario === 'arcades' ? 1.47 : 1, 1 + rise * 0.108);
-    const span =
-      scale * Math.max((9.45 * h) / (h - top - (side ? 0 : inset)), (11.25 * h) / (w - (side ? inset : 0)));
+    const span = scale * Math.max((9.45 * h) / Math.max(h * 0.28, h - top - bottom), (11.25 * h) / (w - right));
     const dist =
       (span / (2 * Math.tan((cam.fovDeg * Math.PI) / 360))) * (overview ? 1 : cam.dist / defaultCam.dist);
-    const dx = side ? (-span * inset) / (2 * h) : 0;
-    const dy = (span * ((side ? 0 : inset) - top)) / (2 * h);
+    const dx = (span * right) / (2 * h);
+    const dy = (span * (bottom - top)) / (2 * h);
     const s = Math.sin(cam.yaw),
       c = Math.cos(cam.yaw);
     return {
@@ -600,14 +598,13 @@ export function createEntry(gl, { audio } = {}) {
           ? 'Łącznik · Wskaż piętro, potem drugi dom'
           : 'Link · Pick a floor, then another house';
     } else if (tool === 'cut') {
-      label = pl ? 'Wytnij · Wskaż fragment ściany' : 'Cut · Pick part of a wall';
+      label = pl ? 'Wskaż fragment ściany' : 'Pick part of a wall';
       if (hoverLevel > 1 && hover >= 0) label += ' · ' + (hoverLevel - 1);
     } else if (mode === 'blocks' && hover >= 0 && hoverLevel) {
       const mask = maskAt(world, hover, hoverLevel);
       label =
         (pl ? 'Góra · Dół · −X −Z +X +Z    ' : 'Up · Down · −X −Z +X +Z    ') + mask.toString(2).padStart(6, '0');
-    } else if (erase)
-      label = pl ? 'Usuwanie   ·   Dotknij budynku, by zdjąć poziom' : 'Remove   ·   Tap a building to lower it';
+    } else if (erase) label = pl ? 'Wskaż budynek' : 'Pick a building';
     else if (hover >= 0 && heights[hover] === MAX_HEIGHT) label = pl ? 'Maksymalna wysokość' : 'Height limit';
     if (slice && tool === 'link')
       label =
@@ -620,23 +617,9 @@ export function createEntry(gl, { audio } = {}) {
           : pl
             ? ' · Wskaż początek'
             : ' · Pick the start');
-    if (slice && tool !== 'link')
-      label = pl
-        ? 'Kondygnacja ' + (slice - 1) + ' / 16 · ' + (erase ? 'Wytnij' : 'Buduj')
-        : 'Floor ' + (slice - 1) + ' / 16 · ' + (erase ? 'Cut' : 'Build');
+    if (slice && tool !== 'link') label = '';
     if (notice && time < notice.until) label = notice.text[lang];
-    if (label) {
-      ctx.font = 'bold 12px system-ui';
-      const width = ctx.measureText(label).width + 28;
-      const x = w < 780 ? (w - width) / 2 : w - width - 18,
-        y = w < 780 ? 56 : 76;
-      ctx.fillStyle = '#18192ee8';
-      ctx.beginPath();
-      ctx.roundRect(x, y, width, 34, 10);
-      ctx.fill();
-      ctx.fillStyle = erase ? '#ffae84' : '#beffee';
-      ctx.fillText(label, x + 14, y + 21);
-    }
+    controls.describe(label, erase);
     ctx.restore();
   }
 
@@ -664,6 +647,17 @@ export function createEntry(gl, { audio } = {}) {
     },
     getCameraOverride,
     getActions,
+    layoutActions(wrap, lang, paused) {
+      controls?.layout(wrap, lang, {
+        tool,
+        scenario,
+        slice,
+        night,
+        paused,
+        canUndo: !!history.length,
+        canRedo: !!future.length,
+      });
+    },
     explain,
     onAction: action,
     onKeyDown(code, repeat) {
@@ -686,6 +680,7 @@ export function createEntry(gl, { audio } = {}) {
       if (keys[code]) action(keys[code]);
     },
     onPointerDown({ world: ground, button }) {
+      if (controls?.close()) return true;
       if (button !== 1 || !ground || overview) return false;
       drag = ground;
       return true;
@@ -713,6 +708,7 @@ export function createEntry(gl, { audio } = {}) {
       change(hit, erase, altKey);
     },
     onDeactivate() {
+      controls?.unmount();
       hover = -1;
       drag = null;
     },

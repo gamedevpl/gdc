@@ -557,6 +557,7 @@ function renderHud() {
   $("resetBtn").textContent = lang === "pl" ? "Reset (R)" : "Reset (R)";
 
   const actionsWrap = $("entryActions");
+  const focusedAction = activeEntry.layoutActions && document.activeElement?.dataset.action;
   actionsWrap.innerHTML = "";
   for (const act of activeEntry.getActions(lang)) {
     const b = document.createElement("button");
@@ -575,6 +576,8 @@ function renderHud() {
   renderGuide(activeEntry, activeMeta, lang, renderHud);
   updateAudioButtons();
   syncCardCollapse();
+  activeEntry.layoutActions?.(actionsWrap, lang, paused);
+  if (focusedAction) document.querySelector(`[data-action="${CSS.escape(focusedAction)}"]`)?.focus({preventScroll:true});
   renderSiteMenu();
   renderRibbon();
   if (!$("catalogModal").hidden) renderCatalogModal();
@@ -663,7 +666,7 @@ async function loadEntry(id, pushHistory = false) {
     audio.setTheme(meta.id);
     let inst = entryCache.get(meta.id);
     if (!inst) {
-      const mod = await import(`${meta.module}?v=32`);
+      const mod = await import(`${meta.module}?v=33`);
       if (seq !== loadSeq) return;
       inst = mod.createEntry(gl, { requestHudRefresh: renderHud, audio });
       entryCache.set(meta.id, inst);

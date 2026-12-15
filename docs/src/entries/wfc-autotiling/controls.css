@@ -1,0 +1,183 @@
+/* Scoped to the harbour so the cached entry can release the shared card. */
+.town-active {
+  --edge: clamp(14px, 2.4vw, 36px);
+  --foot: max(20px, env(safe-area-inset-bottom));
+  --tray: #17192ef5;
+  --line: #ffffff24;
+  --light: #fff3dc;
+  --gold: #ffbf74;
+}
+.town-controls { position:absolute; inset:0; pointer-events:none; user-select:none }
+.town-controls button,.town-active .card button,.town-active .card a {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  background:none; box-shadow:none; border-radius:7px; color:var(--light);
+  min-height:38px; padding:6px 10px; transition:background .12s, color .12s;
+}
+.town-controls button:not(:disabled):hover,.town-active .card button:hover,.town-active .card a:hover {background:#ffffff19}
+.town-controls button:not(:disabled):active,.town-active .card button:active {transform:translateY(1px)}
+.town-controls button:disabled {opacity:.33;cursor:default}
+.town-controls button[aria-pressed=true]:not(:disabled),.town-active .card button[aria-pressed=true] {
+  color:var(--ink); background:var(--gold);
+}
+.town-controls svg,.town-active .row svg {display:block; width:19px; height:19px; flex:none}
+.town-controls .town-surface,.town-active .card {
+  pointer-events:auto; background:var(--tray); border:1px solid #ffffff27; border-radius:12px;
+  box-shadow:0 2px 3px #0f122760,0 6px 16px #0f122736,inset 0 1px #ffffff08;
+}
+.town-city,.town-controls .town-lesson {position:absolute; top:10px; display:flex; align-items:center}
+.town-city {left:var(--edge); padding:4px; gap:3px}
+.town-controls .town-picker {font-size:16px; padding:4px 10px 4px 4px;gap:10px}
+.town-picker img {width:43px; height:32px; border-radius:5px; object-fit:cover}
+.town-picker svg {width:14px; height:14px; color:var(--mint)}
+.town-picker[aria-expanded=true] svg {transform:rotate(180deg)}
+.town-controls .card-copy {position:relative; min-width:40px; padding:4px; color:var(--mint)}
+.town-controls .card-copy::before,.town-history::before {content:"";position:absolute; left:-2px; height:24px; width:1px; background:var(--line)}
+.town-controls .card-copy svg {width:17px}
+.town-controls .card-copy:not(.is-copied) span,.town-controls .is-copied svg {display:none}
+.town-controls .town-lesson {right:var(--edge); min-height:50px; padding:0 16px; font-size:15px; gap:10px}
+.town-controls .town-lesson svg {color:var(--mint)}
+.town-controls .town-lesson:is([aria-expanded=true],:not(:disabled):hover) {background:#233640}
+#town-scenes,.town-active .card {
+  position:absolute; z-index:5; top:68px; max-height:calc(100% - 84px);
+  max-width:calc(100% - 2 * var(--edge)); margin:0; overflow-y:auto; overscroll-behavior:contain;
+}
+#town-scenes {left:var(--edge); width:360px; padding:10px}
+.town-presets,.town-file {display:flex; gap:6px}
+.town-presets button {flex:1; min-width:0; flex-direction:column; padding:4px 4px 8px; background:#ffffff0b}
+.town-presets img {width:100%;height:66px;object-fit:cover;border-radius:4px}
+.town-file {border-top:1px solid var(--line);margin-top:10px;padding-top:6px; justify-content:space-between}
+.town-file button {color:#ffd7a3;font-size:13px}
+.town-views {position:absolute;right:var(--edge);top:47%;transform:translateY(-50%);display:flex;flex-direction:column;gap:3px;padding:5px}
+.town-studying .town-views {visibility:hidden}
+.town-controls .town-views button,.town-controls .town-history button {position:relative; width:42px;height:42px; padding:0}
+.town-views svg,.town-history svg {width:21px;height:21px}
+.town-views [data-action=night] {color:var(--gold)}
+.town-views #pauseBtn {margin-top:5px}
+.town-views #pauseBtn::before {content:"";position:absolute;top:-4px; width:26px;height:1px;background:var(--line)}
+.town-views #pauseBtn svg {width:17px}
+.town-bottom {
+  position:absolute; left:50%; transform:translateX(-50%); bottom:var(--foot);
+  display:flex; flex-direction:column; align-items:center; gap:9px; max-width:calc(100% - 12px);
+}
+.town-dock,.town-tools,.town-history,.town-options {display:flex; align-items:center}
+.town-dock {padding:7px;gap:9px}
+.town-tools {gap:3px}
+.town-controls .town-tools button {
+  flex-direction:column; width:80px; gap:4px; padding:6px 0 7px; font-size:14px; line-height:1.05;
+}
+.town-tools svg {width:36px;height:36px; filter:drop-shadow(0 2px 0 #07091c66)}
+.town-tools button[aria-pressed=true] {box-shadow:inset 0 1px #ffdfab,inset 0 -3px #cf753b}
+.town-history {position:relative; padding-left:8px;gap:2px}
+.town-history::before {height:42px}
+.town-options {padding:4px;max-width:100%;width:max-content}
+.town-context {display:flex;align-items:center;gap:6px;flex-shrink:0}
+.town-options:has(.town-caption:empty):has(.town-context:empty),.town-caption:empty {display:none}
+.town-caption {padding:7px 10px;text-align:center;white-space:pre-wrap;font-size:13px;font-weight:bold;color:#beffee}
+.town-caption.town-danger {color:#ffb98a}
+.town-context:not(:empty) button {background:#ffffff0b}
+.town-options strong {min-width:90px;text-align:center;font-size:14px}
+.town-options button {font-size:14px; color:var(--mint)}
+.town-options [data-action=stop] {color:#ffbcb0}
+.town-controls [data-tip]:is(:focus-visible,:hover)::after {
+  content:attr(data-tip); position:absolute; right:calc(100% + 15px); top:50%; transform:translateY(-50%);
+  font:700 13px/1.1 var(--sans); white-space:nowrap; padding:9px 12px; border-radius:6px;
+  color:var(--light); background:var(--tray); pointer-events:none; z-index:3;
+}
+.town-history [data-tip]:is(:focus-visible,:hover)::after {right:50%; top:auto; bottom:calc(100% + 26px);transform:translateX(50%)}
+.town-city [data-tip]:is(:focus-visible,:hover)::after {left:0;right:auto;top:calc(100% + 14px);transform:none}
+.town-active .card {right:var(--edge); width:365px; padding:16px; color:var(--light)}
+.town-active .card :is(#cardIntro,#kicker,#cardToggle,#filmLine,.card-mob-step) {display:none}
+.town-active .card .card-head-row {display:flex; align-items:center;flex-wrap:nowrap;gap:4px; margin-bottom:8px}
+.town-active .card h2 {flex:1 1 auto;order:1;font-size:20px; margin:0;white-space:normal;pointer-events:none}
+.town-active .card .card-head-actions {width:auto;order:2;margin:0}
+.town-active .card .card-source {color:var(--mint);min-height:32px;background:#ffffff0d; padding:5px 9px}
+.town-active .card-source span {display:inline}
+.town-active .card :is(#entryNote,#hintLine) {display:block}
+.town-active .card #entryNote {font-size:14px; margin:0 0 12px}
+.town-active #guide {background:#0e1122; border-radius:4px; padding:9px 11px; margin-bottom:12px}
+.town-active #guide button {min-height:24px; color:var(--mint); padding:2px 4px}
+.town-active .card .row {display:block; padding:0}
+.town-active #entryActions {display:grid; grid-template-columns:repeat(6,1fr); gap:5px}
+.town-active .card .row button {grid-column:span 2; background:#ffffff10;font-size:13px; padding:4px 2px;min-height:36px;white-space:nowrap}
+.town-active .card .row button[aria-pressed=true] {background:var(--gold)}
+.town-active .card .row button:is([data-action=step],[data-action=seed]) {grid-column:span 3}
+.town-active .row svg {width:16px}
+.town-active .card .hint {color:#c3bacc;font:600 12px/1.4 var(--sans)}
+.town-active #entryActions .guide-target::before {content:none}
+
+@media (max-width:780px),(max-height:540px) {
+  .town-active {--edge:9px; --foot:max(9px, env(safe-area-inset-bottom))}
+  .town-city,.town-controls .town-lesson {top:5px}
+  .town-controls .town-lesson {min-height:46px;font-size:13px;padding:0 11px;gap:6px}
+  .town-controls .town-picker {font-size:14px; gap:6px;padding:2px 6px 2px 2px}
+  .town-picker img {width:34px;height:29px}
+  .town-controls .card-copy {min-width:35px}
+  .town-controls .is-copied span {font-size:0}
+  .town-controls .is-copied span::after {content:"✓";font-size:16px}
+  #town-scenes,.town-active .card {top:58px;max-height:calc(100% - 68px)}
+  .town-active .card {padding:12px}
+  .town-views {right:6px;padding:3px;gap:2px}
+  .town-controls .town-views button {width:38px; height:40px}
+  .town-views svg {width:18px;height:18px}
+  .town-dock {padding:5px;gap:4px}
+  .town-tools {gap:1px}
+  .town-controls .town-tools button {width:clamp(49px,16.3vw,67px);font-size:12px}
+  .town-tools svg {width:30px;height:30px}
+  .town-history {padding-left:4px;gap:0}
+  .town-controls .town-history button {width:36px; height:43px}
+}
+@media (max-width:545px) {
+  .town-views {flex-direction:row;right:var(--edge);top:auto;bottom:calc(var(--foot) + 77px);transform:none}
+  .town-views #pauseBtn {margin:0 0 0 4px}
+  .town-views #pauseBtn::before {left:-3px;top:8px;width:1px;height:24px}
+  .town-history {position:absolute; bottom:77px;left:2px; background:var(--tray); padding:3px; border:1px solid #ffffff27; border-radius:10px}
+  .town-controls .town-history button {width:42px; height:40px}
+  .town-history::before {display:none}
+  .town-dock {width:calc(100vw - 16px)}
+  .town-tools {width:100%;justify-content:center}
+  .town-controls .town-tools button {width:20%; flex-grow:1; font-size:13px}
+  .town-options {margin-bottom:54px}
+  .town-caption {padding:4px 7px;font-size:12px}
+  .town-context button {font-size:12px}
+  .town-options:has(.town-context [data-action=up]) {flex-direction:column}
+}
+@media (max-height:480px) and (min-width:546px) {
+  .town-views {top:auto;bottom:6px;transform:none}
+  .town-bottom {display:contents}
+  .town-options {position:absolute; top:6px; left:53%;transform:translateX(-50%);max-width:calc(100% - 360px)}
+  .town-options button,.town-caption {font-size:12px;padding:4px 6px}
+  .town-dock {padding:3px;position:absolute;bottom:var(--foot);left:50%;transform:translateX(-50%)}
+  .town-controls .town-tools button {font-size:11px;width:58px;gap:1px;padding:4px}
+  .town-tools svg {width:26px;height:26px}
+}
+@media (max-height:540px),(max-width:940px) and (orientation:portrait) {
+  .town-active .card :is(#entryNote,#hintLine) {display:none}
+  .town-active .card h2 {font-size:17px}
+  .town-active #guide {margin-bottom:8px; padding:5px 8px}
+  .town-active .card .card-head-row {margin-bottom:4px}
+  .town-active .card .card-source span {display:inline}
+}
+@media (max-width:940px) and (orientation:portrait) {
+  .town-active .card {inset:auto 0 var(--foot);width:min(440px,100% - 16px);max-width:100%;margin:auto;max-height:46dvh}
+  .town-studying :is(.town-views,.town-dock,.town-context) {visibility:hidden}
+  .town-studying .town-bottom {bottom:auto;top:68px}
+  .town-studying .town-options {margin:0}
+  .town-studying .town-context {display:none}
+  .town-studying .town-options:has(.town-caption:empty) {display:none}
+}
+@media (max-height:540px) and (orientation:landscape) {
+  .town-active .card {width:min(330px,49%); padding:8px}
+  .town-studying .town-dock {visibility:hidden}
+  .town-studying #guide .guide-text {font-size:11px}
+  .town-active .card .row button {font-size:12px;min-height:31px}
+  .town-studying .town-bottom {display:contents}
+  .town-studying .town-options {position:absolute;top:auto;bottom:var(--foot);left:10px;transform:none;max-width:45vw}
+}
+@media (min-width:546px) and (max-width:680px) and (max-height:480px) {
+  .town-options:has(.town-context:not(:empty)) .town-caption {display:none}
+  .town-options strong {min-width:65px;font-size:12px}
+  .town-context {gap:3px}
+}
+@media (hover:none) {
+  .town-controls [data-tip]:is(:focus-visible,:hover)::after {display:none}
+}
