@@ -4,7 +4,7 @@
 
 **Compare the impact pause and flash.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/hitstop/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/hitstop/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/WS8PTV8YxUg) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7713227660360535329) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/hitstop/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/hitstop/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/WS8PTV8YxUg) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7713227660360535329) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

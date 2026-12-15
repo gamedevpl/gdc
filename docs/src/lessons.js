@@ -1,6 +1,12 @@
 // Each step has an action, its observable field and optionally an alternate
-// preset when that action is selected already. The final four labs have in-world tasks.
+// preset when that action is selected already. Labs #48–51 have in-world tasks.
 export const lessons = {
+  "wfc-autotiling": {
+    steps: [["local", "comparison", "wfc"], ["wfc", "comparison", "local"]],
+    task: {pl: "Połącz wieże nad kanałem. Sprawdź, gdzie na dachach pojawiają się czerwone uskoki.", en: "Connect two towers over a canal. Look for red marks where the roof ridges break."},
+    result: {pl: "Sąsiedzi wyznaczają kształt dachu. WFC dopasowuje wysokość i materiał po obu stronach styku.", en: "Neighbours shape the roof. WFC matches ridge height and material across each seam."},
+    metric: "live",
+  },
   "astar": {
     steps: [["algorithm", "algorithm"], ["algorithm", "algorithm"]],
     task: {"pl": "Porównaj liczbę rozwiniętych pól.", "en": "Compare expanded tiles."},

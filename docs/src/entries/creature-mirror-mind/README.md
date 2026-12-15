@@ -4,7 +4,7 @@
 
 **Switch training targets and inspect the split.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/creature-mirror-mind/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/creature-mirror-mind/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/creature-mirror-mind/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/creature-mirror-mind/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

@@ -15,6 +15,34 @@ export const CODEX_CATEGORIES = [
 
 export const CODEX_ENTRIES = [
   {
+    id: "wfc-autotiling",
+    number: 52,
+    accent: "#48dbc5",
+    category: "generation",
+    thumb: "thumbs/wfc-autotiling.jpg",
+    module: "./entries/wfc-autotiling/index.js",
+    title: {
+      en: "WFC + 3D Autotiling",
+      pl: "WFC i autotiling 3D",
+    },
+    kicker: {
+      en: "WAVE FUNCTION COLLAPSE · #52",
+      pl: "WAVE FUNCTION COLLAPSE · #52",
+    },
+    question: {
+      en: "How do roofs and bridges adapt to a single edit in a Townscaper-inspired harbour?",
+      pl: "Jak po jednym kliknięciu zmieniają się dachy i mosty w porcie inspirowanym grą Townscaper?",
+    },
+    note: {
+      en: "Build up from the water. Cut a floor out of a wall to open a passage. To make a skybridge, choose Link, pick a floor and then another building.",
+      pl: "Klikaj wodę, by budować w górę. Użyj „Wytnij” na ścianie, by otworzyć przejście. W trybie „Łącznik” wskaż piętro i drugi budynek.",
+    },
+    hint: {
+      en: "Drag to orbit · Wheel to zoom · WASD to pan · Right click −1",
+      pl: "Obrót myszą · Rolka zbliża · WASD przesuwa · PPM −1",
+    },
+  },
+  {
     id: "god-game-sabotage-lab",
     number: 51,
     accent: "#84cc16",

@@ -2,24 +2,38 @@
 
 # Game Design Codex (GDC)
 
-**51 playable 3D WebGL2 & WebGPU mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
+**52 playable 3D WebGL2 & WebGPU mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
 
 [**Play Live Codex ↗**](https://gamedevpl.github.io/gdc/) · [gamedev.pl](https://www.gamedev.pl) · [FX Lab](https://github.com/gamedevpl/fx-lab) · [YouTube](https://www.youtube.com/@gamedev_pl)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/gdc?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/gdc?style=flat-square)
-![Entries](https://img.shields.io/badge/playable%20mini--games-51-00e4ac?style=flat-square)
+![Entries](https://img.shields.io/badge/playable%20mini--games-52-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2B_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/">
-  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 51 playable 3D game mechanics in WebGL2 and WebGPU" width="820">
+  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 52 playable 3D game mechanics in WebGL2 and WebGPU" width="820">
 </a>
 
 *Follow the highlighted controls or the on-screen missions. Compare results and inspect the implementation of each experiment.*
 
 </div>
+
+---
+
+## New in #52 · Wave Function Collapse and 3D autotiling
+
+<p align="center">
+  <a href="https://gamedevpl.github.io/gdc/wfc-autotiling/?scene=lagoon&amp;night=1">
+    <img src="./docs/src/entries/wfc-autotiling/lagoon.jpg" width="640" alt="The night ferry approaches a garden bridge under the clock tower">
+  </a>
+</p>
+
+Cut a passage through a wall, join the towers and plant a garden on the new span. The neighbouring rooms determine where the arches go. Wave Function Collapse keeps the roofs aligned. Put a quay in the channel and watch the ferry find its way around it.
+
+[Build in the harbour](https://gamedevpl.github.io/gdc/wfc-autotiling/) · [Take the night ferry](https://gamedevpl.github.io/gdc/wfc-autotiling/?scene=lagoon&night=1) · [Code and experiments](./docs/src/entries/wfc-autotiling/)
 
 ---
 
@@ -60,7 +74,7 @@ Explore a deformable head with about 150,000 tetrahedra on WebGPU or about 20,00
 
 ---
 
-## All 51 playable entries
+## All 52 playable entries
 
 Click any card to play it in your browser — no login, no install — or open **Code & notes** for a plain-English breakdown of the trick and controls.
 
@@ -430,10 +444,16 @@ Click any card to play it in your browser — no login, no install — or open *
   </tr>
 </table>
 
-### Procedural worlds (3)
+### Procedural worlds (4)
 
 <table>
   <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/wfc-autotiling/"><img src="./docs/thumbs/wfc-autotiling.jpg" width="260" alt="WFC + 3D Autotiling"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/wfc-autotiling/">#52 · WFC + 3D Autotiling</a></b><br>
+      <sub>Connect two towers over a canal. Look for red marks where the roof ridges break.</sub><br>
+      <sub><a href="./docs/src/entries/wfc-autotiling/">Code &amp; notes</a></sub>
+    </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/viscous-mud-island/"><img src="./docs/thumbs/viscous-mud-island.jpg" width="260" alt="Viscous Mud Sediment: Smooth Rivers &amp; Basalt Dams"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/viscous-mud-island/">#48 · Viscous Mud Sediment: Smooth Rivers &amp; Basalt Dams</a></b><br>
@@ -446,6 +466,8 @@ Click any card to play it in your browser — no login, no install — or open *
       <sub>Check adjacent tile edges.</sub><br>
       <sub><a href="./docs/src/entries/wfc-island/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/bsp-dungeon/"><img src="./docs/thumbs/bsp-dungeon.jpg" width="260" alt="BSP dungeon and corridor tree"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/bsp-dungeon/">#13 · BSP dungeon and corridor tree</a></b><br>
@@ -467,7 +489,7 @@ Click any card to play it in your browser — no login, no install — or open *
 | **`Space` / Left-Click** | Primary action (jump, attack, fire, nitro, paint walls, smash blocks) |
 | **`T`** | Scene-specific comparison where available. Check the displayed controls. |
 | **`X`** / **`V`** | Scene-specific controls such as overlays or test scenarios |
-| **`[` / `]`** | Previous / next diorama across all 51 |
+| **`[` / `]`** | Previous / next diorama across all 52 |
 | **Right-Drag / Scroll** | Orbit 3D diorama / zoom |
 | **`P`** · **`R`** · **`M`/`B`** | Pause · reset · SFX / ambient audio |
 
@@ -502,5 +524,5 @@ MIT — see [LICENSE](./LICENSE).
 Edit `docs/src/catalog.js` and `docs/src/lessons.js` together. The catalog cards above are generated from these files. Step definitions pair an action with an observable scene field. Run `node scripts/sync-catalog.mjs` after changing the catalog. GitHub Pages serves the committed files directly.
 
 - `node scripts/sync-catalog.mjs --check` verifies route metadata and entry counts.
-- `node --test tests/*.test.mjs` runs deterministic search checks.
+- `node --test tests/*.test.mjs` runs deterministic search, autotiling, constraint and picking checks.
 - With Python Playwright and Chromium available, run `python tests/catalog.py` for all routes and `python tests/labs.py` for the controlled experiments.

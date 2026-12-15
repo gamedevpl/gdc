@@ -4,7 +4,7 @@
 
 **Track intensity and rest periods.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/ai-director/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/ai-director/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/67Ys3lmQm24) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/ai-director/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/ai-director/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/67Ys3lmQm24) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

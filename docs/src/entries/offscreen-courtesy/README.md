@@ -4,7 +4,7 @@
 
 **Compare offscreen character behaviour.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/offscreen-courtesy/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/offscreen-courtesy/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/offscreen-courtesy/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/offscreen-courtesy/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

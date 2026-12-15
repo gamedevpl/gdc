@@ -4,7 +4,7 @@
 
 **Watch suspicion build.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/stealth-cones/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/stealth-cones/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/stealth-cones/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/stealth-cones/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

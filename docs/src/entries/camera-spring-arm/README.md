@@ -4,7 +4,7 @@
 
 **Watch camera arm length.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/camera-spring-arm/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/camera-spring-arm/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/camera-spring-arm/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/camera-spring-arm/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
