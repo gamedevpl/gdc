@@ -4,7 +4,7 @@
 
 **Compare results across arcade variants.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/recoil-patterns/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/recoil-patterns/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/recoil-patterns/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/recoil-patterns/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

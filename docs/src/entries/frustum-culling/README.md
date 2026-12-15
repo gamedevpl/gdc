@@ -4,7 +4,7 @@
 
 **Compare visible object counts.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/frustum-culling/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/frustum-culling/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/l_eRN3RZUNM) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/frustum-culling/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/frustum-culling/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/l_eRN3RZUNM) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

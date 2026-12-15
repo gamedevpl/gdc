@@ -4,7 +4,7 @@
 
 **Test a jump just past the edge.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/coyote-time/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/coyote-time/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/RsNwNSZVkN4) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/coyote-time/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/coyote-time/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/RsNwNSZVkN4) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

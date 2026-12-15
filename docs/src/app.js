@@ -1,9 +1,9 @@
 // Game Design Codex (GDC) shared application shell — sibling to FX Lab.
 // Fullscreen WebGL2 + 2D HUD, procedural Web Audio SFX/Music toggles, live keyboard/mouse gameplay, Follow-Cam & Shake!
-import { renderGuide, observe, resetGuide } from "./guide.js";
-import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=32";
+import { renderGuide, observe, resetGuide } from "./guide.js?v=34";
+import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=33";
 import { clamp, cameraBasisFromOrbit, screenRayToPlaneY } from "./gl-utils.js";
-import { createAudioEngine } from "./audio.js?v=21";
+import { createAudioEngine } from "./audio.js?v=22";
 import { initSiteMenu } from "./site-menu.js";
 
 const $ = (id) => document.getElementById(id);
@@ -146,6 +146,7 @@ let copyTimer = null;
 function copyCurrentLink() {
   const link = new URL(`${activeMeta.id}/${location.search}`, SITE_ROOT);
   link.searchParams.delete("entry");
+  activeEntry?.writeShareLink?.(link);
   const url = link.href;
   const done = () => {
     const btn = $("copyLinkBtn");

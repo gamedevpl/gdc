@@ -14,16 +14,16 @@ with sync_playwright() as pw:
     page.goto(site+'?lang=pl')
     page.wait_for_function('window.__GDC__ && !__GDC__.isLoading()')
     catalog=page.evaluate("async()=> (await import('./src/catalog.js')).CODEX_ENTRIES")
-    assert len(catalog)==51 and [m['number'] for m in catalog]==list(range(51,0,-1))
+    assert len(catalog)==52 and [m['number'] for m in catalog]==list(range(52,0,-1))
     assert page.locator('#pickerCount').text_content()=='#48'
     page.locator('#catalogBtn').click()
-    for query in ['#1', '#01', '#4', '#50', '#51']:
+    for query in ['#1', '#01', '#4', '#50', '#51', '#52']:
         page.locator('#catalogSearch').fill(query)
         cards=page.locator('.gdc-card')
         assert cards.count()==1,query
         expected=next(m for m in catalog if m['number']==int(query[1:]))
         assert cards.locator('h3').text_content()==expected['title']['pl'],query
-    page.locator('#catalogSearch').fill('#52')
+    page.locator('#catalogSearch').fill('#53')
     assert page.locator('.gdc-card').count()==0
     page.locator('#catalogSearch').fill('#1')
     page.locator('.gdc-card').click()
@@ -74,7 +74,7 @@ with sync_playwright() as pw:
               document.querySelector('#lang').click();
               return {title:document.querySelector('#entryTitle').textContent, metric:document.querySelector('.guide-metric').textContent, steps:trace.length};
             }''')
-            assert result.get('title')==meta['title']['en'] and result.get('metric') and result['steps']==(2 if n<=47 else 0),result
+            assert result.get('title')==meta['title']['en'] and result.get('metric') and result['steps']==(0 if 48<=n<=51 else 2),result
             print(n,meta['id'],'OK',flush=True)
         except Exception as exc:
             failures.append((n,str(exc)[:350]))

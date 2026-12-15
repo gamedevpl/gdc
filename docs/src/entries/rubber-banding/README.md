@@ -4,7 +4,7 @@
 
 **Watch the gap between cars.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/rubber-banding/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/rubber-banding/?lang=pl) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7712763365185047841) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/rubber-banding/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/rubber-banding/?lang=pl) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7712763365185047841) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

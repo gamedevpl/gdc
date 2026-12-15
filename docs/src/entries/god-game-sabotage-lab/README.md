@@ -4,7 +4,7 @@
 
 **Change one rule at a time and observe outcomes.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/god-game-sabotage-lab/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/god-game-sabotage-lab/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/god-game-sabotage-lab/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/god-game-sabotage-lab/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

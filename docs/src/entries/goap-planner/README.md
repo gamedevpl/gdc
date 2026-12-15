@@ -4,7 +4,7 @@
 
 **Change the world and inspect the plan.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/goap-planner/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/goap-planner/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/goap-planner/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/goap-planner/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

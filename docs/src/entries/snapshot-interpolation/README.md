@@ -4,7 +4,7 @@
 
 **Watch smoothness during packet loss.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/snapshot-interpolation/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/snapshot-interpolation/?lang=pl) · [All 51 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/snapshot-interpolation/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/snapshot-interpolation/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
