@@ -5,7 +5,7 @@ import { townHash, readTown } from './town-link.js';
 import { point, buildScene } from './geometry.js';
 import { pickFloor, pickPlane } from './picking.js';
 import { createRenderer } from './renderer.js';
-import { createControls } from './controls.js';
+import { createControls } from './controls.js?v=2';
 
 export function createEntry(gl, { audio } = {}) {
   const renderer = createRenderer(gl);
@@ -408,7 +408,7 @@ export function createEntry(gl, { audio } = {}) {
     // Match the visible part of the stage even when rotating or resizing.
     const w = innerWidth,
       h = innerHeight;
-    const { top, bottom, right } = controls?.insets() ?? { top: 0, bottom: 0, right: 0 };
+    const { top, bottom, left, right } = controls?.insets() ?? { top: 0, bottom: 0, left: 0, right: 0 };
     yaw = cam.yaw;
     renderedX = panX;
     renderedZ = panZ;
@@ -420,10 +420,13 @@ export function createEntry(gl, { audio } = {}) {
       : slice
         ? 1.15
         : Math.max(scenario === 'lagoon' ? 1.69 : scenario === 'arcades' ? 1.47 : 1, 1 + rise * 0.108);
-    const span = scale * Math.max((9.45 * h) / Math.max(h * 0.28, h - top - bottom), (11.25 * h) / (w - right));
+    const span = scale * Math.max(
+      (9.45 * h) / Math.max(h * 0.28, h - top - bottom),
+      (11.25 * h) / (w - left - right),
+    );
     const dist =
       (span / (2 * Math.tan((cam.fovDeg * Math.PI) / 360))) * (overview ? 1 : cam.dist / defaultCam.dist);
-    const dx = (span * right) / (2 * h);
+    const dx = (span * (right - left)) / (2 * h);
     const dy = (span * (bottom - top)) / (2 * h);
     const s = Math.sin(cam.yaw),
       c = Math.cos(cam.yaw);

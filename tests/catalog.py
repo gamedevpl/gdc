@@ -35,9 +35,7 @@ with sync_playwright() as pw:
         try:
             page.goto(site+meta['id']+'/?lang=pl&engine=cpu',wait_until='domcontentloaded')
             page.wait_for_function('window.__GDC__ && !__GDC__.isLoading() && document.querySelector("#guide")',timeout=30000)
-            if n==52:
-                page.locator('.town-lesson').click()
-                assert page.locator('#guide').is_visible()
+            assert page.locator('.card #guide').is_visible()
             result=page.evaluate('''() => {
               const g=__GDC__, text=()=>document.querySelector('.guide-text').textContent;
               g.setPaused(true);

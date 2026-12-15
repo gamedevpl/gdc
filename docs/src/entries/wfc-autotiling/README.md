@@ -37,7 +37,7 @@ Open [Arcades](https://gamedevpl.github.io/gdc/wfc-autotiling/?scene=arcades) or
 
 ## Compare the same buildings with and without WFC
 
-Return to **Harbour**, open **WFC lesson** in the top right and choose **No WFC**. Independent choices produce five roof breaks on the starting layout. Rotate to find the red seams behind the towers. Choose **WFC + 3D** to see how compatible choices spread across those same buildings.
+Return to **Harbour** and choose **No WFC** in the Codex panel at the bottom left. On a phone, tap **Info** to expand the panel. Independent choices produce five roof breaks on the starting layout. Rotate to find the red seams behind the towers. Choose **WFC + 3D** to see how compatible choices spread across those same buildings.
 
 Choose **Step**. A ring marks the storey being decided. Grey storeys still have multiple possibilities. On the first decision in the harbour the solver picks one of five wall finishes and propagation removes 17 options elsewhere. Press Step again to inspect the next decision.
 

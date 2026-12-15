@@ -35,30 +35,36 @@ def run():
         original=step()
         assert original['bridges']==1 and original['breaks']==0 and original['pruned']>0
         assert page.locator('.town-tools button:visible').count()==5
-        assert page.locator('.card').is_hidden() and page.locator('[data-action=erase]').count()==0
-        page.locator('.town-lesson').click()
+        assert page.locator('.card #entryNote').is_visible() and page.locator('[data-action=erase]').count()==0
+        assert page.locator('.card #entryActions button').evaluate_all('bs=>bs.map(b=>b.dataset.action)')==['blocks','local','wfc','step','seed']
         assert page.locator('.card .guide-target').is_visible()
         page.locator('.card .guide-target').click()
         local=step()
         assert local['breaks']==5 and local['heights']==original['heights']
         assert step(key='t')['breaks']==0
+        page.locator('#cardToggle').click()
+        assert page.locator('#entryTitle').is_visible() and page.locator('#guide').is_hidden()
+        assert page.locator('.town-tools button:visible').count()==5
+        page.locator('#cardToggle').click()
+        assert page.locator('#guide').is_visible() and page.locator('.guide-text').text_content().startswith('3/3')
+        page.locator('.town-picker').click()
         page.keyboard.press('Escape')
-        assert page.locator('.card').is_hidden()
+        assert page.locator('#town-scenes').is_hidden() and page.locator('#guide').is_visible()
         assert step(action='step')['manual']==0
         assert step(180,key='c')['manual']==1
         assert step(key='x')['mode']=='blocks'
         step(key='r')
         page.evaluate('__GDC__.renderNow()')
         # Right bank at the default 1366x820 orbit. Lower it, then undo.
-        page.mouse.click(707,466,button='right')
+        page.mouse.click(928,466,button='right')
         lowered=step()
         assert lowered['bridges']==0 and lowered['edit']==313,lowered
         assert step(action='undo')['heights']==original['heights']
         # Span the canal at the selected floor, leaving water directly below.
         step(action='link')
-        page.mouse.click(598,401)
+        page.mouse.click(819,401)
         assert step()['anchor']=={'i':311,'level':3}
-        page.mouse.click(717,461)
+        page.mouse.click(938,461)
         linked=step(30)
         assert linked['world'][312]==4 and linked['arches']==1 and linked['bridges']==0
         assert step(action='undo')['world']==original['world']
@@ -69,36 +75,36 @@ def run():
         step(action='slice')
         step(action='cut')
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(553,357)
+        page.mouse.click(774,357)
         carved=step(30)
         assert carved['world'][310]==5 and carved['arches']==1,carved
         step(action='build')
-        page.mouse.click(553,357)
+        page.mouse.click(774,357)
         assert step(30)['world']==original['world']
         assert step(action='up')['slice']==3
         assert step(action='down')['slice']==2
         step(action='slice')
         assert step(action='map')['overview']
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(758,429)
+        page.mouse.click(979,429)
         assert not step()['overview'] and step()['world']==original['world']
         assert not any(step(action='empty')['heights'])
         page.evaluate('__GDC__.renderNow()')
         for height in range(1,18):
-            page.mouse.click(683,445)
+            page.mouse.click(904,445)
             s=step(30)
             page.evaluate('__GDC__.renderNow()')
             assert max(s['heights'])==height and sum(s['heights'])==height,s
-        page.mouse.click(683,445)
+        page.mouse.click(904,445)
         capped=step()
         assert capped['blocked'] and capped['heights']==s['heights']
         page.locator('[data-action=cut]').click()
         page.locator('[data-action=erase]').click()
-        page.mouse.click(683,445)
+        page.mouse.click(904,445)
         assert step()['floors']==15
-        page.mouse.move(820,387)
+        page.mouse.move(1041,387)
         page.mouse.down()
-        page.mouse.move(991,331,steps=4)
+        page.mouse.move(1212,331,steps=4)
         page.mouse.up()
         assert step()['floors']==15
         assert step(key='r')['heights']==original['heights']
@@ -108,8 +114,8 @@ def run():
         assert arches['arches']==3 and arches['floors']>original['floors']
         step(action='link')
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(583,283)
-        page.mouse.click(820,335)
+        page.mouse.click(804,283)
+        page.mouse.click(1041,335)
         linked=step(30)
         assert linked['arches']==4 and linked['floors']==arches['floors']+4
         assert step(action='undo')['world']==arches['world']
@@ -118,19 +124,19 @@ def run():
         assert step(30)['ferry']!=lagoon['ferry']
         assert step(action='night')['night']
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(630,559)
+        page.mouse.click(851,559)
         assert len(step(30)['passage'])==9
         assert step(action='undo')['passage']==lagoon['passage']
         step(action='garden')
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(770,459)
+        page.mouse.click(991,459)
         assert sum(step()['gardens'])==sum(lagoon['gardens'])+1
         assert step(action='undo')['gardens']==lagoon['gardens']
         step(action='ferry')
         assert not step(action='stop')['passage']
         page.evaluate('__GDC__.renderNow()')
-        page.mouse.click(450,514)
-        page.mouse.click(673,566)
+        page.mouse.click(671,514)
+        page.mouse.click(894,566)
         assert len(step()['passage'])==9
         assert not step(action='undo')['passage']
         assert step(action='undo')['passage']==lagoon['passage']
@@ -141,6 +147,20 @@ def run():
         assert page.locator('.card #pauseBtn').is_visible() and page.locator('.card #copyLinkBtn').is_visible()
         page.evaluate("async()=>{await __GDC__.loadEntry('wfc-autotiling')}")
         assert page.locator('.town-tools button').count()==5 and page.locator('.town-controls #pauseBtn').count()==1
+        # A phone starts with the Codex heading below the toolbar. Opening
+        # the lesson temporarily gives its actions the toolbar's space.
+        page.set_viewport_size({'width':390,'height':844})
+        load('wfc-autotiling')
+        assert page.locator('.card #entryTitle').is_visible() and page.locator('#guide').is_hidden()
+        card=page.locator('.card').bounding_box()
+        dock=page.locator('.town-dock').bounding_box()
+        assert dock['y']+dock['height']<=card['y']
+        page.locator('#cardToggle').click()
+        assert page.locator('.card .guide-target').is_visible() and page.locator('.town-dock').is_hidden()
+        page.locator('.card .guide-target').click()
+        page.locator('#cardToggle').click()
+        assert step()['mode']=='local' and page.locator('.town-tools button:visible').count()==5
+        page.set_viewport_size({'width':1366,'height':820})
         load('astar')
         results=[step(),step(key='t'),step(key='t')]
         assert [x['algorithm'] for x in results]==['A*','BFS','Dijkstra']

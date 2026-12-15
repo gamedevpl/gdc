@@ -9,7 +9,7 @@ const photos = {
 
 const css = document.createElement('link');
 css.rel = 'stylesheet';
-css.href = new URL('./controls.css', import.meta.url);
+css.href = new URL('./controls.css?v=2', import.meta.url);
 document.head.append(css);
 
 function decorate(btn, name, label = btn.textContent) {
@@ -37,7 +37,6 @@ export function createControls() {
       <div class="town-presets"></div>
       <div class="town-file"></div>
     </div>
-    <button type="button" class="town-lesson town-surface" aria-controls="town-help" aria-expanded="false"></button>
     <div class="town-views town-surface" role="group"></div>
     <div class="town-bottom">
       <div class="town-options town-surface"><span class="town-caption"></span><div class="town-context"></div></div>
@@ -49,7 +48,6 @@ export function createControls() {
   const part = (name) => root.querySelector('.town-' + name);
   const picker = part('picker');
   const scenes = root.querySelector('#town-scenes');
-  const lesson = part('lesson');
   const options = part('context');
   const caption = part('caption');
   const dock = part('dock');
@@ -57,47 +55,28 @@ export function createControls() {
   const reset = document.getElementById('resetBtn');
   const share = document.getElementById('copyLinkBtn');
   let restore = [];
-  let open = null;
 
-  function show(next) {
-    open = next;
-    lesson.querySelector('svg')?.remove();
-    lesson.insertAdjacentHTML('afterbegin', icon(open === lesson ? 'close' : 'book'));
-    scenes.hidden = open !== picker;
-    card.hidden = open !== lesson;
-    stage.classList.toggle('town-studying', open === lesson);
-    picker.setAttribute('aria-expanded', String(open === picker));
-    lesson.setAttribute('aria-expanded', String(open === lesson));
-    if (open === lesson) {
-      card.scrollTop = 0;
-      card.querySelector('.guide-target, [data-action]')?.focus({ preventScroll: true });
-    }
+  function showScenes(visible) {
+    scenes.hidden = !visible;
+    picker.setAttribute('aria-expanded', String(visible));
   }
   function close() {
-    if (!open) return false;
-    show(null);
+    if (scenes.hidden) return false;
+    showScenes(false);
     return true;
   }
   function escape(event) {
-    if (event.key !== 'Escape' || !open) return;
-    open.focus({ preventScroll: true });
-    close();
+    if (event.key === 'Escape' && close()) picker.focus({ preventScroll: true });
   }
-  picker.onclick = () => show(open === picker ? null : picker);
-  lesson.onclick = () => show(open === lesson ? null : lesson);
-  root.addEventListener(
-    'click',
-    (event) => {
-      const button = event.target.closest('button');
-      if (button && button !== picker && button !== lesson) close();
-    },
-    true,
-  );
+  picker.onclick = () => showScenes(scenes.hidden);
+  function closeOnAction(event) {
+    const button = event.target.closest('button, a');
+    if (button && button !== picker) close();
+  }
 
   function mount() {
     stage.classList.add('town-active');
     stage.prepend(root);
-    card.id = 'town-help';
     // Restore the shell controls at their exact positions when switching labs.
     restore = [pause, reset, share].map((btn) => {
       const place = document.createComment(btn.id);
@@ -110,14 +89,13 @@ export function createControls() {
     });
     part('city').append(share);
     document.addEventListener('keydown', escape);
-    show(null);
+    document.addEventListener('click', closeOnAction, true);
   }
   function unmount() {
     if (!root.isConnected) return;
-    show(null);
-    card.hidden = false;
-    card.removeAttribute('id');
+    close();
     document.removeEventListener('keydown', escape);
+    document.removeEventListener('click', closeOnAction, true);
     for (const moveBack of restore) moveBack();
     stage.classList.remove('town-active');
     root.remove();
@@ -152,7 +130,6 @@ export function createControls() {
       decorate(buttons.empty, 'empty'),
       decorate(reset, 'reset', pl ? 'Przywróć start' : 'Reset town'),
     );
-    decorate(lesson, open === lesson ? 'close' : 'book', pl ? 'Lekcja WFC' : 'WFC lesson');
 
     const tools = slice ? ['build', 'cut', 'link'] : ['build', 'cut', 'link', 'garden', 'ferry'];
     move('tools', tools);
@@ -196,14 +173,19 @@ export function createControls() {
     close,
     insets() {
       const narrow = innerWidth <= 780;
-      const stacked = open === lesson && innerWidth <= 940 && innerHeight >= innerWidth;
-      const aside = open === lesson && !stacked && innerWidth < 1350;
+      const panel = card.getBoundingClientRect();
+      const toolbar = dock.getBoundingClientRect();
+      // On portrait screens the harbour fits better above the card than beside it.
+      const phone = innerWidth <= 545;
+      const fullWidth = phone || (narrow && innerHeight > 540);
+      const stacked = fullWidth || innerHeight >= innerWidth || card.classList.contains('is-collapsed');
+      const dockTop = toolbar.height ? toolbar.top - (phone ? 64 : 14) : innerHeight;
+      const sideRail = !phone && toolbar.height && (narrow || !stacked);
       return {
-        top: innerHeight - stage.offsetHeight + (innerHeight <= 480 ? 57 : narrow ? 46 : 10),
-        bottom: stacked
-          ? card.offsetHeight + 20
-          : innerHeight - dock.getBoundingClientRect().top + (innerWidth <= 545 ? 64 : 14),
-        right: aside ? card.offsetWidth + 18 : narrow && innerWidth > 545 ? 48 : 0,
+        top: innerHeight - stage.offsetHeight + (fullWidth ? 46 : 10),
+        bottom: innerHeight - (stacked ? Math.min(panel.top - 12, dockTop) : dockTop),
+        left: stacked ? 0 : panel.right,
+        right: sideRail ? (narrow ? 48 : 80) : 0,
       };
     },
     describe(text, erase) {
