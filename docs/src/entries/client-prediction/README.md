@@ -4,7 +4,7 @@
 
 **Compare client and server motion.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/client-prediction/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/client-prediction/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/client-prediction/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/client-prediction/?lang=pl) · [All 53 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

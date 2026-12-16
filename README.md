@@ -2,19 +2,19 @@
 
 # Game Design Codex (GDC)
 
-**52 playable 3D WebGL2 & WebGPU mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
+**53 playable 3D WebGL2 & WebGPU mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
 
 [**Play Live Codex ↗**](https://gamedevpl.github.io/gdc/) · [gamedev.pl](https://www.gamedev.pl) · [FX Lab](https://github.com/gamedevpl/fx-lab) · [YouTube](https://www.youtube.com/@gamedev_pl)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/gdc?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/gdc?style=flat-square)
-![Entries](https://img.shields.io/badge/playable%20mini--games-52-00e4ac?style=flat-square)
+![Entries](https://img.shields.io/badge/playable%20mini--games-53-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2B_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/">
-  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 52 playable 3D game mechanics in WebGL2 and WebGPU" width="820">
+  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 53 playable 3D game mechanics in WebGL2 and WebGPU" width="820">
 </a>
 
 *Follow the highlighted controls or the on-screen missions. Compare results and inspect the implementation of each experiment.*
@@ -23,7 +23,21 @@
 
 ---
 
-## New in #52 · Wave Function Collapse and 3D autotiling
+## New in #53 · Knight Arena
+
+<p align="center">
+  <a href="https://gamedevpl.github.io/gdc/sword-control/">
+    <img src="./docs/thumbs/sword-control.jpg" width="640" alt="A knight faces a tusked boar warrior in the arena at sunset">
+  </a>
+</p>
+
+Move with WASD and steer the knight’s arm with the mouse. Watch a hit interrupt the arm’s response, then see how the knight regains balance. Replay the same inputs with Classic or Active physics, change equipment or save a hand gesture.
+
+[Interactive demo](https://gamedevpl.github.io/gdc/sword-control/?demo=1) · [Practice](https://gamedevpl.github.io/gdc/sword-control/?duel=0&guard=0) · [Play a duel](https://gamedevpl.github.io/gdc/sword-control/?duel=1) · [Code and experiments](./docs/src/entries/sword-control/)
+
+---
+
+## #52 · Wave Function Collapse and 3D autotiling
 
 <p align="center">
   <a href="https://gamedevpl.github.io/gdc/wfc-autotiling/?scene=lagoon&amp;night=1">
@@ -74,16 +88,22 @@ Explore a deformable head with about 150,000 tetrahedra on WebGPU or about 20,00
 
 ---
 
-## All 52 playable entries
+## All 53 playable entries
 
 Click any card to play it in your browser — no login, no install — or open **Code & notes** for a plain-English breakdown of the trick and controls.
 
 <!-- catalog:start -->
 
-### Game Feel & Camera (14)
+### Game Feel & Camera (15)
 
 <table>
   <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/sword-control/"><img src="./docs/thumbs/sword-control.jpg" width="260" alt="Knight Arena"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/sword-control/">#53 · Knight Arena</a></b><br>
+      <sub>Watch the path of the weapon in both modes.</sub><br>
+      <sub><a href="./docs/src/entries/sword-control/">Code &amp; notes</a></sub>
+    </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/recoil-patterns/"><img src="./docs/thumbs/recoil-patterns.jpg" width="260" alt="Recoil Patterns &amp; Dynamic Spread"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/recoil-patterns/">#35 · Recoil Patterns &amp; Dynamic Spread</a></b><br>
@@ -96,14 +116,14 @@ Click any card to play it in your browser — no login, no install — or open *
       <sub>Compare reaching a ledge.</sub><br>
       <sub><a href="./docs/src/entries/ledge-mantle/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/variable-jump/"><img src="./docs/thumbs/variable-jump.jpg" width="260" alt="Variable Jump &amp; Apex Hang-Time"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/variable-jump/">#32 · Variable Jump &amp; Apex Hang-Time</a></b><br>
       <sub>Compare short and long jumps.</sub><br>
       <sub><a href="./docs/src/entries/variable-jump/">Code &amp; notes</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/corner-correction/"><img src="./docs/thumbs/corner-correction.jpg" width="260" alt="Corner Correction &amp; Ceiling Nudge"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/corner-correction/">#31 · Corner Correction &amp; Ceiling Nudge</a></b><br>
@@ -116,14 +136,14 @@ Click any card to play it in your browser — no login, no install — or open *
       <sub>Compare motion over a step and slope.</sub><br>
       <sub><a href="./docs/src/entries/step-up-slopes/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/ik-foot-placement/"><img src="./docs/thumbs/ik-foot-placement.jpg" width="260" alt="Inverse Kinematics (IK) Foot Placement"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/ik-foot-placement/">#23 · Inverse Kinematics (IK) Foot Placement</a></b><br>
       <sub>Freeze a pose and compare foot positions.</sub><br>
       <sub><a href="./docs/src/entries/ik-foot-placement/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/zf_NC2MWcvc">Short ↗</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/camera-spring-arm/"><img src="./docs/thumbs/camera-spring-arm.jpg" width="260" alt="Camera Spring Arm &amp; Wall Occlusion"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/camera-spring-arm/">#22 · Camera Spring Arm &amp; Wall Occlusion</a></b><br>
@@ -136,14 +156,14 @@ Click any card to play it in your browser — no login, no install — or open *
       <sub>Compare the recovery phase.</sub><br>
       <sub><a href="./docs/src/entries/animation-cancel/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/hitboxes-iframes/"><img src="./docs/thumbs/hitboxes-iframes.jpg" width="260" alt="Hitboxes, Hurtboxes &amp; I-Frames"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/hitboxes-iframes/">#17 · Hitboxes, Hurtboxes &amp; I-Frames</a></b><br>
       <sub>Watch collision volumes during a roll.</sub><br>
       <sub><a href="./docs/src/entries/hitboxes-iframes/">Code &amp; notes</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/bullet-magnetism/"><img src="./docs/thumbs/bullet-magnetism.jpg" width="260" alt="Bullet Magnetism &amp; Aim Assist"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/bullet-magnetism/">#11 · Bullet Magnetism &amp; Aim Assist</a></b><br>
@@ -156,14 +176,14 @@ Click any card to play it in your browser — no login, no install — or open *
       <sub>Watch the background during reversals.</sub><br>
       <sub><a href="./docs/src/entries/camera-deadzone/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/fake-1hp/"><img src="./docs/thumbs/fake-1hp.jpg" width="260" alt="Fake 1 HP &amp; Death's Door"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/fake-1hp/">#06 · Fake 1 HP &amp; Death's Door</a></b><br>
       <sub>Compare the bar with actual HP.</sub><br>
       <sub><a href="./docs/src/entries/fake-1hp/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7713169501717531937">TikTok ↗</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/hitstop/"><img src="./docs/thumbs/hitstop.jpg" width="260" alt="Hitstop &amp; Game Juice"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/hitstop/">#05 · Hitstop &amp; Game Juice</a></b><br>
@@ -489,7 +509,7 @@ Click any card to play it in your browser — no login, no install — or open *
 | **`Space` / Left-Click** | Primary action (jump, attack, fire, nitro, paint walls, smash blocks) |
 | **`T`** | Scene-specific comparison where available. Check the displayed controls. |
 | **`X`** / **`V`** | Scene-specific controls such as overlays or test scenarios |
-| **`[` / `]`** | Previous / next diorama across all 52 |
+| **`[` / `]`** | Previous / next diorama across all 53 |
 | **Right-Drag / Scroll** | Orbit 3D diorama / zoom |
 | **`P`** · **`R`** · **`M`/`B`** | Pause · reset · SFX / ambient audio |
 

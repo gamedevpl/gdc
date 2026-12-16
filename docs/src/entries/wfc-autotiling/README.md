@@ -4,7 +4,7 @@
 
 **What keeps two towers connected when you cut a passage through a wall?**
 
-[Play the harbour ↗](https://gamedevpl.github.io/gdc/wfc-autotiling/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/wfc-autotiling/?lang=pl) · [All 52 GDC mini-games](../../../../README.md)
+[Play the harbour ↗](https://gamedevpl.github.io/gdc/wfc-autotiling/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/wfc-autotiling/?lang=pl) · [All 53 GDC mini-games](../../../../README.md)
 
 <img src="../../../thumbs/wfc-autotiling.jpg" alt="A narrow stone arch joins two blocks of waterfront houses" width="760">
 

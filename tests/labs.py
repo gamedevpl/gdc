@@ -31,6 +31,334 @@ def run():
             state=page.evaluate('([n,hz])=>{for(let i=0;i<n;i++)__GDC__.step(1/hz);return __GDC__.getState()}',[n,hz])
             assert not errors, errors
             return state
+        load('sword-control')
+        state=step(60)
+        assert page.locator('.card #entryNote').is_visible()
+        assert page.locator('.card .row button:visible').count()==0
+        assert state['gear']['weapon']=='long' and state['shield'] and len(state['rivals'])==1
+        page.mouse.click(1000,400)
+        page.mouse.click(1120,300,button='right')
+        for key in ('Space','w','ArrowLeft'):
+            assert step(6,key)['ready']
+        assert not page.locator('.foes select').count()
+        count=page.locator('.foes [data-field=opponents]')
+        more=page.locator('.foes [data-step="1"]')
+        less=page.locator('.foes [data-step="-1"]')
+        for arrow,n in ((more,2),(more,3),(more,1),(less,3),(less,2),(less,1)):
+            arrow.click()
+            assert count.inner_text()==str(n)
+            page.evaluate('__GDC__.renderNow()')
+            state=step(2)
+            assert len(state['rivals'])==n and len({tuple(b['pos']) for b in state['rivals']})==n
+            assert state['ready'] and not state['time']
+        more.focus()
+        assert len(step(1,'ArrowRight')['rivals'])==2
+        assert len(step(1,'ArrowLeft')['rivals'])==1
+        assert len(step(1,'Enter')['rivals'])==2
+        less.focus()
+        assert len(step(1,'Space')['rivals'])==1
+        assert step()['ready']
+        page.locator('.arena-options').click()
+        assert page.locator('.card #guide').is_visible()
+        assert page.locator('.card .guide-target').is_visible()
+        page.keyboard.press('Escape')
+        page.locator('.arena-settings').wait_for(state='detached')
+        assert page.locator('.arena-tools button[data-do]:visible').count()==3
+        assert state['ready'] and state['duel'] and state['active'] and not state['time']
+        assert not state['locked']
+        page.locator('.arena-tools [data-do=start]').click()
+        page.keyboard.down('Space')
+        low=step(22)
+        assert not low['ready'] and low['crouch']>.98 and low['head'][1]<state['head'][1]-.4
+        page.keyboard.up('Space')
+        flying=step(10)
+        assert flying['lift']>.4 and flying['foot'][1]>.4 and not flying['reach']
+        page.keyboard.down('Space')
+        page.keyboard.down('d')
+        inverted=step(18)
+        assert .4<inverted['flip']<.6 and inverted['head'][1]<inverted['hip'][1] and inverted['heading']>.6
+        page.keyboard.up('d')
+        step(27)
+        page.keyboard.up('Space')
+        assert not step(3)['lift']
+        assert state['gear']['enemy']=='hatchet' and not state['enemyShield']
+        # Select the shield duel for the block, break and replay checks below.
+        step(action='gear')
+        page.evaluate('__GDC__.renderNow()')
+        assert not page.locator('.forge select,.forge input').count()
+        page.locator('.forge [data-pick=weapon] [data-step="-1"]').click()
+        page.locator('.forge [data-field=shield]').click()
+        assert step()['gear']['weapon']=='axe' and not step()['shield']
+        page.locator('.forge [data-pick=weapon] [data-step="1"]').click()
+        page.locator('.forge [data-field=shield]').click()
+        page.locator('.arena-tools [data-field=guard]').click()
+        page.locator('.arena-tools [data-pick=enemy] [data-step="1"]').click()
+        page.locator('.arena-tools [data-do=apply]').click()
+        assert step()['enemyShield']
+        page.keyboard.press('Shift+r')
+        assert step()['ready']
+        assert not step(1,'x')['duel']
+        assert step(24,'CapsLock')['crouch']>.99
+        up=step(22,'CapsLock')
+        assert up['crouch']<.01 and not up['lift']
+        page.keyboard.down('c')
+        assert step(20)['crouch']>.95
+        page.keyboard.up('c')
+        assert not step(15)['lift']
+        assert step(9,'Space')['lift']>.35
+        step(41)
+        page.keyboard.down('z')
+        assert step(18)['reach']>.9
+        page.keyboard.up('z')
+        assert step(18)['reach']<.1
+        page.keyboard.press('q')
+        page.keyboard.press('q')
+        assert step(12)['player'][0]<-.5
+        assert step(1,'x')['duel']
+        def controls():
+            page.locator('.arena-options').click()
+            assert page.locator('.arena-settings').is_visible()
+        def dismiss():
+            page.locator('.arena-dismiss').click()
+            page.locator('.arena-settings').wait_for(state='detached')
+            assert not page.locator('.arena-options:focus').count()
+        def choose_layout(value):
+            controls()
+            page.locator('.arena-layout').select_option(value)
+            dismiss()
+        def expand_review():
+            page.locator('.arena-tools [data-do=analysis][aria-expanded=false]').click()
+            assert page.locator('#arena-analysis').is_visible()
+        choose_layout('digits')
+        page.keyboard.press('Enter')
+        assert page.locator('.arena-keymap kbd').count()==9
+        for key,aim in zip('789uiojkl',[[-1,1],[0,1],[1,1],[-1,0],[0,-1],[1,0],[-1,-1],[0,-1],[1,-1]]):
+            page.keyboard.down(key)
+            held=step(2)
+            assert held['aim']==aim and not held['review'] and not held['ready']
+            assert '/sword-control/' in page.url and page.locator('.arena-keymap .down').count()==1
+            page.keyboard.up(key)
+            released=step(2)
+            assert released['aim']==[.13,.74] and not released['lift']
+        page.keyboard.down('n')
+        assert step(16)['reach']>.9
+        page.keyboard.up('n')
+        assert step(1,'/')['stowed']
+        assert not step(1,'/')['stowed']
+        assert step(2,';')['review'] and not step(1,';')['review']
+        choose_layout('left')
+        page.keyboard.press('Shift+r')
+        page.keyboard.press('Enter')
+        page.keyboard.down('w')
+        page.keyboard.down('ArrowRight')
+        left_keys=step(10)
+        assert left_keys['aim']==[0,1] and left_keys['heading']>.28 and left_keys['player'][2]==.99
+        page.keyboard.up('ArrowRight')
+        page.keyboard.up('w')
+        page.keyboard.down('ArrowDown')
+        assert step(10)['player'][2]>1.2
+        page.keyboard.up('ArrowDown')
+        choose_layout('right')
+        sfx=page.evaluate('__GDC__.getAudioState().sfxOn')
+        page.keyboard.down('m')
+        assert step(2)['aim']==[-1,-1] and page.evaluate('__GDC__.getAudioState().sfxOn')==sfx
+        page.keyboard.up('m')
+        for key,angle in [('[',1.5708),(']',3.14159)]:
+            page.keyboard.down(key)
+            assert abs(step(18)['roll']-angle)<.001
+            page.keyboard.up(key)
+            assert step(18)['roll']==0
+        choose_layout('auto')
+        page.keyboard.down('Space')
+        step(18)
+        page.keyboard.down('Numpad7')
+        auto=step(2)
+        assert auto['layoutKey']=='pad' and auto['detected'] and auto['aim']==[-1,1]
+        page.keyboard.up('Numpad7')
+        page.keyboard.up('Space')
+        assert step(9)['lift']>.32
+        assert not step()['laptop'] and not page.locator('.arena-keymap').count()
+        page.keyboard.press('Shift+r')
+        page.keyboard.press('Enter')
+        assert step(8,'j')['lift']>.3
+        page.keyboard.press('Shift+r')
+        page.locator('.arena-tools [data-do=gear]').click()
+        page.locator('.arena-tools [data-field=guard]').click()
+        page.locator('.arena-tools [data-pick=build] [data-step="-1"]').click()
+        assert step()['setup'] and not step()['enemyShield']
+        page.keyboard.press('Escape')
+        assert step()['enemyShield'] and step()['gear']['build']=='knight'
+        page.locator('.arena-tools [data-do=start]').click()
+        page.mouse.move(1220,450)
+        right=step(30)
+        page.mouse.move(485,450)
+        left=step(30)
+        assert left['control'][0]<-.95 and right['control'][0]>.95
+        assert left['player']==right['player'] and left['hits']+left['clashes']>0
+        page.keyboard.down('Numpad6')
+        assert step(30)['control'][0]>.95 and '/sword-control/' in page.url
+        page.keyboard.down('e')
+        moving=step(20)
+        page.keyboard.up('e')
+        page.keyboard.up('Numpad6')
+        assert moving['player'][0]>.35 and moving['control'][0]>.95
+        assert abs(step(30)['control'][0]-.13)<.01
+        page.mouse.down()
+        assert step(12)['block']>.9
+        page.mouse.up()
+        assert step(12)['block']<.1
+        assert step(1,'v')['inspect']
+        assert step(1,'f')['camera']=='behind'
+        assert step(1,'r')['high'] and not step(1,'r')['high']
+        assert step(1,'f')['camera']=='arena' and not step()['locked']
+        assert not step(1,'x')['duel']
+        assert step(1,'x')['duel']
+        assert step(action='lock')['locked']
+        controls()
+        page.locator('[data-action=arcade]').click()
+        dismiss()
+        page.mouse.click(1000,400)
+        assert step(5)['ready']
+        page.keyboard.press('Enter')
+        page.keyboard.down('s')
+        step(3)
+        page.keyboard.up('s')
+        arcade_jump=step(10,'Space')
+        assert arcade_jump['arcade'] and arcade_jump['lift']>.38 and not arcade_jump['clip']
+        page.keyboard.press('Shift+r')
+        assert step()['ready'] and not step(1,'t')['arcade']
+        assert step(1,'t')['arcade']
+        page.keyboard.press('Enter')
+        for _ in range(16):
+            state=step(50,'Enter')
+            if state['result']: break
+        assert state['result']=='win' and 'shield' in state['debris'] and not state['enemyShield']
+        page.evaluate('__GDC__.renderNow()')
+        assert state['finishAt'] and page.locator('.arena-tools [data-do=mp4]').is_visible()
+        finish=state['finishAt']
+        for _ in range(6):
+            assert step(26,'Space')['finishAt']==finish
+        page.mouse.click(1000,400)
+        assert step()['result']=='win'
+        more.click()
+        after=step()
+        assert after['result']=='win' and after['gear']['opponents']==2
+        assert len(after['rivals'])==1 and after['finishAt']==finish
+        page.locator('.arena-tools [data-do=gear]').click()
+        assert step()['setup']
+        page.locator('.arena-tools [data-do=cancel]').click()
+        assert step()['finishAt']==finish
+        page.locator('.arena-tools [data-do=gear]').click()
+        more.click()
+        page.locator('.arena-tools [data-do=apply]').click()
+        assert step()['finishAt']==finish and count.inner_text()=='3'
+        page.locator('.arena-tools [data-do=replay]').click()
+        review=step()
+        assert len(review['rivals'])==1 and review['gear']['opponents']==1
+        assert review['review'] and review['frame']==max(0,state['finishAt']-480)+1
+        page.evaluate('__GDC__.renderNow()')
+        assert not page.locator('.arena-tools [data-do=finish]').is_visible()
+        expand_review()
+        assert page.locator('.arena-tools [data-do=finish]').is_visible()
+        page.locator('.arena-tools [data-do=mp4]').click()
+        assert page.locator('dialog.arena-export').is_visible()
+        page.keyboard.press('Escape')
+        page.locator('dialog.arena-export').wait_for(state='detached')
+        assert step()['frame']==review['frame']
+        first=step(action='first')
+        assert first['last']['shield']
+        later=step(action='later')
+        assert later['frame']==first['frame']+120, (review['frame'],first['frame'],later['frame'])
+        step(action='gear')
+        page.locator('.arena-tools [data-field=guard]').click()
+        page.locator('.arena-tools [data-do=compare]').click()
+        assert step(action='first')['last']['kind']=='hit'
+        assert step(action='exit')['result']=='win'
+        page.evaluate('__GDC__.renderNow()')
+        assert count.inner_text()=='3'
+        less.click()
+        page.locator('.arena-tools [data-do=start]').click()
+        rematch=step()
+        assert len(rematch['rivals'])==2 and not rematch['ready'] and not rematch['finishAt']
+        page.keyboard.press('Shift+r')
+        less.click()
+        assert step(action='again')['rivalHealth']==100
+        assert not step(1,'t')['arcade']
+        step(action='start')
+        page.keyboard.down('h')
+        page.keyboard.down('ArrowUp')
+        assert step(18)['off'][1]>.95
+        page.keyboard.up('ArrowUp')
+        page.keyboard.up('h')
+        assert step(18)['off'][1]<.05
+        page.mouse.click(975,441,button='right')
+        assert step(2)['stowed']
+        assert not step(2,'NumpadDivide')['stowed']
+        page.mouse.move(1190,442)
+        step(18)
+        page.mouse.move(485,400)
+        step(18)
+        assert step(40,'k')['review']
+        expand_review()
+        page.locator('.arena-tools [data-do=save]').click()
+        saved=step()
+        assert 0<saved['saved']<=120 and not saved['review']
+        assert step(2,'l')['gesture']>0
+        assert step(65)['gesture']==-1
+        step(action='gear')
+        page.locator('.arena-tools [data-do=advanced]').click()
+        page.locator('.arena-tools [data-field=active][data-value="0"]').click()
+        page.locator('.arena-tools [data-do=apply]').click()
+        assert not step()['active']
+        page.locator('.arena-tools [data-do=demo]').click()
+        shown=step(100)
+        assert shown['active'] and shown['review'] and shown['enemyMotors']['leftArm']['signal']==0
+        assert 'leftArm' in step(150)['debris']
+        strongest=step(action='peak')
+        assert strongest['peak']['power']>60 and abs(strongest['peak']['time']-strongest['time'])<.01
+        select=page.locator('.arena-tools select')
+        for example in ['steel','shield','shields']:
+            select.select_option(example)
+            sample=step(160)
+            assert sample['first']['material']==example and sample['clashes']==1 and not sample['hits']
+        for demo, face, phase in [('edge','edge','step'), ('flat','flat','buckle'), ('blade','edge','step'), ('back','back','buckle')]:
+            select.select_option(demo)
+            expand_review()
+            page.locator('[data-do=balance]').click()
+            catch=step()
+            assert catch['first']['face']==face and catch['enemyRecovery']['phase']==phase
+            assert catch['enemyBalance']<.4
+            assert catch['enemyRecoveryCount']==1
+            if phase=='buckle':
+                assert min(leg['knee'][1] for leg in catch['enemyLegs'].values())<.2
+            else:
+                assert max(leg['foot'][1] for leg in catch['enemyLegs'].values())>.25
+        select.select_option('press')
+        held=step(315)
+        assert held['contact'] and held['last']['kind']=='slow' and not held['hits']
+        select.select_option('jump')
+        assert step(69)['crouch']>.99
+        flip=step(67)
+        assert flip['head'][1]<flip['hip'][1] and not flip['hits'] and not flip['locked']
+        assert flip['tip'][1]<flip['hand'][1]<flip['shoulder'][1] and flip['direction'][1]<-.5
+        assert not step(65)['lift']
+        expand_review()
+        page.locator('[data-do=inverted]').click()
+        assert step(1)['frame']==136
+        select.select_option('spin')
+        assert not step(90)['peak']
+        page.locator('[data-do=peak]').click()
+        spin=step(1)
+        assert spin['aim']==[.13,.74] and spin['control']==spin['aim']
+        assert 0<spin['flip']<1 and spin['peak']['power']>0
+        assert abs(spin['peak']['time']-spin['time'])<.01 and not spin['contact']
+        select.select_option('hop')
+        assert 'leftLeg' in step(290)['debris']
+        heights=[step(8)['enemyFoot'][1] for _ in range(12)]
+        assert min(heights)<.13 and max(heights)>.25
+        assert not step(action='exit')['active']
+        page.evaluate('__GDC__.renderNow()')
+        assert page.evaluate("document.querySelector('#c').getContext('webgl2').getError()")==0
         load('wfc-autotiling')
         original=step()
         assert original['bridges']==1 and original['breaks']==0 and original['pruned']>0

@@ -1,6 +1,12 @@
 // Each step has an action, its observable field and optionally an alternate
 // preset when that action is selected already. Labs #48–51 have in-world tasks.
 export const lessons = {
+  "sword-control": {
+    steps: [["arcade", "arcade", "manual"], ["manual", "arcade", "arcade"]],
+    task: {en: "Watch the path of the weapon in both modes.", pl: "Obserwuj tor broni w obu trybach."},
+    result: {en: "Open Replay and switch to Classic in the armoury. Compare the same motion with and without active physics.", pl: "W powtórce zmień fizykę na klasyczną w zbrojowni. Porównaj reakcję rycerza na ten sam ruch."},
+    metric: "sim",
+  },
   "wfc-autotiling": {
     steps: [["local", "comparison", "wfc"], ["wfc", "comparison", "local"]],
     task: {pl: "Połącz wieże nad kanałem. Sprawdź, gdzie na dachach pojawiają się czerwone uskoki.", en: "Connect two towers over a canal. Look for red marks where the roof ridges break."},

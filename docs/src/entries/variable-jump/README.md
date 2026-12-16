@@ -4,7 +4,7 @@
 
 **Compare short and long jumps.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/variable-jump/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/variable-jump/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/variable-jump/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/variable-jump/?lang=pl) · [All 53 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

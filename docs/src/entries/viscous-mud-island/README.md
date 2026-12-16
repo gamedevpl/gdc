@@ -4,7 +4,7 @@
 
 **Compare replays on the same slope.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/viscous-mud-island/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/viscous-mud-island/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/viscous-mud-island/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/viscous-mud-island/?lang=pl) · [All 53 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

@@ -4,7 +4,7 @@
 
 **Watch formation width at the gate.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/formation-slots/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/formation-slots/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/formation-slots/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/formation-slots/?lang=pl) · [All 53 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

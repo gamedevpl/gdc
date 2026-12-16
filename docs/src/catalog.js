@@ -15,6 +15,29 @@ export const CODEX_CATEGORIES = [
 
 export const CODEX_ENTRIES = [
   {
+    id: "sword-control",
+    number: 53,
+    accent: "#48e4e0",
+    category: "feel",
+    usesNumpad: true,
+    thumb: "thumbs/sword-control.jpg",
+    module: "./entries/sword-control/index.js",
+    title: { en: "Knight Arena", pl: "Arena rycerzy" },
+    kicker: { en: "GAME FEEL · #53", pl: "STEROWANIE · #53" },
+    question: {
+      en: "What happens when the knight’s arm stops following the mouse?",
+      pl: "Co się dzieje, gdy ręka rycerza przestaje słuchać gracza?",
+    },
+    note: {
+      en: "W/S move, A/D turn, Q/E sidestep. Use the mouse or Laptop 3×3 for the arm. Shift blocks. Hold Space to crouch, release to jump and press again in the air to flip.",
+      pl: "W/S to ruch, A/D obrót, Q/E krok w bok. Rękę prowadź myszą lub klawiszami 3×3. Shift blokuje. Przytrzymaj spację, żeby kucnąć. Puść, żeby skoczyć. W locie naciśnij ponownie, żeby zrobić salto.",
+    },
+    hint: {
+      en: "C / Caps Lock · Crouch   Z / Num 0 · Reach   H · Other arm   F · Follow   R · Overhead   K · Replay",
+      pl: "C / Caps Lock · Kucanie   Z / Num 0 · Zasięg   H · Druga ręka   F · Za plecami   R · Z góry   K · Powtórka",
+    },
+  },
+  {
     id: "wfc-autotiling",
     number: 52,
     accent: "#48dbc5",

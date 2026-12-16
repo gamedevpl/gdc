@@ -20,6 +20,7 @@ function writePref(key, val) {
 }
 
 const ENTRY_TO_PALETTE = {
+  "sword-control": "feel",
   "coyote-time": "feel",
   "hitstop": "feel",
   "soft-body-punch": "feel",
@@ -76,6 +77,7 @@ const ENTRY_TO_PALETTE = {
 
 // Theme-specific preload manifests (keeps initial network cost tiny ~40-70 KB per diorama!)
 const THEME_PRELOADS = {
+  "sword-control": ["land", "knight_chomp", "knight_scatter", "hammer_impact", "sword_slash", "hit_enemy", "perfect_parry", "shield_block", "player_hurt", "enemy_ko", "goal_win"],
   "astar": ["wall_place", "wall_erase", "goal_win", "ui_switch_on"],
   "attack-tokens": ["sword_slash", "hit_enemy", "enemy_ko", "shield_block", "perfect_parry", "dodge_roll", "player_hurt"],
   "rubber-banding": ["car_crash", "nitro_boost", "goal_win", "ui_switch_on"],
@@ -522,18 +524,57 @@ export function createAudioEngine() {
     // --- Melee Combat (#02) & Warhammer (#05) ---
     slash(combo = 0) {
       if (!ensureContext() || !throttle("slash", 95)) return;
-      playSample("sword_slash", { gain: combo === 2 ? 0.78 : 0.62, rate: combo === 2 ? 0.88 : 1.0 + combo * 0.08, jitter: 0.06, fallback: () => playFoleyNoise(0.14, { freq: 1200, freqEnd: 460 }) });
+      const arena = currentTheme === "sword-control";
+      playSample("sword_slash", { gain: arena ? 0.29 : combo === 2 ? 0.78 : 0.62, rate: arena ? 0.92 : combo === 2 ? 0.88 : 1.0 + combo * 0.08, jitter: 0.06, fallback: () => playFoleyNoise(0.14, { freq: 1200, freqEnd: 460 }) });
     },
     hitEnemy(heavy = false) {
       if (!ensureContext() || !throttle("hit", 85)) return;
       playSample("hit_enemy", { gain: heavy ? 0.82 : 0.64, rate: heavy ? 0.86 : 1.04, jitter: 0.07, fallback: () => playSoftTone(170, 54, 0.15, 0.16, { type: "triangle" }) });
     },
+    // Layered ElevenLabs bite and tear. The armour clatter plays separately on landing.
+    limbBreak(heavy = false) {
+      if (!ensureContext() || !throttle("limb", 65)) return;
+      playSample("knight_chomp", { gain: 1.13, rate: heavy ? 0.87 : 1, jitter: 0.035,
+        fallback: () => {
+          playFoleyNoise(0.19, { freq: 3500, freqEnd: 270 });
+          playSoftTone(215, 43, 0.16, 0.32, { attack: 0.002 });
+        } });
+    },
+    helmBreak() { this.limbBreak(true); },
+    armourLand() {
+      if (!ensureContext() || !throttle("armourLand", 250)) return;
+      playSample("knight_scatter", { gain: 0.39, jitter: 0.14, wet: 0.11,
+        fallback: () => playFoleyNoise(0.12, { freq: 730, freqEnd: 125 }) });
+    },
     enemyKo() {
       if (!ensureContext() || !throttle("ko", 140)) return;
       playSample("enemy_ko", { gain: 0.72, jitter: 0.05, wet: 0.14, fallback: () => playSoftTone(440, 659.25, 0.20, 0.10) });
     },
+    catchStep() {
+      if (!ensureContext() || !throttle("catchStep", 130)) return;
+      playSample("land", { gain: 0.34, rate: 0.8, jitter: 0.04 });
+      playSample("knight_scatter", { gain: 0.1, rate: 1.36, jitter: 0.05 });
+    },
+    bluntHit() {
+      if (!ensureContext() || !throttle("bluntHit", 80)) return;
+      playSample("hammer_impact", { gain: 0.63, rate: 0.74, jitter: 0.04 });
+      playSoftTone(115, 37, 0.15, 0.19, { attack: 0.002 });
+    },
+    stoneHit() {
+      if (!ensureContext() || !throttle("stoneHit", 145)) return;
+      playSample("hammer_impact", { gain: 0.39, rate: 1.26, jitter: 0.06 });
+      playSample("knight_scatter", { gain: 0.09, rate: 1.3, jitter: 0.08 });
+    },
+    shieldClash() {
+      if (!ensureContext() || !throttle("shieldClash", 190)) return;
+      playSample("hammer_impact", { gain: 0.63, rate: 0.82, jitter: 0.045, wet: 0.065,
+        fallback: () => playSoftTone(157, 48, 0.19, 0.29) });
+      playSample("shield_block", { gain: 0.49, rate: 0.68, jitter: 0.04 });
+      playSample("knight_scatter", { gain: 0.14, rate: 0.72, jitter: 0.03 });
+    },
     block() {
       if (!ensureContext() || !throttle("block", 100)) return;
+      if (currentTheme === "sword-control") playSample("perfect_parry", { gain: 0.38, rate: 0.69, jitter: 0.06 });
       playSample("shield_block", { gain: 0.70, jitter: 0.06, fallback: () => playSoftTone(540, 380, 0.13, 0.12, { type: "triangle" }) });
     },
     parry() {

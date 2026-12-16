@@ -4,7 +4,7 @@
 
 **Compare route costs and node counts.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/jump-point-search/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/jump-point-search/?lang=pl) · [All 52 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/jump-point-search/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/jump-point-search/?lang=pl) · [All 53 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

@@ -1,9 +1,9 @@
 // Game Design Codex (GDC) shared application shell — sibling to FX Lab.
 // Fullscreen WebGL2 + 2D HUD, procedural Web Audio SFX/Music toggles, live keyboard/mouse gameplay, Follow-Cam & Shake!
-import { renderGuide, observe, resetGuide } from "./guide.js?v=34";
-import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=33";
+import { renderGuide, observe, resetGuide } from "./guide.js?v=35";
+import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=34";
 import { clamp, cameraBasisFromOrbit, screenRayToPlaneY } from "./gl-utils.js";
-import { createAudioEngine } from "./audio.js?v=22";
+import { createAudioEngine } from "./audio.js?v=23";
 import { initSiteMenu } from "./site-menu.js";
 
 const $ = (id) => document.getElementById(id);
@@ -528,7 +528,7 @@ function renderHud() {
   const touch = window.matchMedia("(pointer: coarse)").matches;
   const gpu = activeMeta.number === 47 && activeEntry.getDebugState().engine !== "cpu";
   $("hintLine").textContent = touch
-    ? (lang === "pl" ? "Dotknij wyróżnionego przycisku lub przeciągnij po scenie." : "Tap a highlighted control or drag on the scene.")
+    ? activeEntry.touchHint?.(lang) ?? (lang === "pl" ? "Dotknij wyróżnionego przycisku lub przeciągnij po scenie." : "Tap a highlighted control or drag on the scene.")
     : activeMeta.hint[lang] + (gpu ? (lang === "pl" ? " / C · Przekrój / F · Ślady" : " / C · Slice / F · Trails") : "");
   const filmLine = $("filmLine");
   if (filmLine) {
@@ -554,7 +554,7 @@ function renderHud() {
   $("pauseBtn").textContent = paused
     ? (lang === "pl" ? "Wznów (P)" : "Resume (P)")
     : (lang === "pl" ? "Pauza (P)" : "Pause (P)");
-  $("resetBtn").textContent = lang === "pl" ? "Reset (R)" : "Reset (R)";
+  $("resetBtn").title = $("resetBtn").textContent = activeEntry.extraKeys?.includes("KeyR") ? "Reset (Shift+R)" : "Reset (R)";
 
   const actionsWrap = $("entryActions");
   const focusedAction = activeEntry.layoutActions && document.activeElement?.dataset.action;
@@ -757,9 +757,9 @@ canvas.addEventListener("pointerdown", (e) => {
   pointer.button = e.button;
 
   // Let entry claim pointer-drag (e.g. A* drag-to-paint walls, Attack Tokens right-click shield block!)
-  if (activeEntry?.onPointerDown && activeEntry.onPointerDown({ world, button: e.button, shiftKey: e.shiftKey })) {
+  if (activeEntry?.onPointerDown && activeEntry.onPointerDown({ world, x: e.clientX, y: e.clientY, type: e.pointerType, button: e.button, shiftKey: e.shiftKey })) {
     entryClaimedDrag = true;
-    canvas.setPointerCapture(e.pointerId);
+    if (!document.pointerLockElement) canvas.setPointerCapture(e.pointerId);
     return;
   }
 
@@ -769,7 +769,7 @@ canvas.addEventListener("pointerdown", (e) => {
   downX = lastX = e.clientX;
   downY = lastY = e.clientY;
   canvas.classList.add("dragging");
-  canvas.setPointerCapture(e.pointerId);
+  if (!document.pointerLockElement) canvas.setPointerCapture(e.pointerId);
 });
 
 canvas.addEventListener("pointermove", (e) => {
@@ -777,7 +777,7 @@ canvas.addEventListener("pointermove", (e) => {
   pointer.y = e.clientY;
   pointer.world = projectClientToWorldY0(e.clientX, e.clientY);
   if (activeEntry?.onPointerMove) {
-    activeEntry.onPointerMove({ world: pointer.world, down: pointer.down, button: pointer.button, claimed: entryClaimedDrag });
+    activeEntry.onPointerMove({ world: pointer.world, x: e.clientX, y: e.clientY, type: e.pointerType, dx: e.movementX, dy: e.movementY, down: pointer.down, button: pointer.button, claimed: entryClaimedDrag });
   }
 
   if (!dragActive) return;
@@ -832,7 +832,10 @@ window.addEventListener("keydown", (e) => {
 
   audio.unlock();
 
-  if (GAME_KEYS.has(e.code) || (activeMeta?.usesDigitKeys && e.key >= "1" && e.key <= "4")) {
+  const entryKey = activeEntry?.extraKeys?.includes(e.code) && !(e.code === "KeyR" && e.shiftKey);
+  if (entryKey && (e.metaKey || e.ctrlKey || e.altKey)) return;
+  if (entryKey || GAME_KEYS.has(e.code) || (activeMeta?.usesNumpad && /^Numpad([0-9]|Enter|Add|Divide)$/.test(e.code)) ||
+      (activeMeta?.usesDigitKeys && e.key >= "1" && e.key <= "4")) {
     e.preventDefault();
     keys.add(e.code);
     if (activeEntry?.onKeyDown) {
