@@ -32,7 +32,25 @@ def run():
             assert not errors, errors
             return state
         load('sword-control')
+        def duel_bar_visible():
+            return page.evaluate('''() => {
+                const ctx = document.querySelector('#ov').getContext('2d');
+                const labels = [];
+                const paint = ctx.fillText;
+                ctx.fillText = (...args) => { labels.push(args[0]); paint.apply(ctx, args); };
+                try { __GDC__.renderNow(); } finally { delete ctx.fillText; }
+                return labels.includes('TY');
+            }''')
+        def check_round_menu():
+            assert not duel_bar_visible()
+            menu=page.locator('.arena-tools').bounding_box()
+            card=page.locator('.card').bounding_box()
+            fight=page.locator('.arena-tools [data-do=start]').bounding_box()
+            assert abs(fight['x']+fight['width']/2-page.viewport_size['width']/2)<1
+            assert fight['y']+fight['height']/2 < page.viewport_size['height']*.85
+            assert menu['x']>card['x']+card['width']
         state=step(60)
+        check_round_menu()
         assert page.locator('.card #entryNote').is_visible()
         assert page.locator('.card .row button:visible').count()==0
         assert state['gear']['weapon']=='long' and state['shield'] and len(state['rivals'])==1
@@ -67,6 +85,7 @@ def run():
         assert state['ready'] and state['duel'] and state['active'] and not state['time']
         assert not state['locked']
         page.locator('.arena-tools [data-do=start]').click()
+        assert duel_bar_visible()
         page.keyboard.down('Space')
         low=step(22)
         assert not low['ready'] and low['crouch']>.98 and low['head'][1]<state['head'][1]-.4
@@ -84,7 +103,7 @@ def run():
         assert state['gear']['enemy']=='hatchet' and not state['enemyShield']
         # Select the shield duel for the block, break and replay checks below.
         step(action='gear')
-        page.evaluate('__GDC__.renderNow()')
+        assert not duel_bar_visible()
         assert not page.locator('.forge select,.forge input').count()
         page.locator('.forge [data-pick=weapon] [data-step="-1"]').click()
         page.locator('.forge [data-field=shield]').click()
@@ -233,7 +252,7 @@ def run():
             state=step(50,'Enter')
             if state['result']: break
         assert state['result']=='win' and 'shield' in state['debris'] and not state['enemyShield']
-        page.evaluate('__GDC__.renderNow()')
+        check_round_menu()
         assert state['finishAt'] and page.locator('.arena-tools [data-do=mp4]').is_visible()
         finish=state['finishAt']
         for _ in range(6):

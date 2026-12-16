@@ -1,5 +1,5 @@
 import { arenaMenu } from './menu.js';
-import { clamp } from '../../gl-utils.js';
+import { clamp, lerp, smoothstep } from '../../gl-utils.js';
 import { createGame, mix, setMode, STEP } from './model.js';
 import { settings, defaults } from './equipment.js';
 import { Replay, roundReplay, simulate, example, comparesBalance, isFlipDemo } from './replay.js';
@@ -20,6 +20,7 @@ import { panels } from './panels.js';
 export function createEntry(gl, { audio, requestHudRefresh }) {
   const draw = createRenderer(gl);
   const hidden = document.body.classList.contains('no-hud');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const touch = matchMedia('(pointer: coarse)');
   const card = document.querySelector('.card');
   const menu = arenaMenu(card, release);
@@ -179,14 +180,29 @@ export function createEntry(gl, { audio, requestHudRefresh }) {
     const beside = w > 780 || (h <= 520 && w >= 640);
     const left = bounds && beside ? Math.ceil(bounds.right) + 13 : 0;
     const bottom = bounds && !beside ? Math.round(bounds.top) - 5 : h;
-    const top = hidden ? 0 : w <= 780 ? 105 : 124;
+    const roundMenu = !draft && !review && (ready || !!game.result);
+    const header = w <= 780 ? 48 : 64;
+    const status = roundMenu || draft ? 0 : w <= 780 ? 57 : 60;
+    const top = hidden ? 0 : header + status;
     const height = Math.max(100, bottom - top);
-    const width = w - left;
+    // Keep at least one row of controls clear of the lesson card. In short
+    // landscape views the armoury docks under the card instead.
+    const menuWidth = Math.min(w - left, Math.max(560, w - 2 * left));
+    const width = roundMenu || (draft && h > 520) ? menuWidth : w - left;
+    const cx = (left + width / 2) / w;
+    // Ease only the projection. Pointer input and HUD use their final positions.
+    let cameraX = cx;
+    if (!hidden && !review && !draft && !ready && game.duel && !reducedMotion.matches) {
+      const from = game.result ? (w + left) / 2 : left + menuWidth / 2;
+      cameraX = lerp(from / w, cx, smoothstep(0, 0.32, game.result ? game.after : game.time));
+    }
     return {
       dockTop: bounds && beside && h <= 520 ? bounds.bottom + 12 : 0,
-      cx: (w + left) / 2 / w,
+      cx,
+      cameraX,
       cy: (top + height * 0.48) / h,
-      span: Math.min(height, width * 0.95),
+      span: Math.min(height, (w - left) * 0.95),
+      menuLift: roundMenu ? clamp((height - 420) * 0.21, 0, 124) : 0,
       left,
       bottom,
       top,
@@ -790,7 +806,7 @@ export function createEntry(gl, { audio, requestHudRefresh }) {
         if ((draft || review || ready || game.result) && reserved) {
           const intro = ready && !draft && !review;
           const inset = intro && frame.height > 530 ? reserved * 0.62 : reserved;
-          const visible = Math.max(115, frame.height - inset - 16);
+          const visible = Math.max(115, frame.height - inset - frame.menuLift - 16);
           frame.cy = (frame.top + visible * 0.51) / innerHeight;
           const minSpan = frame.height < 320 && !draft && !review ? frame.height * 0.68 : 0;
           frame.span = Math.min(frame.span, Math.max(minSpan, visible * (draft ? 0.98 : 1.04)));
@@ -812,7 +828,7 @@ export function createEntry(gl, { audio, requestHudRefresh }) {
         if (tape.length) replayButton.title = '';
       }
       const g = displayed();
-      const vp = draw(w, h, cam, g, frame, g.time + ambience);
+      const vp = draw(w, h, cam, g, { cx: frame.cameraX, cy: frame.cy }, g.time + ambience);
       ctx.clearRect(0, 0, cssW, cssH);
       if (hidden) return;
       pad.place(frame, ready || draft || review || game.result);

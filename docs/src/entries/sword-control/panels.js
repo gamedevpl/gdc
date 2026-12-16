@@ -505,7 +505,7 @@ export function panels(onAction, onSelect, onSeek, onHold, onJump) {
       box.classList.toggle('narrow', width < 710);
       box.style.width = block ? '68px' : Math.max(230, width - 28) + 'px';
       box.style.left = (block ? innerWidth - 58 : side ? width / 2 : f.cx * innerWidth) + 'px';
-      box.style.bottom = innerHeight - f.bottom + (f.height < 300 ? 5 : 21) + 'px';
+      box.style.bottom = innerHeight - f.bottom + f.menuLift + (f.height < 300 ? 5 : 21) + 'px';
       box.style.setProperty('--room', Math.max(110, f.bottom - (side ? f.dockTop + 18 : 60)) + 'px');
       return side ? 0 : box.offsetHeight;
     },

@@ -106,6 +106,8 @@ export function drawHud(
   lang,
   { inspect, ready, setup, review, touch, cleanReplay, balanceDemo, actor = g.player },
 ) {
+  if (setup) return;
+  const showStatus = review || (!ready && !g.result);
   const pl = lang === 'pl';
   const x = f.cx * w;
   const small = f.width < 530;
@@ -256,12 +258,8 @@ export function drawHud(
     }
     ctx.restore();
   }
-  if (setup) {
-    header();
-    return ctx.restore();
-  }
   function motorReadout(a, sign) {
-    if (!a.rig || !a.health || ready || f.height < 190) return;
+    if (!showStatus || !a.rig || !a.health || f.height < 190) return;
     const id = limbs.find((k) => a.parts[k] && a.motor[k].signal < 1) || a.affected;
     if (!id || !a.parts[id]) return;
     const m = a.motor[id],
@@ -547,6 +545,6 @@ export function drawHud(
     }
   }
   // Keep the status bars legible when the trace crosses the top of the view.
-  header();
+  if (showStatus) header();
   ctx.restore();
 }
