@@ -29,6 +29,24 @@ with sync_playwright() as pw:
     page.locator('.gdc-card').click()
     page.wait_for_function('!__GDC__.isLoading() && location.pathname.endsWith("/astar/")')
     assert page.locator('link[rel="icon"]').evaluate('icon=>icon.href')==site+'favicon.svg'
+    # Hold the stylesheet back on a cold catalogue visit. The arena must
+    # stay behind the loader until its menu can be shown at the right size.
+    pending=[]
+    page.route('**/sword-control/arena.css*',lambda route: pending.append(route),times=1)
+    page.locator('#catalogBtn').click()
+    page.locator('#catalogSearch').fill('#53')
+    with page.expect_request('**/sword-control/arena.css*'):
+        page.locator('.gdc-card').click()
+    assert page.evaluate('__GDC__.isLoading()') and not page.locator('.arena-tools').count()
+    pending[0].continue_()
+    page.wait_for_function('!__GDC__.isLoading() && location.pathname.endsWith("/sword-control/")')
+    assert page.locator('.gdc-pill:visible').count()==1
+    assert page.locator('.card .row').is_hidden()
+    page.evaluate("__GDC__.loadEntry('astar', true)")
+    assert page.locator('.gdc-pill:visible').count()==len(catalog)
+    page.evaluate("__GDC__.loadEntry('sword-control', true)")
+    assert page.locator('.gdc-pill:visible').count()==1
+    assert page.locator('link[href*="/arena.css"]').count()==1
     for meta in catalog:
         n=meta['number']
         if os.getenv('ONLY') and str(n) not in os.getenv('ONLY').split(','): continue
@@ -36,6 +54,8 @@ with sync_playwright() as pw:
             page.goto(site+meta['id']+'/?lang=pl&engine=cpu',wait_until='domcontentloaded')
             page.wait_for_function('window.__GDC__ && !__GDC__.isLoading() && document.querySelector("#guide")',timeout=30000)
             if meta['id']=='sword-control':
+                assert page.locator('head link#arenaStyle').count()==1
+                assert page.locator('.card .row').is_hidden()
                 assert page.locator('.card #entryNote').is_visible()
                 page.locator('.arena-options').click()
             assert page.locator('.card #guide').is_visible()

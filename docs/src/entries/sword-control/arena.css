@@ -394,11 +394,11 @@
 }
 /* The GDC card keeps its normal location, heading, links and collapse control.
    Full directions and the interactive lesson open on demand. */
-.gdc-ribbon .gdc-pill:not([aria-current='true']),
-.gdc-step-grp {
+main:has(.arena-tools) .gdc-ribbon .gdc-pill:not([aria-current='true']),
+main:has(.arena-tools) .gdc-step-grp {
   display: none;
 }
-.gdc-ribbon .gdc-pill[aria-current='true'] {
+main:has(.arena-tools) .gdc-ribbon .gdc-pill[aria-current='true'] {
   pointer-events: none;
   background: none;
   box-shadow: none;

@@ -6,12 +6,22 @@ import { parts } from './equipment.js';
 import { roundMenu, emblem } from './lobby.js';
 import { armoury, choices, refreshChoice } from './armoury.js';
 
+// Direct links load the sheet in the page head. On catalogue navigation,
+// keep the scene loader visible until the HUD and its CSS imports are ready.
+if (typeof document !== 'undefined' && !document.getElementById('arenaStyle')) {
+  const style = document.createElement('link');
+  style.id = 'arenaStyle';
+  style.rel = 'stylesheet';
+  style.href = new URL('./arena.css?v=2', import.meta.url).href;
+  await new Promise((resolve) => {
+    style.onload = style.onerror = resolve;
+    document.head.append(style);
+  });
+}
+
 export function panels(onAction, onSelect, onSeek, onHold, onJump) {
   const box = document.createElement('div');
   box.className = 'arena-tools';
-  const style = document.createElement('link');
-  style.rel = 'stylesheet';
-  style.href = new URL('./arena.css', import.meta.url).href;
   let previous = '';
   const button = (id, label, primary = false) =>
     '<button type="button" data-do="' +
@@ -232,12 +242,11 @@ export function panels(onAction, onSelect, onSeek, onHold, onJump) {
       for (const { key, code } of caps) key.classList.toggle('down', !!keys?.has(code));
     },
     mount() {
-      document.querySelector('.stage').append(style, box);
+      document.querySelector('.stage').append(box);
     },
     remove() {
       if (sound) sound.title = soundTitle;
       box.remove();
-      style.remove();
     },
     render(
       f,
