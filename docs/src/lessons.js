@@ -4,7 +4,7 @@ export const lessons = {
   "winter-command": {
     steps: [["push", "pushing", "hold"], ["hold", "pushing", "push"]],
     task: {en: "Advance in G5, then call the infantry back to cover.", pl: "Zarządź natarcie w G5, potem ściągnij piechotę za osłony."},
-    result: {en: "Now drag from G5 to draw a route to another sector. The platoon boards its vehicles before leaving.", pl: "Teraz przeciągnij z G5 do innego sektora. Pluton wróci do transporterów i pojedzie po wyznaczonej trasie."},
+    result: {en: "Tap G5, then a curved arrow. Watch both platoons board their vehicles and move to that flank.", pl: "Kliknij G5, potem zakrzywioną strzałkę. Zobacz, jak oba plutony wsiadają do transporterów i ruszają na flankę."},
     metric: "sim",
   },
   "sword-control": {

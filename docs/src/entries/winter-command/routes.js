@@ -67,6 +67,14 @@ export const sectors = Object.fromEntries(
 export const keys = Object.keys(sectors);
 export const front = keys.filter((k) => sectors[k].front);
 export const goal = 5;
+export const headings = { advance: [-1, 0], fallback: [1, 0], rightFlank: [0, -1], leftFlank: [0, 1] };
+export function neighbor(key, heading) {
+  if (!Object.hasOwn(headings, heading) || !Object.hasOwn(sectors, key)) return null;
+  const { row, col } = sectors[key],
+    [dx, dz] = headings[heading];
+  const k = idAt(col + dx, row + dz);
+  return Object.hasOwn(sectors, k) ? k : null;
+}
 export const perimeter = 165;
 export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 export const roads = landmarks.flatMap((k) => {

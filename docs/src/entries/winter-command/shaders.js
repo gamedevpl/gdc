@@ -99,6 +99,12 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
           albedo*=.58+.42*smoothstep(.005,.016,seam);
         }
         float coat=smoothstep(.705,.76,n.y*.54+rough*.74+.18*(broad-.5));
+        // Canvas seams and wind-scoured patches survive on the crest.
+        if(fract(vMat.w)>.25){
+          float wear=texture(uNoise,p.xz*.17).r;
+          coat*=smoothstep(.26,.64,wear+.18*(rough-.45));
+          albedo*=.93+.13*sin(vLocal.z*186.)*sin(vLocal.x*196.);
+        }
         albedo=mix(albedo,vec3(.87,.899,.91),coat*.94);
       }
       if(vehicle){

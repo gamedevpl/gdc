@@ -692,3 +692,56 @@
     border-radius: 3px;
   }
 }
+
+#winter .directions {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+#winter .directions button {
+  position: absolute;
+  width: 41px;
+  height: 41px;
+  transform: translate(-50%, -50%);
+  color: var(--ice);
+  border: 1.6px solid currentColor;
+  background: radial-gradient(circle at 38% 30%, #2b4752, #0e2833);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px #12212988,
+    0 4px 8px #08161e69;
+}
+#winter .directions button svg {
+  width: 27px;
+  height: 27px;
+  transform: rotate(var(--turn, 0rad)) scaleY(var(--mirror, 1));
+}
+#winter .directions [data-cmd="dir-advance"] {
+  color: var(--amber);
+}
+#winter .directions [data-cmd="dir-fallback"] {
+  color: #d7e5ea;
+}
+#winter .directions [data-cmd="dir-leftFlank"] {
+  --mirror: -1;
+}
+#winter .directions [data-cmd="dir-defend"] {
+  color: #172e35;
+  background: var(--ice);
+  border-color: #142930;
+}
+#winter .directions button:hover:not(:disabled),
+#winter .directions button:focus-visible {
+  background: #f4cd79;
+  color: #152931;
+}
+@media (max-width: 620px), (max-height: 500px) {
+  #winter .directions button {
+    width: 37px;
+    height: 37px;
+  }
+  #winter .directions button svg {
+    width: 24px;
+    height: 24px;
+  }
+}

@@ -1,3 +1,4 @@
+import { sectors } from "./routes.js";
 import { blastDamage, topple } from "./blowdown.js";
 import { plumePass } from "./bursts.js";
 import { snow } from "./snow.js";
@@ -143,6 +144,26 @@ void main(){
     float scar=smoothstep(.16,.91,vLocal.y+.87*(rough-.5)+.57*(1.-n.y));
     albedo=mix(albedo,vec3(.36,.321,.28)*(.52+rough),scar);
     ao*=1.-.33*scar;
+    // Worn boards and muddy verges are part of the cut itself.
+    vec2 local=xz-vec2(${sectors.F2.at[0]}.,${sectors.F2.at[1]}.);
+    if(abs(local.x)<36.&&abs(local.y)<124.){
+      float t=local.y, side=sign(local.x);
+      float u=local.x-side*(21.+5.25*sin(t*.097+side)+2.*sin(t*.177));
+      float trench=(1.-smoothstep(1.66,2.52,abs(u)+.32*(variation-1.)))*
+        smoothstep(8.,11.,abs(t))*(1.-smoothstep(115.,119.,abs(t)));
+      float v=3.78*t+.04*u+.013*(grain.b-.5);
+      float row=floor(v);
+      float rim=abs(fract(v)-.5);
+      float timber=(1.-smoothstep(.415,.49,rim))*(1.-smoothstep(.83,.88,abs(u)+.12*hash(vec2(row,side))));
+      timber*=1.-smoothstep(.035,.12,uMetres);
+      float fibre=noise(vec2(u*2.,t*96.));
+      vec3 wood=vec3(.39,.30,.218)*(.61+.41*hash(vec2(row,3.))+.23*fibre+.19*rough);
+      float pin=length(vec2(abs(u)-.61,(fract(v)-.5)*.24));
+      wood*=.63+.37*smoothstep(.011,.026,pin);
+      vec3 dirt=vec3(.24,.194,.155)*(.58+.44*rough+.21*variation);
+      albedo=mix(albedo,mix(dirt,wood,timber),trench);
+      ao*=1.-trench*(.09+.34*smoothstep(1.,1.61,abs(u)));
+    }
  }else if(uSpan<245.){
     float deck=0.,nearest=1e8;
     if(vehicle)for(int i=0;i<8;i++){

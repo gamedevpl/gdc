@@ -122,9 +122,9 @@ function projectedGrid(cam) {
   );
 }
 function paint(c, state, cam) {
-  const { op, stroke, hover, mode } = state;
+  const { op, directions, hover, mode } = state;
   const corners = projectedGrid(cam);
-  const hovered = cellAt(stroke?.points.at(-1) ?? hover ?? []);
+  const hovered = cellAt(hover ?? []);
   const compact = (cellHeight * cam.height) / cam.span < 55;
   for (const k of keys) {
     const { row: j, col: i, front, center } = sectors[k];
@@ -136,7 +136,7 @@ function paint(c, state, cam) {
     c.fillStyle = owner === "red" ? "#f1573e4f" : owner === "blue" ? "#058b7951" : front ? "#ffffff05" : "#19364820";
     c.fill();
     if (selected || over) {
-      c.fillStyle = stroke ? "#ffcd6140" : "#94fff53a";
+      c.fillStyle = directions && selected ? "#ffcd6140" : "#94fff53a";
       c.fill();
     }
     c.lineWidth = 1;
@@ -147,7 +147,7 @@ function paint(c, state, cam) {
       c.lineWidth = selected || over ? 3 : 1.55;
       c.stroke();
       if (selected || over) {
-        c.strokeStyle = over && stroke ? gold : mint;
+        c.strokeStyle = selected && directions ? gold : mint;
         c.lineWidth = 1.6;
         c.stroke();
       }
@@ -172,7 +172,7 @@ function paint(c, state, cam) {
       c.fillRect(a - 13, b + 13, (26 * Math.abs(control)) / 40, 3);
     }
   }
-  if (stroke) {
+  if (directions) {
     c.save();
     for (const key of keys) {
       if (op.orders[key].owner !== "red") continue;
@@ -210,7 +210,7 @@ function paint(c, state, cam) {
   }
 }
 export function tactical(c, state, groups, time) {
-  const { op, drone: cam, stroke } = state;
+  const { op, drone: cam, directions } = state;
   const project = (p) => cam.screen(...p);
   const small = (cam.height * cellWidth) / cam.span < 56;
   if (state.mode !== "aim") paint(c, state, cam);
@@ -265,7 +265,7 @@ export function tactical(c, state, groups, time) {
       if (t[name])
         token(c, x + (name === "blue" ? shift : -shift), y, name, op.orders[k].stance, t[name], t.here[name], small);
   }
-  if (!stroke) {
+  if (!directions) {
     const eta = op.status(op.selected).eta;
     if (eta) {
       const [x, y] = project(sectors[op.selected].center);
@@ -279,5 +279,4 @@ export function tactical(c, state, groups, time) {
   }
   flag(c, project(hq), mint);
   flag(c, project(west), red);
-  if (stroke && stroke.points.length) route(c, stroke.points.map(project), gold, 4, time);
 }

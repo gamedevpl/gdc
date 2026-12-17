@@ -1,91 +1,12 @@
-import { detour } from "./hamlets.js";
-import { sectors, convoyPoint, distance } from "./routes.js";
+import { trenchSlot, trenchPath, nearTrench } from "./trench.js";
+import { groundFor, walkTo } from "./navigation.js";
+import { convoyPoint, distance } from "./routes.js";
 import { smoothstep, clamp } from "./gl-utils.js";
 
+import { post } from "./posts.js";
+export { post, facing } from "./posts.js";
 const { cos, sin, atan2, PI, min, max, floor } = Math;
-const sites = {
-  // Positions relative to the junction, in metres. Leave the carriageway clear.
-  G5: {
-    blue: [
-      [15, -14],
-      [44, 23],
-      [66, -34],
-      [29, 55],
-      [82, -9],
-      [74, 71],
-      [41, -76],
-      [87, 32],
-      [114, -56],
-      [99, 8],
-      [124, 78],
-      [74, -103],
-    ],
-    red: [
-      [-52, 8],
-      [-82, -31],
-      [-49, 49],
-      [-112, 35],
-      [-101, -11],
-      [-63, -70],
-      [-72, 91],
-      [-124, -52],
-      [-119, 72],
-      [-152, 4],
-      [-14, -99],
-      [-104, 119],
-    ],
-  },
-  E8: {
-    blue: [
-      [24, 17],
-      [72, -19],
-      [19, -56],
-      [62, 29],
-      [90, 63],
-      [49, -88],
-    ],
-    red: [
-      [-56, -35],
-      [-72, 22],
-      [-86, -70],
-      [-30, 65],
-      [-123, 12],
-      [-82, 97],
-    ],
-  },
-};
-const forward = [
-  [-9, -25],
-  [-14, 16],
-  [-6, 46],
-  [-6, -58],
-  [-23, -77],
-  [-19, 79],
-];
-export const facing = (side) => (side === "blue" ? 1 : -1);
-export function post(key, side, index) {
-  const [x, z] = sectors[key].at,
-    sign = facing(side);
-  const place = index >= 60 ? forward[index - 60] : sites[key]?.[side][index];
-  let [u, v] = place || [
-    sign * (65 + index * 5 + sin(index * 7) * 24),
-    (index % 2 ? 1 : -1) * (26 + index * 5 + 13 * cos(index)),
-  ];
-  if (key === "F2" && index < 12) {
-    v = [-18, 25, -49, 55, 77, -88, -36, 42, -69, 95, 13, -104][index];
-    u = sign * (21 + 5.25 * sin(v * 0.097 + sign) + 2 * sin(v * 0.177));
-  }
-  if (!place && key !== "F2") {
-    // Keep outlying sections in loose knots along the field boundaries.
-    const sectorSeed = sectors[key].col * 11 + sectors[key].row * 7 + sign;
-    const a = sectorSeed + index * 2.39;
-    u = sign * (26 + Math.abs(46 * sin(a)) + 8 * (index % 4) + 5 * floor(index / 6));
-    v = sin(a * 0.71) * 76 + cos(7 * a) * 18;
-  }
-  return { x: x + u, z: z + v, sign, yaw: 0.5 * sin(4 * index + sign), type: (index + (sign > 0 ? 1 : 0)) % 4 };
-}
-
-function route(g, i) {
+function route(g, i, field, claimed) {
   const vehicle = convoyPoint(g, 0, floor(i / 8)),
     c = cos(vehicle.yaw),
     s = sin(vehicle.yaw);
@@ -96,8 +17,10 @@ function route(g, i) {
     seed = i + g.id * 41;
   const lane = (j - 1.5) * 2.12 + 0.36 * sin(seed * 4.8);
   const behind = site.sign * (0.08 + 1.12 * (j % 2) + 0.32 * sin(seed));
-  const gx = site.x + sin(site.yaw) * lane + behind,
-    gz = site.z + cos(site.yaw) * lane;
+  const [gx, gz] =
+    g.to === "F2" && index < 12
+      ? trenchSlot(site.sign, index, j)
+      : [site.x + sin(site.yaw) * lane + behind, site.z + cos(site.yaw) * lane];
   // Split around the hull. The section bound for the leftmost post
   // takes the left verge even when both posts lie on the same flank.
   const partner = post(g.to, g.side, index ^ 1);
@@ -117,8 +40,12 @@ function route(g, i) {
   }
   function to(p, speed, pause = 0) {
     if (path.length < 4) return step(p, speed, pause);
-    const points = detour(g.to, path.at(-1).p, p);
-    for (const v of points) step(v, speed, v === points.at(-1) ? pause : 0);
+    const from = path.at(-1).p;
+    const points = g.to === "F2" ? trenchPath(from, p) : [p];
+    for (const goal of points) {
+      const route = walkTo(field, path.at(-1).p, goal, goal === points.at(-1) && !pause ? claimed : null);
+      for (const v of route) step(v, speed, v === route.at(-1) && goal === points.at(-1) ? pause : 0);
+    }
   }
   const pace = 3.63 + 0.59 * sin(5.4 * seed);
   to(relative(-2.44, exit), 1);
@@ -131,13 +58,12 @@ function route(g, i) {
   const bounds = Math.ceil(stride / 27);
   for (let n = 1; n < bounds; n++) {
     const u = n / bounds;
-    to(
-      [ax + (gx - ax) * u, az + (gz - az) * u + sin(PI * u) * side * (5 + (index % 4) * 3)],
-      pace,
-      1.3 + ((n + j) % 2) * 2.4,
-    );
+    const middle = [ax + (gx - ax) * u, az + (gz - az) * u + sin(PI * u) * side * (5 + (index % 4) * 3)];
+    if (g.to === "F2" && nearTrench(...middle, 7)) continue;
+    to(middle, pace, 1.3 + ((n + j) % 2) * 2.4);
   }
   to([gx, gz], pace);
+  claimed.push(path.at(-1).p);
   const id = g.id * 32 + i + (g.side === "red" ? 512 : 0);
   return {
     id,
@@ -150,36 +76,47 @@ function route(g, i) {
     approach: path.length,
   };
 }
-export function dismount(g) {
-  g.members = Array.from({ length: g.seats }, (_, i) => ({ ...route(g, i), delay: 0, halt: false }));
+export function dismount(g, impacts = [], claimed = []) {
+  const field = groundFor(impacts);
+  g.members = Array.from({ length: g.seats }, (_, i) => ({ ...route(g, i, field, claimed), delay: 0, halt: false }));
 }
-const progress = (m, age, f) => min(m.walk, age - m.start - m.delay + (m.halt ? 0 : f));
-export function boardingTime(g, now) {
+const progress = (m, age, f) => min(m.walk, age - m.start - m.delay + (m.halt || m.yielding ? 0 : f));
+export function boardingTime(g, now, fraction = 0) {
   if (!g.members) return 0;
   return Math.ceil(
-    1 + Math.max(0, ...g.members.map((m, i) => (g.dead.includes(i) ? 0 : progress(m, now - g.arrived, 0)))),
+    1 +
+      fraction +
+      Math.max(0, ...g.members.map((m, i) => (g.dead.includes(i) ? 0 : progress(m, now - g.arrived, fraction)))),
   );
 }
-export function recall(g, now) {
-  g.boarding = boardingTime(g, now);
+export function recall(g, now, fraction = 0) {
+  g.boarding = boardingTime(g, now, fraction);
   for (const [i, m] of g.members.entries()) {
     if (g.dead.includes(i)) continue;
-    m.halt = false;
-    m.returnFrom = progress(m, now - g.arrived, 0);
+    m.turnFrom = locate(g, i, now + fraction)?.dir;
+    m.returnFrom = progress(m, now - g.arrived, fraction);
+    m.halt = m.yielding = false;
+    m.aim = m.watch = null;
   }
 
-  g.recall = now;
+  g.recall = now + fraction;
 }
 
 export function advanceTeam(g, now) {
   for (const m of g.members) {
     // Drop a completed foray. A later withdrawal must not retrace it.
-    if (m.post === m.home && m.path.length > m.approach && progress(m, now - g.arrived, 0) >= m.walk) {
+    if (
+      m.post === m.home &&
+      m.path.length > m.approach &&
+      distance(m.path.at(-1).p, m.path[m.approach - 1].p) < 0.01 &&
+      progress(m, now - g.arrived, 0) >= m.walk
+    ) {
       m.path.length = m.approach;
       m.walk = m.path.at(-1).end;
       m.delay = now - g.arrived - m.start - m.walk;
     }
-    if (m.halt) m.delay++;
+    if (m.halt || m.yielding) m.delay++;
+    m.yielding = false;
     m.halt = !!m.shock && now < m.shock.start + m.shock.hold;
   }
 }
@@ -206,25 +143,42 @@ export function locate(g, i, time) {
     z = az + (bz - az) * u;
   const settled = t >= m.walk,
     resting = ax === bx && az === bz;
-  const moving = !settled && !resting && (!m.halt || g.back);
-  const aimed = m.aim && time - m.aim.at < 1.6;
+  const moving = !settled && !resting && (!(m.halt || m.yielding) || g.back);
   const look = m.sign > 0 ? PI : 0;
-  let dir = moving
-    ? atan2(az - bz, bx - ax) + (g.back ? PI : 0)
-    : aimed
-      ? m.aim.dir
-      : look + 0.18 * sin(m.id * 4 + time * 0.41);
-  // Look into the next turn before changing direction at a waypoint.
-  if (moving && k + 1 < path.length && !aimed) {
-    const next = path[k + 1].p;
-    const target = next[0] === bx && next[1] === bz ? look : atan2(bz - next[1], next[0] - bx);
-    const turn = target + (g.back ? PI : 0) - dir;
-    dir += atan2(sin(turn), cos(turn)) * smoothstep(max(start, end - 0.33), end, t);
+  const idle = look + 0.29 * sin(m.id * 4 + time * 0.41) + 0.29 * sin(m.id * 17);
+  const rotate = (a, b, u) => a + atan2(sin(b - a), cos(b - a)) * u;
+  const tangent = (j) => {
+    if (j < 1 || j >= path.length) return idle;
+    const p = path[j - 1].p,
+      q = path[j].p;
+    return distance(p, q) < 0.001 ? idle : atan2(p[1] - q[1], q[0] - p[0]) + (g.back ? PI : 0);
+  };
+  // Ease through both ends of a turn, including stops, short nav steps
+  // and reversing along a path. A pinned runner keeps facing the same way.
+  let dir = tangent(k);
+  if (t < start + 0.24 && k > 1) dir = rotate(tangent(k - 1), dir, smoothstep(start - 0.24, start + 0.24, t));
+  if (t > end - 0.24 && k + 1 < path.length) dir = rotate(dir, tangent(k + 1), smoothstep(end - 0.24, end + 0.24, t));
+  const stop = g.back ? 0 : smoothstep(m.walk - 0.27, m.walk, t);
+  dir = rotate(dir, idle, stop);
+  if (g.back && Number.isFinite(m.turnFrom)) dir = rotate(m.turnFrom, dir, smoothstep(0, 0.41, time - g.recall));
+  if (!moving && m.watch && !g.back) {
+    const age = time - m.watch.at;
+    const watch = rotate(m.watch.from, m.watch.dir, smoothstep(0, 0.68, age));
+    dir = rotate(dir, watch, 1 - smoothstep(4, 6, age));
+  }
+  const aimAge = m.aim ? time - m.aim.at : Infinity;
+  const aim = !g.back && !moving && aimAge < 3.6 ? 1 - smoothstep(2.4, 3.6, aimAge) : 0;
+  if (aim) {
+    const facing = rotate(m.aim.from, m.aim.dir, smoothstep(0, 0.24, aimAge));
+    dir = rotate(dir, facing, aim);
   }
   const duck = 1 - smoothstep(0.15, 1.14, t);
-  const pace = moving ? 1 : 0;
-  const brace = settled || m.halt ? 1 : resting ? smoothstep(0, 0.27, min(t - start, end - t)) : 0;
-  const kneel = moving ? 0 : aimed ? 0.26 : brace * (0.87 + 0.13 * sin(time * 1.28 + m.id));
+  const pace = moving ? 1 - stop : 0;
+  const brace = m.halt ? 1 : resting ? smoothstep(0, 0.27, min(t - start, end - t)) : stop;
+  // Offset each lookout's brief rise above cover.
+  const scan = sin(time * 0.95 + m.id * 37);
+  const observe = settled && !m.halt ? smoothstep(0.62, 0.97, scan) : 0;
+  const kneel = brace * ((1 - aim) * (0.88 + 0.1 * sin(time * 1.28 + m.id) - 0.55 * observe) + 0.22 * aim);
   return {
     id: m.id,
     x,
@@ -233,7 +187,8 @@ export function locate(g, i, time) {
     duck,
     pace,
     kneel,
-    phase: t * 12.7 + i,
+    scan: (1 - aim) * (0.17 + 0.16 * observe) * sin(m.id * 13 + 1.3 * time),
+    phase: (g.back ? 2 * m.returnFrom - t : t) * 12.7 + i + (settled ? 0.59 * sin(time * 1.75 + i) : 0),
     stride: clamp(((Math.hypot(bx - ax, bz - az) / max(0.001, end - start)) * PI) / 25.4, 0.22, 0.46),
     settled,
     ready: t > 2.65 && !g.back,
@@ -244,14 +199,18 @@ export function locate(g, i, time) {
 }
 
 // A rear section can move into an abandoned position without replaying the dismount.
-export function relocate(troops, index, now) {
+export function relocate(troops, index, now, impacts = []) {
+  const field = groundFor(impacts),
+    claimed = [];
   for (const { g, i, m } of troops) {
     const site = post(g.to, g.side, index);
     const lane = ((i % 4) - 1.5) * 2.1;
     const goal =
       index === m.home
         ? m.path[m.approach - 1].p
-        : [site.x + sin(site.yaw) * lane + site.sign * (i % 2), site.z + cos(site.yaw) * lane];
+        : g.to === "F2" && index < 12
+          ? trenchSlot(site.sign, index, i % 4)
+          : [site.x + sin(site.yaw) * lane + site.sign * (i % 2), site.z + cos(site.yaw) * lane];
     // A counter-order can arrive in the middle of a bound. Retain the
     // travelled portion for recall, without jumping to the old destination.
     const t = progress(m, now - g.arrived, 0);
@@ -265,11 +224,42 @@ export function relocate(troops, index, now) {
     m.delay = now - g.arrived - m.start - m.walk;
     m.walk += 0.3 + (i % 4) * 0.69;
     m.path.push({ p: start, end: m.walk });
-    for (const p of detour(g.to, start, goal)) {
-      m.walk += distance(m.path.at(-1).p, p) / 3.9;
-      m.path.push({ p, end: m.walk });
-    }
+    for (const q of g.to === "F2" ? trenchPath(start, goal) : [goal])
+      for (const p of walkTo(field, m.path.at(-1).p, q, q === goal ? claimed : null)) {
+        m.walk += distance(m.path.at(-1).p, p) / 3.9;
+        m.path.push({ p, end: m.walk });
+      }
+    claimed.push(m.path.at(-1).p);
+    m.aim = m.watch = null;
     m.post = index;
     m.shifted = now;
+  }
+}
+
+// Predict the next second at a crossing. One runner gives way only
+// when stopping actually leaves the other's path clear.
+export function makeRoom(team, now) {
+  const moving = team.filter((t) => t.a.pace > 0.3 && t.a.ramp === 0);
+  if (moving.length < 2) return;
+  const path = (t) => (t.preview ??= [0.2, 0.4, 0.6, 0.8, 0.99].map((dt) => locate(t.g, t.i, now + dt)));
+  const gap = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+  for (let i = 0; i < moving.length; i++) {
+    const first = moving[i];
+    for (let j = i + 1; j < moving.length; j++) {
+      const second = moving[j];
+      if (first.m.yielding || second.m.yielding || gap(first.a, second.a) > 81) continue;
+      const left = path(first),
+        right = path(second);
+      if (!left.some((p, k) => gap(p, right[k]) < 0.64 ** 2)) continue;
+      for (const [runner, other] of [
+        [second, left],
+        [first, right],
+      ]) {
+        if (now - runner.m.lastWait < 3 || other.some((p) => gap(p, runner.a) < 0.82 ** 2)) continue;
+        runner.m.yielding = true;
+        runner.m.lastWait = now;
+        break;
+      }
+    }
   }
 }

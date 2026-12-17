@@ -1,7 +1,11 @@
+import { Ground, groundFor, walkTo, clear } from "../docs/src/entries/winter-command/navigation.js";
+import { worldGeometry, height } from "../docs/src/entries/winter-command/landscape.js";
+import { visible } from "../docs/src/entries/winter-command/contact-fire.js";
+import { trenchSlot, wallContact } from "../docs/src/entries/winter-command/trench.js";
 import { cellAt, front, goal, sectors } from "../docs/src/entries/winter-command/routes.js";
 import { blastDamage, topple } from "../docs/src/entries/winter-command/blowdown.js";
 import test from "node:test";
-import { locate } from "../docs/src/entries/winter-command/positions.js";
+import { advanceTeam, locate, makeRoom } from "../docs/src/entries/winter-command/positions.js";
 import { dangerClose, pattern } from "../docs/src/entries/winter-command/battery.js";
 import { position } from "../docs/src/entries/winter-command/audio.js";
 import assert from "node:assert/strict";
@@ -668,4 +672,152 @@ test("the entire command area stays above the bottom controls on short screens",
       assert.ok(x > 0 && x < w && y >= 48 && y < h - (h <= 500 ? 68 : 86), key + " at " + w + "×" + h);
     }
   }
+});
+
+test("sector orders move every assigned group and respect facing and limits", () => {
+  for (const [command, dest] of Object.entries({ advance: "F5", fallback: "H5", rightFlank: "G4", leftFlank: "G6" })) {
+    const op = new Operation();
+    op.command("add", "G5", "support");
+    op.command("start");
+    op.advance(345);
+    const before = op.status("G5"),
+      spare = op.available.length;
+    assert.equal(op.command("direction", "G5", command), true);
+    assert.equal(op.selected, dest);
+    assert.equal(op.status(dest).stance, command === "fallback" ? "hold" : "push");
+    assert.equal(op.status(dest).inbound, before.line + before.support);
+    assert.equal(op.status("G5").line, 0);
+    assert.equal(op.available.length, spare);
+    assert.ok(op.blue.filter((g) => g.transfer?.key === dest).every((g) => g.boarding > 0));
+    if (command === "rightFlank") {
+      op.advance(160);
+      assert.equal(op.status(dest).inbound, 0);
+      assert.ok(op.status(dest).front > 0);
+    }
+  }
+  const op = new Operation();
+  assert.equal(op.command("direction", "G5", "spin"), false);
+  assert.equal(op.command("direction", "B6", "advance"), false);
+  assert.ok(op.command("objective", "A4", "hold"));
+  assert.equal(op.command("direction", "A4", "advance"), false);
+  assert.equal(op.status("A4").line, 24);
+});
+test("turning back while boarding restores the original post without a teleport", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345.4);
+  const g = op.blue.find((g) => g.to === "G5");
+  const slot = g.members.findIndex((m, i) => !g.dead.includes(i) && locate(g, i, 345.4)?.settled);
+  assert.ok(slot >= 0);
+  assert.ok(op.command("direction", "G5", "advance"));
+  op.advance(3);
+  const a = locate(g, slot, 348.4);
+  assert.ok(op.command("direction", "F5", "fallback"));
+  const b = locate(g, slot, 348.4);
+  assert.equal(g.back, false);
+  assert.equal(g.transfer, null);
+  assert.ok(Math.hypot(a.x - b.x, a.z - b.z) < 0.001);
+});
+test("trench walkways support the entire section and leave gaps passable", () => {
+  const field = new Ground();
+  for (const sign of [-1, 1])
+    for (let i = 0; i < 12; i++) {
+      for (let j = 0; j < 4; j++) {
+        const [x, z] = trenchSlot(sign, i, j);
+        assert.ok(!field.blocked(x, z), [sign, i, j, x, z].join(" "));
+        const h = height(x, z);
+        assert.ok(Math.abs(height(x - 0.45, z) - h) < 0.14 && Math.abs(height(x + 0.45, z) - h) < 0.14);
+        const p = [x, h, z];
+        wallContact(p, p.slice(), 0.2);
+        assert.equal(p[0], x);
+      }
+    }
+});
+test("the same trunk diverts foot traffic and blocks fire until it falls", () => {
+  const field = new Ground();
+  const [x, , z] = worldGeometry().trees.find(([x, , z, h]) => x > 2000 && z > 1000 && x < 5000 && z < 2000 && h > 7);
+  const a = [x - 3, z],
+    b = [x + 3, z];
+  const canSee = () => visible({ x: x - 3, z, kneel: 0 }, { x: x + 3, z, kneel: 0 }, field);
+  assert.equal(canSee(), false);
+  const path = walkTo(field, a, b);
+  assert.ok(path.length > 1);
+  assert.deepEqual(path.at(-1), b);
+  for (const [i, p] of path.entries()) assert.ok(clear(field, i ? path[i - 1] : a, p));
+  field.impacts.push({ points: [{ x, z }], time: 1 });
+  assert.ok(canSee());
+  assert.deepEqual(walkTo(field, a, b), [b]);
+  assert.equal(new Ground().blocked(x, z), true);
+});
+test("parked transports block movement and sight, leaving releases the route", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(320);
+  const g = op.blue.find((g) => g.to === "G5");
+  const field = groundFor(op.impacts);
+  const { x, z } = convoyPoint(g);
+  assert.ok(field.blocked(x, z));
+  assert.ok(field.top(x, z) > height(x, z) + 1.8);
+  op.command("withdraw", "G5");
+  op.advance(g.boarding + 4);
+  assert.equal(field.blocked(x, z), false);
+});
+test("F2 paths stay in the passages through repeated advances and withdrawals", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(285);
+  const previous = new Map();
+  let samples = 0;
+  for (let i = 0; i < 1500; i++) {
+    if (i % 200 === 0) op.command("stance", "F2", i % 400 === 0 ? "push" : "hold");
+    op.advance(0.2);
+    for (const g of op.forces.filter((g) => g.to === "F2" && g.members))
+      for (let n = 0; n < g.seats; n++) {
+        const a = locate(g, n, op.time + Math.max(0, op.fraction));
+        if (!a) continue;
+        const p = [a.x, 0, a.z],
+          old = previous.get(a.id);
+        wallContact(p, p.slice(), 0.18);
+        assert.equal(a.x, p[0]);
+        if (old?.i === i - 1) assert.ok(Math.hypot(old.x - a.x, old.z - a.z) < 0.96);
+        previous.set(a.id, { i, x: a.x, z: a.z });
+        samples++;
+      }
+  }
+  assert.ok(samples > 20000);
+});
+
+test("at a crossing only one runner yields and then resumes without skipping ahead", () => {
+  const members = [
+    [
+      [-14, 0],
+      [6, 0],
+    ],
+    [
+      [0, -14],
+      [0, 6],
+    ],
+  ].map(([a, b], id) => ({
+    id,
+    start: 0,
+    delay: 0,
+    walk: 5,
+    approach: 2,
+    path: [
+      { p: a, end: 0 },
+      { p: b, end: 5 },
+    ],
+  }));
+  const g = { members, dead: [], arrived: 0 };
+  const team = members.map((m, i) => ({ m, g, i, a: locate(g, i, 3) }));
+  makeRoom(team, 3);
+  assert.equal(team.filter((t) => t.m.yielding).length, 1);
+  const { i, a } = team.find((t) => t.m.yielding);
+  assert.equal(locate(g, i, 3.5).pace, 0);
+  assert.equal(locate(g, 1 - i, 3.5).pace, 1);
+  advanceTeam(g, 4);
+  const start = locate(g, i, 4),
+    next = locate(g, i, 4.5);
+  assert.equal(Math.hypot(start.x - a.x, start.z - a.z), 0);
+  assert.equal(Math.hypot(next.x - a.x, next.z - a.z), 2);
 });

@@ -130,6 +130,7 @@ export function fall(body, floor, state) {
       const p = joints[i],
         prev = previous[i],
         r = radii[i];
+      state.wallContact?.(p, prev, r);
       let ground = floor(p[0], p[2]) + r;
       const dx = p[0] - state.x,
         dz = p[2] - APC[2],

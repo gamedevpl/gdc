@@ -28,6 +28,9 @@ const shell = (x, y, s) =>
   fill("M0 0Q5 5 5 12V28H-5V12Q-5 5 0 0M-5 30H5V34H-5Z") +
   '<path fill="#13252b" d="M-5 10H5V12H-5Z"/></g>';
 const symbols = {
+  advance: fill("M5 19H26V9L45 24 26 39V29H5Z") + line("M5 11H17M5 37H17", 2),
+  fallback: line("M7 15L17 24 7 33M20 15L30 24 20 33M39 10V38", 4),
+  flank: line("M6 38V28Q6 16 19 16H39M30 7L40 16 30 25", 4),
   inspect: disc(20, 19, 13, 3.8) + line("M30 29L43 42", 5) + line("M14 19H26M20 13V25", 2.5),
   shield: line("M24 4L40 10V22Q40 35 24 44Q8 35 8 22V10Z", 3.3) + fill("M24 10L35 14V22Q34 32 24 38Z", 0.66),
   push: fill("M21 5H30L14 24L30 43H21L5 24ZM37 5H46L30 24L46 43H37L21 24Z"),

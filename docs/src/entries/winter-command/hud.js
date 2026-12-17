@@ -1,8 +1,15 @@
+import { headings, neighbor, sectors } from "./routes.js";
+import { overview } from "./command-map.js";
 import { icon } from "./symbols.js";
 import { goal, clock } from "./operation.js";
 import { loads, canLoad, fireDelay, dangerClose, pattern } from "./battery.js";
 
 const words = {
+  "dir-advance": ["Naprzód", "Advance"],
+  "dir-fallback": ["Cofnij", "Fall back"],
+  "dir-leftFlank": ["Lewa flanka", "Left flank"],
+  "dir-rightFlank": ["Prawa flanka", "Right flank"],
+  "dir-defend": ["Broń tutaj", "Hold here"],
   inspect: ["Zbliżenie", "Inspect"],
   blocked: ["Zatrzymani w", "Stopped at"],
   failed: ["Brak wolnej piechoty lub czasu na dojazd", "No spare infantry or time to reach this sector"],
@@ -105,6 +112,12 @@ export function mountHud(host, dispatch) {
  </div>
  <div class="flight plate">${button("map")}<div class="alt">${icon("drone")}<span></span><i></i><b></b></div>${button("plus") + button("minus")}</div>
 
+ <div class="directions" hidden>${
+   button("dir-defend", "shield") +
+   Object.keys(headings)
+     .map((id) => button("dir-" + id, id.endsWith("Flank") ? "flank" : id))
+     .join("")
+ }</div>
  <div class="rail"></div><div class="banner" role="status" hidden></div><div class="tip" hidden></div>`;
     tip = find(".tip");
     mode = null;
@@ -145,6 +158,31 @@ export function mountHud(host, dispatch) {
     host.audio.unlock();
     dispatch(b.dataset.cmd);
   });
+  function compass(state, stats) {
+    const { op, drone, mode, help } = state;
+    const ring = find(".directions");
+    if (!overview(drone) || op.finished || !(stats.line || stats.support)) state.directions = false;
+    ring.hidden = !state.directions || mode !== "normal" || help;
+    if (ring.hidden) return;
+    const k = op.selected;
+    const [x, y] = drone.screen(...sectors[k].center);
+    ring.style.left = x + "px";
+    ring.style.top = y + "px";
+    label(btn("dir-defend"), word("dir-defend") + " · " + k);
+    for (const id of Object.keys(headings)) {
+      const dest = neighbor(k, id),
+        b = btn("dir-" + id);
+      b.hidden = !dest;
+      if (!dest) continue;
+      label(b, word("dir-" + id) + " · " + dest);
+      const [u, v] = drone.screen(...sectors[dest].center);
+      const angle = Math.atan2(v - y, u - x);
+      const r = Math.max(45, Math.min(86, Math.hypot(u - x, v - y) * 0.63));
+      b.style.left = r * Math.cos(angle) + "px";
+      b.style.top = r * Math.sin(angle) + "px";
+      b.style.setProperty("--turn", angle + "rad");
+    }
+  }
   function update(state, locale) {
     const { op, drone, mode: panel, rounds, target, help } = state;
     if (lang !== locale) {
@@ -177,6 +215,7 @@ export function mountHud(host, dispatch) {
     const selected = op.selected,
       order = op.orders[selected];
     const stats = op.status(selected);
+    compass(state, stats);
     text(find(".beacons"), op.owned + "/" + goal);
     const total = (role) => op.available.filter((g) => !role || g.role === role).reduce((s, g) => s + g.strength, 0);
     const banner = find(".banner");

@@ -15,7 +15,7 @@ export function createEntry(gl, host) {
   const state = {};
   let world, hud, controller, previous, time, lastBlast, style;
   function close() {
-    Object.assign(state, { mode: "normal", target: null, hover: null, help: false, stroke: null, failedUntil: 0 });
+    Object.assign(state, { mode: "normal", target: null, hover: null, help: false, directions: false, failedUntil: 0 });
   }
   function reset(opening = false) {
     sound.reset();
@@ -37,6 +37,7 @@ export function createEntry(gl, host) {
   function action(id, value) {
     const { op, drone } = state;
     const k = op.selected;
+    state.directions = false;
     if (id === "close") return close();
     if (id === "help") {
       state.help = !state.help;
@@ -64,12 +65,11 @@ export function createEntry(gl, host) {
       return action(state.mode === "aim" ? "load" + loads[n] : ["hold", "push", "units"][n]);
     }
     if (op.finished) return;
-    if (id === "march" && value) {
-      const { key, from, via } = value;
-      if (op.command("march", key, { from, via })) {
-        op.command("select", key);
-        state.failedUntil = 0;
-      } else state.failedUntil = performance.now() + 2400;
+    if (id.startsWith("dir-")) {
+      const heading = id.slice(4);
+      const ok = heading === "defend" ? op.command("objective", k, "hold") : op.command("direction", k, heading);
+      state.failedUntil = ok ? 0 : performance.now() + 2400;
+      state.hover = null;
       host.requestHudRefresh();
       return;
     }
@@ -198,6 +198,7 @@ export function createEntry(gl, host) {
           via: (g.transfer?.route ?? g.route)?.points ?? [],
           boarding: g.boarding,
         })),
+      directions: state.directions,
       blocked: op.blocked,
       pushing: op.orders[selected].stance === "push",
       drone: drone.debug(),

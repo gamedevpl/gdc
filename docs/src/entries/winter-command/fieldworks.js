@@ -1,5 +1,6 @@
+import { nearTrench } from "./trench.js";
 import { mulberry32 } from "./gl-utils.js";
-import { post } from "./positions.js";
+import { post } from "./posts.js";
 import { landmarks as keys, front, sectors } from "./routes.js";
 const { cos, sin, PI } = Math;
 
@@ -15,6 +16,7 @@ export function works(mesh, trees, craters, height, nearRoad) {
     if (!nearRoad(x, z, 7)) trees.push([x, height(x, z), z, h]);
   }
   function snag(x, z, h) {
+    if (nearTrench(x, z, 1)) return;
     const y = height(x, z),
       tilt = rnd() - 0.5;
     const trunk = (t) => [x + t * tilt, y + h * t, z + t * 0.42];
@@ -38,6 +40,7 @@ export function works(mesh, trees, craters, height, nearRoad) {
     }
   }
   function brokenFence(x, z, yaw, n) {
+    for (let i = 0; i < n; i++) if (nearTrench(x + cos(yaw) * i * 2.22, z - sin(yaw) * i * 2.22, 1)) return;
     const end = (i, h) => {
       const a = x + cos(yaw) * i * 2.22,
         b = z - sin(yaw) * i * 2.22;
@@ -125,6 +128,8 @@ export function works(mesh, trees, craters, height, nearRoad) {
 
         for (let j = -5; j <= 5; j++) {
           const t = j * 0.87;
+          const [px, , pz] = point(t, -1.47);
+          if (key === "F2" && nearTrench(px, pz, 1)) continue;
           if (type === 0) {
             add(
               "pad",

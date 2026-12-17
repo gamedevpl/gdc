@@ -1,0 +1,296 @@
+import { height, worldGeometry } from "./landscape.js";
+import { convoyPoint, distance } from "./routes.js";
+const { abs, min, max, floor, ceil, hypot } = Math;
+// A terrain tile stores sight and shoulder clearance separately. Only
+// tiles actually visited by a route or a sight line are rasterised.
+const size = 16,
+  step = 0.4,
+  n = 40;
+const key = (x, z) => x + z * 65536;
+const tile = (x, z) => key(floor(x / size), floor(z / size));
+const cell = (x, z) => floor(x / step) - n * floor(x / size) + n * (floor(z / step) - n * floor(z / size));
+let index;
+function objects() {
+  if (index) return index;
+  index = new Map();
+  function insert(o) {
+    const r = hypot(o.w, o.d) + 0.65;
+    for (let i = floor((o.x - r) / size); i <= floor((o.x + r) / size); i++)
+      for (let j = floor((o.z - r) / size); j <= floor((o.z + r) / size); j++) {
+        const k = key(i, j);
+        if (!index.has(k)) index.set(k, []);
+        index.get(k).push(o);
+      }
+  }
+  const scene = worldGeometry();
+  for (const [x, y, z, h] of scene.trees)
+    insert({ x, z, top: y + h * 0.86, c: 1, s: 0, w: 0.13, d: 0.13, radius: 10 - 0.14 * h, type: "tree" });
+  for (const batch of [scene.objects, scene.cover]) {
+    for (const [shape, data] of Object.entries(batch))
+      for (let i = 0; i < data.length; i += 16) {
+        const x = data[i + 3],
+          z = data[i + 11],
+          y = data[i + 7];
+        const half = (abs(data[i + 1]) + abs(data[i + 5]) + abs(data[i + 9])) * 0.5;
+        const ground = height(x, z);
+        if (y + half < ground + 0.32 || y - half > ground + 1.86) continue;
+        // Project the instance onto its longest horizontal axis, including
+        // horizontal timbers which are modelled along the local Y axis.
+        let c = 1,
+          s = 0,
+          longest = 0;
+        for (let j = i; j < i + 12; j += 4) {
+          const len = hypot(data[j], data[j + 2]);
+          if (len > longest) {
+            longest = len;
+            c = data[j] / len;
+            s = data[j + 2] / len;
+          }
+        }
+        let w = 0,
+          d = 0;
+        for (let j = i; j < i + 12; j += 4) {
+          w += abs(c * data[j] + s * data[j + 2]) * 0.5;
+          d += abs(c * data[j + 2] - s * data[j]) * 0.5;
+        }
+        const breakable = batch === scene.cover;
+        insert({
+          x,
+          z,
+          c,
+          s,
+          w,
+          d,
+          top: y + half,
+          radius: breakable ? 5.4 : 0,
+          type: breakable ? "cover" : w > 4 ? "house" : shape,
+        });
+      }
+  }
+  return index;
+}
+const fields = new WeakMap();
+export function groundFor(impacts) {
+  if (!fields.has(impacts)) fields.set(impacts, new Ground(impacts));
+  return fields.get(impacts);
+}
+export class Ground {
+  constructor(impacts = []) {
+    this.impacts = impacts;
+    this.tiles = new Map();
+    this.version = 0;
+    this.parked = new Map();
+  }
+  park(g) {
+    const hulls = [];
+    for (let i = 0; i < ceil(g.seats / 8); i++) {
+      const { x, z, yaw } = convoyPoint(g, 0, i);
+      hulls.push({ x, z, c: Math.cos(yaw), s: -Math.sin(yaw), w: 3.26, d: 1.47, top: height(x, z) + 2.05 });
+    }
+    this.parked.set(g, hulls);
+    this.invalidate(hulls);
+  }
+  leave(g) {
+    const hulls = this.parked.get(g);
+    if (!hulls) return;
+    this.parked.delete(g);
+    this.invalidate(hulls);
+  }
+  invalidate(hulls) {
+    for (const { x, z } of hulls)
+      for (const dx of [-5, 5]) for (const dz of [-5, 5]) this.tiles.delete(tile(x + dx, z + dz));
+  }
+  raster(x, z) {
+    const k = tile(x, z);
+    if (this.version !== this.impacts.length) {
+      // An impact can remove a piece extending across the edge of a tile.
+      for (const hit of this.impacts.slice(this.version))
+        for (const p of hit.points)
+          for (let i = -1; i <= 1; i++)
+            for (let j = -1; j <= 1; j++) this.tiles.delete(tile(p.x + i * size, p.z + j * size));
+      this.version = this.impacts.length;
+    }
+    if (this.tiles.has(k)) return this.tiles.get(k);
+    const a = floor(x / size) * size,
+      b = floor(z / size) * size;
+    const walk = new Uint8Array(n * n),
+      tops = new Float32Array(n * n);
+    const shapes = [...(objects().get(k) ?? [])];
+    for (const hulls of this.parked.values())
+      for (const h of hulls)
+        if (abs(h.x - a - size / 2) < size / 2 + 5 && abs(h.z - b - size / 2) < size / 2 + 5) shapes.push(h);
+    for (const o of shapes) {
+      if (
+        o.radius &&
+        this.impacts.some((hit) =>
+          hit.points.some((p) => abs(p.x - o.x) < o.radius && hypot(p.x - o.x, p.z - o.z) < o.radius),
+        )
+      )
+        continue;
+      const dx = o.w * abs(o.c) + o.d * abs(o.s) + 0.65,
+        dz = o.w * abs(o.s) + o.d * abs(o.c) + 0.65;
+      const i0 = max(0, floor((o.x - a - dx) / step)),
+        i1 = min(n - 1, floor((o.x - a + dx) / step));
+      const j0 = max(0, floor((o.z - b - dz) / step)),
+        j1 = min(n - 1, floor((o.z - b + dz) / step));
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          const u = a + (i + 0.5) * step - o.x,
+            v = b + (j + 0.5) * step - o.z;
+          const outside = max(abs(u * o.c + v * o.s) - o.w, abs(v * o.c - u * o.s) - o.d);
+          const pos = j * n + i;
+          if (outside < 0.38) walk[pos] = 1;
+          if (outside < 0.14) tops[pos] = max(tops[pos], o.top);
+        }
+    }
+    const field = { walk, tops };
+    this.tiles.set(k, field);
+    return field;
+  }
+  blocked(x, z) {
+    return this.raster(x, z).walk[cell(x, z)] === 1;
+  }
+  top(x, z) {
+    return this.raster(x, z).tops[cell(x, z)];
+  }
+}
+// A shoulder-width grid also keeps the path out of shell-hole lips.
+export function clear(field, a, b) {
+  // Visit every crossed cell, including glancing cuts past a corner.
+  const dx = b[0] - a[0],
+    dz = b[1] - a[1];
+  let i = floor(a[0] / step),
+    j = floor(a[1] / step);
+  const u = floor(b[0] / step),
+    v = floor(b[1] / step);
+  const sx = Math.sign(dx),
+    sz = Math.sign(dz);
+  const dtX = dx ? abs(step / dx) : Infinity,
+    dtZ = dz ? abs(step / dz) : Infinity;
+  let tx = dx ? ((i + (dx > 0 ? 1 : 0)) * step - a[0]) / dx : Infinity;
+  let tz = dz ? ((j + (dz > 0 ? 1 : 0)) * step - a[1]) / dz : Infinity;
+  let y = height(...a);
+  while (i !== u || j !== v) {
+    if (i !== u && (j === v || tx < tz)) {
+      i += sx;
+      tx += dtX;
+    } else {
+      j += sz;
+      tz += dtZ;
+    }
+    const x = center(i),
+      z = center(j);
+    if (field.blocked(x, z)) return false;
+    const h = height(x, z);
+    if (abs(h - y) > 0.45) return false;
+    y = h;
+  }
+  return true;
+}
+const center = (i) => (i + 0.5) * step;
+function empty(field, p, claimed) {
+  if (!field.blocked(...p) && !claimed?.some((q) => distance(q, p) < 0.96)) return p;
+  const i = floor(p[0] / step),
+    j = floor(p[1] / step);
+  for (let r = 1; r < 32; r++) {
+    let best = null,
+      score = Infinity;
+    for (let u = -r; u <= r; u++)
+      for (let v = -r; v <= r; v++) {
+        if (abs(u) !== r && abs(v) !== r) continue;
+        const q = [center(i + u), center(j + v)],
+          d = distance(p, q);
+        if (d >= score || field.blocked(...q) || claimed?.some((k) => distance(k, q) < 0.96)) continue;
+        best = q;
+        score = d;
+      }
+    if (best) return best;
+  }
+  return p;
+}
+function enqueue(heap, item) {
+  let i = heap.length;
+  while (i) {
+    const parent = (i - 1) >> 1;
+    if (heap[parent].rank <= item.rank) break;
+    heap[i] = heap[parent];
+    i = parent;
+  }
+  heap[i] = item;
+}
+function pop(heap) {
+  const result = heap[0],
+    last = heap.pop();
+  if (!heap.length) return result;
+  let i = 0;
+  while (i * 2 + 1 < heap.length) {
+    let j = i * 2 + 1;
+    if (heap[j + 1]?.rank < heap[j].rank) j++;
+    if (heap[j].rank >= last.rank) break;
+    heap[i] = heap[j];
+    i = j;
+  }
+  heap[i] = last;
+  return result;
+}
+// Weighted A* with local smoothing. An unreachable order stops at the
+// nearest reachable point instead of cutting through the obstacle.
+export function walkTo(field, start, point, claimed) {
+  const goal = empty(field, point, claimed);
+  if (clear(field, start, goal)) return [goal];
+  const begin = empty(field, start);
+  const queue = [],
+    best = new Map();
+  let nearest;
+  const targetX = floor(goal[0] / step),
+    targetZ = floor(goal[1] / step);
+  function visit(x, z, parent, cost) {
+    const id = key(x, z);
+    if ((best.get(id) ?? Infinity) <= cost) return;
+    const p = [center(x), center(z)];
+    if (field.blocked(...p)) return;
+    const y = height(...p);
+    if (parent) {
+      const rise = abs(y - parent.y);
+      if (rise > 0.45) return;
+      cost += rise * 0.85;
+      if ((best.get(id) ?? Infinity) <= cost) return;
+    }
+    const h = distance(p, goal);
+    const node = { x, z, p, y, id, parent, cost, h, rank: cost + 1.18 * h };
+    best.set(id, cost);
+    enqueue(queue, node);
+  }
+  visit(floor(begin[0] / step), floor(begin[1] / step), null, 0);
+  for (let attempts = 0; queue.length && attempts < 6400; attempts++) {
+    const node = pop(queue);
+    if (node.cost > best.get(node.id)) continue;
+    if (!nearest || node.h < nearest.h) nearest = node;
+    const { x, z, cost } = node;
+    if (x === targetX && z === targetZ) break;
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++) {
+        if (!dx && !dz) continue;
+        if (dx && dz && (field.blocked(center(x + dx), center(z)) || field.blocked(center(x), center(z + dz))))
+          continue;
+        visit(x + dx, z + dz, node, cost + step * (dx && dz ? Math.SQRT2 : 1));
+      }
+  }
+  if (!nearest) return [start];
+  const path = [];
+  if (nearest.x === targetX && nearest.z === targetZ) path.push(goal);
+  for (let p = nearest; p; p = p.parent) path.push(p.p);
+  const out = [];
+  if (begin !== start) out.push(begin);
+  for (let i = path.length - 1; i >= 0; ) {
+    const anchor = out.at(-1) ?? start;
+    let j = i;
+    for (let test = i - 1; test >= 0; test--) {
+      if (clear(field, anchor, path[test])) j = test;
+      else if (test < j - 5) break;
+    }
+    if (distance(anchor, path[j]) > 0.001) out.push(path[j]);
+    i = j - 1;
+  }
+  return out.length ? out : [start];
+}

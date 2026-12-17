@@ -15,7 +15,7 @@ function glow(c, x, y, r, tint) {
   if (r < 0.5) return;
   const gradient = c.createRadialGradient(x, y, 0, x, y, r);
   gradient.addColorStop(0, tint);
-  gradient.addColorStop(1, "transparent");
+  gradient.addColorStop(1, tint === "#fff" ? "rgba(255,255,255,0)" : "transparent");
   c.fillStyle = gradient;
   c.fillRect(x - r, y - r, r * 2, r * 2);
 }
@@ -96,8 +96,8 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
       const speed = 0.042 + d * d * 0.17;
       const x = (((0.1271 * i + speed * time * 0.32 + 0.008 * sin(time + i) - drone.x * 0.001) % 1) + 1) % 1;
       const y = (((0.6111 * i + speed * time * 0.52 - drone.z * 0.002) % 1) + 1) % 1;
-      const r = (0.24 + d * d * d * 2.7) * min(1, 27 / drone.span);
-      c.globalAlpha = 0.27 + 0.49 * d;
+      const r = (0.23 + d * d * d * 1.65) * min(1, 27 / drone.span);
+      c.globalAlpha = 0.17 + 0.42 * d;
       glow(c, w * x, h * y, r * 1.93, "#fff");
     }
     c.globalAlpha = 1;

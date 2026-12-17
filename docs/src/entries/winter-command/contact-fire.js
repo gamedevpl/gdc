@@ -1,8 +1,8 @@
-import { hamlets, across } from "./hamlets.js";
+import { groundFor } from "./navigation.js";
 import { height } from "./landscape.js";
 import { sectors } from "./routes.js";
 import { exposed, blastRadius } from "./battery.js";
-import { locate, relocate, post } from "./positions.js";
+import { makeRoom, locate, relocate, post } from "./positions.js";
 
 const { abs, cos, sin, atan2, max, min, hypot, floor } = Math;
 function roll(key) {
@@ -11,11 +11,11 @@ function roll(key) {
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
-function down(op, g, i, actor, axis, blast) {
+function down(op, g, i, actor, axis, blast, at = op.time) {
   if (g.dead.includes(i)) return;
   g.dead.push(i);
   g.strength--;
-  if (actor) op.falls.push({ actor, side: g.side, at: op.time, axis, blast });
+  if (actor) op.falls.push({ actor, side: g.side, at, axis, blast });
 }
 function react(member, now, a, x, z, force, hold) {
   if (member.shock && member.shock.start + member.shock.hold > now && member.shock.force > force) return;
@@ -26,18 +26,21 @@ function react(member, now, a, x, z, force, hold) {
 }
 
 // Ground folds block the same sight lines that the drone sees.
-export function visible(a, b, key) {
-  if (hamlets[key].some((o) => across([a.x, a.z], [b.x, b.z], o))) return false;
-  const n = Math.ceil(hypot(a.x - b.x, a.z - b.z) / 10);
+export function visible(a, b, field) {
+  const d = hypot(a.x - b.x, a.z - b.z);
   const from = height(a.x, a.z) + 1.4,
-    to = height(b.x, b.z) + 1.4 - 0.49 * b.kneel;
+    to = height(b.x, b.z) + 1.36 - b.kneel * 0.42;
+  const n = Math.ceil(d / 0.48);
   for (let i = 1; i < n; i++) {
-    const u = i / n;
-    if (height(a.x + (b.x - a.x) * u, a.z + (b.z - a.z) * u) > from + (to - from) * u - 0.09) return false;
+    const u = i / n,
+      x = a.x + (b.x - a.x) * u,
+      z = a.z + (b.z - a.z) * u;
+    const h = from + (to - from) * u;
+    if ((i % 3 === 0 && height(x, z) > h - 0.09) || field.top(x, z) > h) return false;
   }
   return true;
 }
-function ready(g, now, trails, impacts) {
+function ready(g, now, trails, field) {
   const troops = [];
   for (const [i, m] of g.members.entries()) {
     const a = locate(g, i, now);
@@ -46,15 +49,24 @@ function ready(g, now, trails, impacts) {
       m.last = { x: a.x, z: a.z };
     }
     if (a?.ready) {
-      const breached =
-        a.settled && impacts.some((e) => e.key === g.to && e.points.some((p) => hypot(a.x - p.x, a.z - p.z) < 5.4));
-      a.cover = a.settled && !breached;
+      a.cover = false;
+      if (a.settled || m.halt) {
+        const y = height(a.x, a.z);
+        for (const d of [0.65, 1.05, 1.45, 1.85, 2.25, 2.65]) {
+          const x = a.x + cos(a.dir) * d,
+            z = a.z - sin(a.dir) * d;
+          if (Math.max(field.top(x, z), height(x, z)) > y + 0.42) {
+            a.cover = true;
+            break;
+          }
+        }
+      }
       troops.push({ g, i, m, a });
     }
   }
   return troops;
 }
-function gunfire(op, side, other, key) {
+function gunfire(op, side, other, key, field) {
   const now = op.time;
   if (!other.length) return;
   for (const shooter of side) {
@@ -62,7 +74,9 @@ function gunfire(op, side, other, key) {
     const seed = now * 99991 + m.id * 8713;
     const mg = g.role === "support";
     if (!g.strength || g.dead.includes(shooter.i) || m.halt || now < m.next) continue;
-    if (roll(seed) > (a.pace ? 0.018 : mg ? 0.31 : 0.138)) continue;
+    const firing = roll(seed) <= (a.pace ? 0.018 : mg ? 0.31 : 0.138);
+    const scan = a.settled && (m.id + now) % 5 === 0;
+    if (!firing && !scan) continue;
     let target,
       score = 0;
     for (const b of other) {
@@ -71,7 +85,7 @@ function gunfire(op, side, other, key) {
       if (d > (mg ? 390 : 290)) continue;
       const exposure = b.m.halt ? 0.45 : b.a.cover ? 0.78 : b.a.pace ? 1.29 : 1;
       const value = (exposure * (0.33 + roll(seed + 19 * b.m.id))) / (62 + d + abs(a.z - b.a.z) * 0.65);
-      if (value > score && visible(a, b.a, key)) {
+      if (value > score && visible(a, b.a, field)) {
         target = b;
         score = value;
       }
@@ -79,20 +93,22 @@ function gunfire(op, side, other, key) {
     if (!target) continue;
     const { a: b } = target;
     const angle = atan2(a.z - b.z, b.x - a.x);
-    m.aim = { at: now, dir: angle };
+    if (a.settled) m.watch = { at: now, dir: angle, from: a.dir };
+    if (!firing || (a.pace && cos(a.dir - angle) < 0.85)) continue;
+    m.aim = { at: now, dir: angle, from: a.dir };
     m.next = now + (mg ? 2 : 3) + floor(roll(seed + 2) * 3);
     const d = hypot(a.x - b.x, a.z - b.z);
     const exposed = b.pace ? 1.65 : b.cover ? 0.67 : 1.04;
-    const chance = (mg ? 0.079 : 0.021) * exposed * min(1.35, 145 / d) * (target.m.halt ? 0.31 : 1);
+    const chance = (mg ? 0.079 : 0.021) * exposed * min(2.8, 145 / d) * (target.m.halt ? 0.31 : 1);
     const lethal = roll(seed + 33) < chance;
     const scatter = lethal ? 0 : 1.1 + roll(seed + 3) * 5.5;
     const x = b.x + scatter * sin(seed),
       z = b.z + scatter * cos(seed);
-    const at = lethal ? now : now + roll(seed + 4) * 0.68;
+    const at = now + 0.25 + roll(seed + 4) * 0.26;
     const from = [a.x + cos(angle), height(a.x, a.z) + 1.24, a.z - sin(angle)];
     const to = [x, height(x, z) + (lethal ? 0.83 : 0.035), z];
     op.fire.push({ key, from, to, at, mg, id: m.id, target: b.id, lethal });
-    if (lethal) down(op, target.g, target.i, b, [cos(angle), sin(-angle)], false);
+    if (lethal) down(op, target.g, target.i, b, [cos(angle), -sin(angle)], false, at + 0.285);
     for (const hit of other) {
       const r = hypot(x - hit.a.x, z - hit.a.z);
       if (r > (mg ? 6 : 3.75) || hit.g.dead.includes(hit.i)) continue;
@@ -130,7 +146,7 @@ export function artillery(op, key, point) {
 
 // Keep the machine guns and half the line covering the approach. Each
 // bound needs an intact fire team and a vacant piece of forward cover.
-function maneuver(left, right, now, push) {
+function maneuver(left, right, now, push, impacts) {
   const teams = new Map();
   for (const t of left) {
     if (t.g.role !== "line" || t.g.dead.includes(t.i)) continue;
@@ -138,7 +154,7 @@ function maneuver(left, right, now, push) {
     teams.get(t.m.post).push(t);
   }
   if (!push) {
-    for (const [postId, team] of teams) if (postId >= 60) relocate(team, team[0].m.home, now);
+    for (const [postId, team] of teams) if (postId >= 60) relocate(team, team[0].m.home, now, impacts);
     return;
   }
   const moving = [...teams.keys()].filter((n) => n >= 60).length;
@@ -156,11 +172,11 @@ function maneuver(left, right, now, push) {
     }
   }
   const best = choices.sort((a, b) => a.cost - b.cost)[0];
-  if (best) relocate(best.team, best.p, now);
+  if (best) relocate(best.team, best.p, now, impacts);
 }
 
 // Reinforce the most exposed flank. A section pinned in place cannot move up.
-function reinforce(key, side, other, now) {
+function reinforce(key, side, other, now, impacts) {
   if (!side.length || !other.length) return;
   const [x, z] = sectors[key].at;
   const teams = new Map(),
@@ -194,21 +210,24 @@ function reinforce(key, side, other, now) {
     }
     if (move) break;
   }
-  if (move) relocate(move.team, move.n, now);
+  if (move) relocate(move.team, move.n, now, impacts);
 }
 
 // Ground is held by dismounted infantry. Reserves count only after they close the distance.
 export function contact(op, key, blue, red) {
   const now = op.time;
-  const units = (groups) => groups.flatMap((g) => ready(g, now, op.trails, op.impacts));
+  const field = groundFor(op.impacts);
+  const units = (groups) => groups.flatMap((g) => ready(g, now, op.trails, field));
   const left = units(blue),
     right = units(red);
+  makeRoom(left, now);
+  makeRoom(right, now);
   const pair = now % 2 ? [left, right] : [right, left];
-  gunfire(op, ...pair, key);
-  gunfire(op, pair[1], pair[0], key);
+  gunfire(op, ...pair, key, field);
+  gunfire(op, pair[1], pair[0], key, field);
   const push = op.orders[key].stance === "push";
-  if (!push || now % 7 === 0) maneuver(left, right, now, push);
-  if (now % 7 === 0) reinforce(key, right, left, now);
+  if (!push || now % 7 === 0) maneuver(left, right, now, push, op.impacts);
+  if (now % 7 === 0) reinforce(key, right, left, now, op.impacts);
   const [x, z] = sectors[key].at;
   function presence(troops) {
     let strength = 0;

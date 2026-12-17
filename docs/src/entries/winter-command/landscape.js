@@ -1,3 +1,4 @@
+import { excavate, earthworks, nearTrench } from "./trench.js";
 import { hamlets } from "./hamlets.js";
 import { clamp, mulberry32, smoothstep } from "./gl-utils.js";
 import { landmarks as keys, roads, sectors, hq, west } from "./routes.js";
@@ -116,7 +117,7 @@ export function relief() {
           b = z + j;
         const dx = height(a - 1, b) - height(a + 1, b),
           dz = height(a, b - 1) - height(a, b + 1);
-        const scale = (1 + min(1, Math.abs(values[j * 21 + i]) * 2.4)) / hypot(dx, 2, dz);
+        const scale = (1 + min(1, Math.abs((scars.get(tile) ?? values)[j * 21 + i]) * 2.4)) / hypot(dx, 2, dz);
         vertices.push(a, height(a, b), b, dx * scale, 2 * scale, dz * scale);
         if (i < stride && j < stride) indices.push(k, k + 21, k + 1, k + 1, k + 21, k + 22);
       }
@@ -150,6 +151,22 @@ function nearRoad(x, z, width) {
   });
 }
 sculpt();
+// Add fine terrain tiles under both northern firing lines. The ground
+// mesh and the collision queries interpolate the same vertices.
+const [tx, tz] = sectors.F2.at;
+const scars = new Map();
+for (let z = tz - 140; z < tz + 140; z += stride)
+  for (let x = tx - 40; x < tx + 40; x += stride) {
+    const tile = tileAt(x, z),
+      values = patches.get(tile) ?? new Float32Array(21 * 21);
+    scars.set(tile, values.slice());
+    for (let j = 0; j <= stride; j++)
+      for (let i = 0; i <= stride; i++) {
+        const base = baseHeight(x + i, z + j);
+        values[j * 21 + i] = excavate(x + i, z + j, baseHeight, base + values[j * 21 + i]) - base;
+      }
+    patches.set(tile, values);
+  }
 function line(ctx, points, color, w) {
   ctx.beginPath();
   for (const p of points) ctx.lineTo(...p);
@@ -194,11 +211,6 @@ export function landscape() {
   c.scale(0.5, 0.5);
   c.translate(1096, 1072);
   farm(c, rng);
-  const trees = [],
-    houses = [],
-    smoke = [],
-    objects = batch();
-  const { add, beam } = objects;
 
   for (let i = 0; i < 190; i++) {
     const x = rng() * 8500 - 1250,
@@ -234,6 +246,60 @@ export function landscape() {
       [6, "#a9a69c"],
     ])
       line(c, p, color, w);
+  const scene = worldGeometry();
+  for (const [x, z, r] of scene.shade) {
+    const shade = c.createRadialGradient(x, z, 0, x, z, r);
+    shade.addColorStop(0, "#253b3c9b");
+    shade.addColorStop(1, "#46585600");
+    c.fillStyle = shade;
+    c.fillRect(x - r, z - r, r * 2, r * 2);
+  }
+  for (const [x, , z, h] of scene.trees) {
+    c.fillStyle = "#3448455b";
+    c.beginPath();
+    c.arc(x, z, h * 0.42, 0, 2 * PI);
+    c.fill();
+    c.fillStyle = "#3543584c";
+    c.beginPath();
+    c.ellipse(x + h * 0.45, z + h * 0.26, h * 0.92, h * 0.21, 0.55, 0, 2 * PI);
+    c.fill();
+  }
+  for (const [x, z, w, d] of scene.lots) {
+    line(
+      c,
+      [
+        [x, z],
+        [x + 10, z + 16],
+        [x + 36, z + 24],
+      ],
+      "#958e812f",
+      5,
+    );
+    c.fillStyle = "#41505772";
+    c.fillRect(x - w * 0.5, z - d * 0.5, w + 10, d + 7);
+  }
+  for (const [x, z, r] of scene.dirt) {
+    c.fillStyle = "#4a3e344a";
+    c.beginPath();
+    c.arc(x, z, r, 0, 2 * PI);
+    c.fill();
+  }
+  return { ...scene, texture };
+}
+
+// Keep geometry independent of canvas creation and texture random draws.
+let world;
+export function worldGeometry() {
+  if (world) return world;
+  const rng = mulberry32(3618778562);
+  const trees = [],
+    houses = [],
+    lotsOnMap = [],
+    dirt = [],
+    shade = [],
+    smoke = [],
+    objects = batch();
+  const { add, beam } = objects;
   for (const [a, b, dx, dz, l] of segments) {
     for (let t = 18; t < l; t += 51) {
       const x = a + dx * t,
@@ -255,14 +321,6 @@ export function landscape() {
     if (nearRoad(x, z, 17) || Math.abs(x - river(z)) < 47) return;
     const y = height(x, z);
     trees.push([x, y, z, h]);
-    c.fillStyle = "#3448455b";
-    c.beginPath();
-    c.arc(x, z, h * 0.42, 0, 2 * PI);
-    c.fill();
-    c.fillStyle = "#3543584c";
-    c.beginPath();
-    c.ellipse(x + h * 0.45, z + h * 0.26, h * 0.92, h * 0.21, 0.55, 0, 2 * PI);
-    c.fill();
   }
   const belts = [
     [180, 560, 1220, 690],
@@ -287,11 +345,7 @@ export function landscape() {
       const cx = a + cos(angle) * w * dist,
         cz = b + sin(angle) * d * dist;
       const r = 50 + rng() * 140;
-      const shade = c.createRadialGradient(cx, cz, 0, cx, cz, r);
-      shade.addColorStop(0, "#253b3c9b");
-      shade.addColorStop(1, "#46585600");
-      c.fillStyle = shade;
-      c.fillRect(cx - r, cz - r, r * 2, r * 2);
+      shade.push([cx, cz, r]);
       for (let j = 0; j < 14; j++) {
         const t = rng() * 6.28,
           q = Math.sqrt(rng()) * r;
@@ -357,16 +411,7 @@ export function landscape() {
         add("box", bx, height(bx, bz) + 1, bz, 7, 4.2, 5, 0x79675c, yaw);
         add("box", bx, height(bx, bz) + 3.3, bz, 7.8, 0.56, 6, 0xb5bdc2, yaw, 0, 0.13);
       }
-      line(
-        c,
-        [
-          [x, z],
-          [x + 10, z + 16],
-          [x + 36, z + 24],
-        ],
-        "#958e812f",
-        5,
-      );
+      lotsOnMap.push([x, z, w, d]);
       const color = [0x806854, 0x886553, 0x5c6461, 0x867869][i % 4];
       houses.push([x, z, hypot(w, d) * 0.51]);
       for (let j = 0; j < 7; j++) {
@@ -425,59 +470,15 @@ export function landscape() {
         chimneyZ = z - sin(yaw) * w * 0.27;
       add("box", chimneyX, y + h + 2, chimneyZ, 1.48, 5, 1.5, 0x5a4f49, yaw);
       if (i % 11 === 2) smoke.push([chimneyX, y + h + 4, chimneyZ, 6]);
-      c.fillStyle = "#41505772";
-      c.fillRect(x - w * 0.5, z - d * 0.5, w + 10, d + 7);
     }
   }
-  // Revetments, parapets and dugouts at the northern sector.
-  const [a, b] = sectors.F2.at;
-  for (const side of [-1, 1]) {
-    const curve = (t) => a + side * (21 + 5.25 * sin(t * 0.097 + side) + 2 * sin(t * 0.177));
-    for (let i = 0; i < 90; i++) {
-      const t = -115 + i * 2.6,
-        x = curve(t),
-        z = b + t,
-        y = height(x, z);
-      if (Math.abs(t) < 10) continue;
-      const dx = curve(t + 1.3) - curve(t - 1.3),
-        yaw = Math.atan2(dx, 2.6),
-        span = hypot(dx, 2.6);
-      add("box", x, y + 0.03, z, 3.6, 0.24, span + 0.5, 0x544538, yaw);
-      for (const s of [-1, 1]) {
-        const u = x + s * cos(yaw) * 1.8,
-          v = z - s * sin(yaw) * 1.8;
-        add("box", u, y + 0.1, v, 0.36, 1.65, span + 0.64, 0x625040, yaw);
-        add("round", u, y + 0.3, v, 0.26, 1.7, 0.26, 0x775e44);
-        add("pad", u + s * 0.6, y + 0.37, v, 2.35, 1.67, span + 0.74, 0x95836b, yaw);
-        add("pad", u + s * 0.73, y + 1.05, v, 2.06, 0.53, span + 0.71, 0xd1d7d2, yaw);
-        for (let j = 0; j < 3; j++) {
-          add(
-            "pad",
-            u + sin(yaw) * (j - 1) * 0.86,
-            y + 1.04 + scatter() * 0.31,
-            v + cos(yaw) * (j - 1) * 0.86,
-            0.68,
-            0.38,
-            0.95,
-            0xa9a48a,
-            yaw + scatter() * 0.16,
-          );
-        }
-      }
-      if (i % 19 === 4) {
-        const x0 = x + side * 6.4;
-        add("box", x0, y + 0.34, z, 8.7, 2.47, 6.65, 0x544d42, yaw);
-        add("box", x0, y + 1.8, z, 9.3, 0.58, 7.38, 0xc3cbc7, yaw);
-        add("box", x0 - side * 4.29 * cos(yaw), y + 1, z + side * 4.29 * sin(yaw), 0.4, 0.51, 3.9, 0x171e20, yaw);
-      }
-    }
-  }
+  earthworks(objects, height);
   for (const key of keys) {
     const [cx, cz] = sectors[key].at;
     for (let i = 0; i < 58; i++) {
       const x = cx + scatter() * 310 - 155,
         z = cz + scatter() * 287 - 144;
-      if (nearRoad(x, z, 16)) continue;
+      if (nearRoad(x, z, 16) || nearTrench(x, z, 6)) continue;
       if (i % 3 === 0) fir(x, z, 9 + scatter() * 13);
       else
         for (let j = 0; j < 12; j++) {
@@ -492,17 +493,16 @@ export function landscape() {
     const x = 1750 + rng() * 1720,
       z = 200 + rng() * 3500;
     if (nearRoad(x, z, 21)) continue;
-    c.fillStyle = "#4a3e344a";
-    c.beginPath();
-    c.arc(x, z, 6 + rng() * 16, 0, PI * 2);
-    c.fill();
+    dirt.push([x, z, 6 + rng() * 16]);
   }
   const cover = batch();
   works(cover, trees, craters, height, nearRoad);
   const clear = trees.filter(
-    ([x, , z, h]) => !houses.some(([a, b, r]) => Math.abs(a - x) < 25 && Math.hypot(x - a, z - b) < r + 0.16 * h),
+    ([x, , z, h]) =>
+      !nearTrench(x, z, h * 0.09) &&
+      !houses.some(([a, b, r]) => Math.abs(a - x) < 25 && Math.hypot(x - a, z - b) < r + 0.16 * h),
   );
-  return { texture, cover: cover.data, objects: objects.data, trees: clear, smoke };
+  return (world = { lots: lotsOnMap, dirt, shade, cover: cover.data, objects: objects.data, trees: clear, smoke });
 }
 export function forestMesh(trees) {
   const forest = batch();

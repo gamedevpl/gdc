@@ -1,3 +1,5 @@
+import { groundFor } from "./navigation.js";
+import { wallContact } from "./trench.js";
 import { bursts } from "./bursts.js";
 import { locate } from "./positions.js";
 import { release, kick, fall } from "./ragdoll.js";
@@ -78,7 +80,7 @@ export function soldier(column, i) {
 }
 // Only integrate a casualty once, even if the drone leaves and returns.
 const bodies = new WeakMap();
-function fallen(record, age) {
+function fallen(record, age, field) {
   let body = bodies.get(record);
   const a = grounded(record.actor);
   if (!body) {
@@ -87,8 +89,22 @@ function fallen(record, age) {
     body.steps = 0;
     bodies.set(record, body);
   }
+  // A casualty can land across a low wall or slide against its side.
+  function collide(p, prev, r) {
+    const top = field.top(p[0], p[2]);
+    if (!top || p[1] - r >= top) return;
+    if (prev[1] >= top - 0.06) {
+      p[1] = top + r;
+      prev[1] = p[1];
+      return;
+    }
+    if (field.top(prev[0], prev[2]) < p[1] - r) {
+      p[0] = prev[0];
+      p[2] = prev[2];
+    } else wallContact(p, prev, r);
+  }
   while (body.awake > 0 && body.steps * STEP < age) {
-    fall(body, height, { x: -Infinity });
+    fall(body, height, { x: -Infinity, wallContact: collide });
     body.steps++;
   }
   return body.joints;
@@ -170,8 +186,20 @@ export function forces(op, cam, groups) {
   for (const record of op.falls) {
     const { actor: a, at, side } = record;
     if (cam.span > 360 || dist(a) > cam.span * (cam.ratio * 0.5 + 1.2) + 5) continue;
-    if (cam.span < 63 || time - at < 2.5) {
-      const j = fallen(record, time - at);
+    if (time < at) {
+      const standing = grounded(a);
+      drawTrooper(
+        mesh,
+        pose(standing, a.shock, time),
+        false,
+        response(a.shock, time),
+        standing,
+        a.id,
+        null,
+        tape(side),
+      );
+    } else if (cam.span < 63 || time - at < 2.5) {
+      const j = fallen(record, time - at, groundFor(op.impacts));
       drawTrooper(mesh, j, true, 0, null, a.id, null, tape(side));
     } else {
       mesh.add("pad", a.x, height(a.x, a.z) + 0.15, a.z, 1.63, 0.37, 0.57, 0x443f34, a.dir);

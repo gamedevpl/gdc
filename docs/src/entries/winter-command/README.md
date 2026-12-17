@@ -9,10 +9,10 @@
 ### Command from the drone
 
 - Tap any cell in the tactical view. Give a defend order with the shield (1) or a capture order with the chevrons (2). An empty destination calls up one available infantry platoon. Repeating the order changes its stance. Sections advance in turns or fall back behind cover.
-- Drag from a mint infantry marker or the mint headquarters flag, bend the route around a position and release in the destination cell. One platoon takes the new route with a capture order. It may have to board first. You can switch it to defense during the trip. The timer under the selected marker includes boarding.
-- While drawing, watch for red rings. Crossing the perimeter of an enemy-held position interrupts the trip. The platoon dismounts there to fight. Route around it to reach the original destination. Your positions can also intercept enemy columns.
+- Tap an assigned sector to show orders on the ground. The shield holds. The straight amber arrow advances one sector toward enemy headquarters. Curved arrows turn onto the adjacent flanks. The double arrow falls back one sector toward home and takes up a defensive position. The whole sector moves together, including attached machine guns. Units return to their vehicles before moving. The arrival timer includes boarding.
+- Watch for red rings around enemy positions. Crossing the perimeter of an enemy-held position interrupts the trip. The platoon dismounts there to fight. Use a flank order to approach from a different sector. Your positions can also intercept enemy columns.
 - Mint and coral shading show control. A dashed marker means troops are on their way. Watch the counter beside the clock. Enemy reinforcements respond to exposed positions.
-- Drag on empty ground or use WASD to fly. Wheel, pinch or use +/− to change altitude. Right-drag or use Q/E to turn. Double tap a cell or use the magnifier to inspect it. Home or the folded map shows the entire front. The full view rotates on portrait screens.
+- Drag the terrain or use WASD to fly. Wheel, pinch or use +/− to change altitude. Right-drag or use Q/E to turn. Use the magnifier to inspect it. Home or the folded map shows the entire front. The full view rotates on portrait screens.
 - Open the truck (3) for reserves. Each row of numbers shows committed and available strength. Send a platoon or a machine gun team, recall a group, cycle a deadline and loss limit, or withdraw the sector. A returning group becomes available when it reaches headquarters.
 - Select the gun (F), choose 1, 3 or 6 rounds, then tap the ground. Tap again to correct the mark. The circles show the potential hit area of each shell. A red warning checks **current** friendly positions. Confirm with the burst icon or Enter. Escape or a right click cancels an unconfirmed mark.
 - The first round lands 35 simulation seconds later. Each subsequent round takes one more second. One battery serves all sectors with 12 rounds and a 90-second reload after the last impact. The battery cannot track a moving convoy.
@@ -21,11 +21,13 @@
 
 ### Experiment
 
-Pause at 05:45. Draw a route from G5 to E6 straight through the red position in F6. Watch the column stop there. Try the same destination with a wider route north of F6. The detour takes longer but keeps the platoon out of the fight.
+Pause at 05:45. Tap G5, then use a curved arrow to move the force onto a flank. Compare abandoning the crossroads with holding there and sending a fresh platoon to the adjacent sector. Use the magnifier at F2 to see the sections entering the parapets.
 
 [Operation](operation.js) owns a one-second simulation clock. [Positions](positions.js) interpolates movement, including suppression and reversals. [Contact](contact-fire.js) resolves visibility and combat. [Battery](battery.js) shares a fixed, world-space pattern with the [drone overlay](recon.js). The renderer changes detail with altitude but never starts a second battle.
 
-[Routes](routes.js) connects the road network to arbitrary sectors. Direct orders prefer ploughed roads. A drawn path follows your waypoints across country. Columns can take artillery fire anywhere along a route. Infantry firefights resolve at occupied destinations. The model simplifies radio contact, traffic, sight and damage. Both sides are visible in the feed. A strike can hit passengers, break fieldworks, topple trees and leave craters. [Bursts](bursts.js) ties fire, sparks, snow and drifting smoke to the impact clock. House interiors and a full vehicle damage model are outside this experiment.
+[Routes](routes.js) connects the road network to arbitrary sectors. Direct orders prefer ploughed roads. Flank orders add an approach around the side of the destination. Columns can take artillery fire anywhere along a route. Infantry firefights resolve at occupied destinations. [Navigation](navigation.js) builds a local grid from the terrain, parked carriers, standing trees, buildings and fieldworks. It uses separate clearances for footpaths and fire. [Trenches](trench.js) share a floor with the heightfield, infantry and fallen bodies. Cover can be lost when a strike breaks a wall or fells a tree.
+
+The model simplifies radio contact, traffic, sight and damage. Paths plan around obstacles at the time of the order. Runners yield at predicted crossings. Troops can still bunch up at bottlenecks and do not continuously avoid moving vehicles or other soldiers. Both sides are visible in the feed. A strike can hit passengers, break fieldworks, topple trees and leave craters. [Bursts](bursts.js) ties fire, sparks, snow and drifting smoke to the impact clock. House interiors and a full vehicle damage model are outside this experiment.
 
 ### Run locally
 
