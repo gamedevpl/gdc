@@ -74,7 +74,10 @@ export class Drone {
   }
   get wide() {
     if (this.portrait) return max(7400, 4200 / this.ratio);
-    return max(4340, 6320 / this.ratio);
+    // Keep the last row of the overview above the command rail.
+    const bottom = this.height <= 500 || this.width <= 620 ? 72 : 94;
+    const visible = max(0.48, 1 - (2 * bottom) / this.height);
+    return max(4340, 6320 / this.ratio, 3570 / visible);
   }
   get inbound() {
     return this.returnFlight?.remaining || 0;

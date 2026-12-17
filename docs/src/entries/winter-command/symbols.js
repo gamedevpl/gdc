@@ -16,33 +16,6 @@ const disc = (x, y, r, stroke = 0) =>
   '" ' +
   (stroke ? 'stroke="currentColor" fill="none" stroke-width="' + stroke + '"' : 'fill="currentColor"') +
   "/>";
-const fir = (x, y, h) =>
-  fill(
-    "M" +
-      x +
-      " " +
-      y +
-      "l-" +
-      h * 0.24 +
-      " " +
-      h * 0.55 +
-      "h" +
-      h * 0.12 +
-      "l-" +
-      h * 0.19 +
-      " " +
-      h * 0.39 +
-      "h" +
-      h * 0.62 +
-      "l-" +
-      h * 0.19 +
-      " -" +
-      h * 0.39 +
-      "h" +
-      h * 0.12 +
-      "Z",
-    0.8,
-  );
 const wheel = (x, y) => disc(x, y, 5, 3) + disc(x, y, 1.8);
 const shell = (x, y, s) =>
   '<g transform="translate(' +
@@ -55,27 +28,7 @@ const shell = (x, y, s) =>
   fill("M0 0Q5 5 5 12V28H-5V12Q-5 5 0 0M-5 30H5V34H-5Z") +
   '<path fill="#13252b" d="M-5 10H5V12H-5Z"/></g>';
 const symbols = {
-  A:
-    fir(10, 9, 17) +
-    fir(17, 4, 22) +
-    fir(39, 7, 17) +
-    fill("M1 24H16L21 34H27L33 24H47V29H36L30 39H17L12 29H1Z") +
-    line("M3 32H10L15 41H33L38 32H45M4 19H20L24 25L29 19H44", 2) +
-    line("M19 11L31 16M30 11L19 16", 2),
-  B:
-    fir(8, 11, 15) +
-    fir(39, 4, 21) +
-    fill(
-      "M21 5H23L20 22L2 28V25L17 20ZM25 5H27L30 20L46 25V28L27 22ZM2 31L18 26L12 42H5L13 31L2 34ZM46 31L30 26L36 42H43L35 31L46 34Z",
-    ) +
-    line("M24 13V16M24 24V28M24 35V41", 2) +
-    line("M12 12V21M8 13H16L18 15H8", 1.8),
-  C:
-    fir(41, 10, 19) +
-    fill(
-      "M19 20V12L24 3L29 12V18H25V14H23V18ZM4 28L15 17L25 27H21L15 21L8 28ZM6 29L15 24L21 29V38H17V31H13V38H6ZM24 29L32 20L44 29V37H39V31H35V37H24ZM20 19H33L26 26Z",
-    ) +
-    line("M3 41H45M29 19L34 16L45 25", 2.4),
+  inspect: disc(20, 19, 13, 3.8) + line("M30 29L43 42", 5) + line("M14 19H26M20 13V25", 2.5),
   shield: line("M24 4L40 10V22Q40 35 24 44Q8 35 8 22V10Z", 3.3) + fill("M24 10L35 14V22Q34 32 24 38Z", 0.66),
   push: fill("M21 5H30L14 24L30 43H21L5 24ZM37 5H46L30 24L46 43H37L21 24Z"),
   retreat: line("M5 36V12M13 25H39M29 13L41 25L29 37", 4),

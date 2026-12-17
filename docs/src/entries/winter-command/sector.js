@@ -1,3 +1,4 @@
+import { bursts } from "./bursts.js";
 import { locate } from "./positions.js";
 import { release, kick, fall } from "./ragdoll.js";
 import { STEP } from "./simulation.js";
@@ -209,7 +210,9 @@ export function forces(op, cam, groups) {
       shots.unshift({ pos: a, age: f * 0.2, at: "drone" + Math.floor(cycle) });
     }
   }
-  const plumes = [];
+  const sprites = bursts(cam, mesh, op.impacts, time, lights);
+  const plumes = [],
+    shadows = [];
   for (const e of op.impacts) {
     for (const [i, p] of e.points.entries()) {
       const { x, z } = p,
@@ -217,10 +220,12 @@ export function forces(op, cam, groups) {
         age = time - e.time - i * 0.28;
       if (age < 0) continue;
       if (dist(p) < 425 && marks.length < 48) marks.push(x, z, 3.42 + 0.45 * sin(x * 17));
-      if (age < 32 && dist(p) < range && plumes.length < 16) plumes.push(x, y, z, age);
-      if (age < 0.32) {
-        if (lights.length < 16) lights.push(x, y + 3, z, 141 * (1 - age / 0.32));
+      if (age > 0.15 && age < 9 && dist(p) < range && shadows.length < 24) {
+        const opacity = 0.73 * smoothstep(0.15, 1.1, age) * (1 - smoothstep(3, 9, age));
+        shadows.push(x + age * 2.85, z + age * 1.35, 5 + age * 2.3, opacity);
       }
+      if (age >= 1.7 && age < 32 && dist(p) < range && plumes.length < 16) plumes.push(x, y, z, age);
+
       if (dist(p) < range) {
         for (let j = 0; j < 90; j++) {
           const a = j * 2.39 + x,
@@ -247,10 +252,14 @@ export function forces(op, cam, groups) {
       }
     }
   }
+  while (shadows.length < 24) shadows.push(0, 0, 1, 0);
   while (plumes.length < 16) plumes.push(0, 0, 0, -1);
   while (lights.length < 16) lights.push(0, 0, 0, 0);
   return {
     plumes,
+    sprites,
+    shadows,
+    clock: time,
     mesh: mesh.data,
     shots,
     closest,

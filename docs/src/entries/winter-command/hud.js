@@ -1,11 +1,11 @@
 import { icon } from "./symbols.js";
-import { keys, sectors, clock } from "./operation.js";
+import { goal, clock } from "./operation.js";
 import { loads, canLoad, fireDelay, dangerClose, pattern } from "./battery.js";
 
 const words = {
-  A: ["Okopy", "Trenches"],
-  B: ["Szosa", "Crossroads"],
-  C: ["Osada", "Settlement"],
+  inspect: ["Zbliżenie", "Inspect"],
+  blocked: ["Zatrzymani w", "Stopped at"],
+  failed: ["Brak wolnej piechoty lub czasu na dojazd", "No spare infantry or time to reach this sector"],
   catalog: ["Katalog GDC", "GDC catalog"],
   lang: ["English", "Polski"],
   pause: ["Pauza / wznów · P", "Pause / resume · P"],
@@ -16,7 +16,7 @@ const words = {
   plus: ["Przybliż", "Zoom in"],
   minus: ["Oddal", "Zoom out"],
   map: ["Cały front · Home", "Entire front · Home"],
-  push: ["Nacieraj", "Advance"],
+  push: ["Zajmij sektor", "Capture sector"],
   hold: ["Broń pozycji", "Hold ground"],
   gun: ["Artyleria · F", "Artillery · F"],
   units: ["Odwody i warunki odwrotu", "Reserves and fallback orders"],
@@ -89,7 +89,9 @@ export function mountHud(host, dispatch) {
           close,
       );
     return (
-      plate(keys.map((k) => button(k, k, `<span>${k}<i></i><b></b></span>`, "sector")).join("")) +
+      plate(
+        button("inspect", "inspect", "<span></span>", "sector") + '<div class="strength"><b></b><small></small></div>',
+      ) +
       plate(button("hold", "shield") + button("push") + "<hr>" + button("units", "truck", "<b></b>", "reserves")) +
       plate(button("gun", "gun", '<b></b><i class="meter"></i>', "gun"))
     );
@@ -98,11 +100,11 @@ export function mountHud(host, dispatch) {
     root.innerHTML = `<div class="top">
  <div class="plate">${document.getElementById("catalogBtn") ? button("catalog", "grid") : ""}
  <div class="watch">${icon("timer")}<span class="time"><b></b><small> / 15:00</small></span></div>
- ${button("rate", "speed", "<b></b>")}<div class="beacons"><i></i><i></i><i></i></div></div>
+ ${button("rate", "speed", "<b></b>")}<div class="beacons"></div></div>
  <div class="plate">${button("pause") + button("reset") + button("sound") + button("help") + (document.getElementById("lang") ? button("lang", null, lang === "pl" ? "EN" : "PL") : "")}</div>
  </div>
  <div class="flight plate">${button("map")}<div class="alt">${icon("drone")}<span></span><i></i><b></b></div>${button("plus") + button("minus")}</div>
- ${keys.map((k) => `<div class="pin pin-${k}" hidden>${button("toggle" + k, null, `<b>${k}</b><i></i>`)}<div class="counts"><span></span><span></span></div></div>`).join("")}
+
  <div class="rail"></div><div class="banner" role="status" hidden></div><div class="tip" hidden></div>`;
     tip = find(".tip");
     mode = null;
@@ -174,51 +176,19 @@ export function mountHud(host, dispatch) {
     text(find(".alt span"), Math.round(drone.altitude) + "m");
     const selected = op.selected,
       order = op.orders[selected];
-    const push = (k) => op.orders[k].stance === "push";
-    const stats = keys.map((k) => op.status(k));
-    const dots = find(".beacons").children;
+    const stats = op.status(selected);
+    text(find(".beacons"), op.owned + "/" + goal);
     const total = (role) => op.available.filter((g) => !role || g.role === role).reduce((s, g) => s + g.strength, 0);
-    for (const [i, k] of keys.entries()) {
-      const s = stats[i];
-      dots[i].className = s.owner || "";
-      const glyph = push(k) ? "push" : "shield";
-      if (mode === "normal") {
-        const b = btn(k);
-        pressed(b, k === selected);
-        picture(b.querySelector("i"), glyph);
-        text(b.querySelector("b"), s.front || (s.inbound ? "→" : "–"));
-        label(b, `${k} · ${word(k)} · ${s.front} / ${s.enemy}${s.eta ? ` · +${s.next} → ${clock(s.eta)}` : ""}`);
-      }
-      const pin = find(".pin-" + k);
-      const [x, y] = drone.screen(...sectors[k].at);
-      const offset = drone.height < 500 ? 24 : 42;
-      const top = Math.max(drone.height < 500 ? 70 : 83, y - offset);
-      pin.hidden =
-        mode === "aim" ||
-        drone.span < 650 ||
-        x < 43 ||
-        x > drone.width - 45 ||
-        y < 28 ||
-        top > drone.height - (drone.height < 500 ? 91 : 110);
-      if (pin.hidden) continue;
-      pin.style.left = x + "px";
-      pin.style.top = top + "px";
-      const b = pin.querySelector("button");
-      b.disabled = op.finished;
-      label(b, k + " · " + word(k) + " → " + word(push(k) ? "hold" : "push"));
-      pressed(b, push(k));
-      picture(b.querySelector("i"), glyph);
-      const counts = pin.querySelector(".counts").children;
-      text(counts[0], s.front || (s.eta ? "+" + s.next : "0"));
-      text(counts[1], s.enemy || (s.enemyEta ? "+" + s.enemyNext : "0"));
-    }
     const banner = find(".banner");
     let message = "",
       warn = false;
     if (mode === "normal") {
+      text(btn("inspect").querySelector("span"), selected);
+      text(find(".strength b"), stats.line + stats.support);
+      text(find(".strength small"), stats.enemy + stats.incoming);
       for (const name of ["push", "hold"]) {
         const b = btn(name);
-        pressed(b, name === order.stance);
+        pressed(b, stats.line > 0 && name === order.stance);
         label(b, selected + " · " + word(name));
         b.disabled = op.finished;
       }
@@ -247,7 +217,7 @@ export function mountHud(host, dispatch) {
         const b = btn(role),
           add = btn("add" + role),
           remove = btn(role === "line" ? "offLine" : "offSupport");
-        const n = stats[keys.indexOf(selected)][role];
+        const n = stats[role];
         text(b.querySelector("b"), n + "/" + total(role));
         label(add, word(role));
         label(b, word(role));
@@ -259,12 +229,20 @@ export function mountHud(host, dispatch) {
         text(btn(id).querySelector("b"), v);
         label(btn(id), word(id) + " " + v);
       }
-      btn("withdraw").disabled = !op.blue.some((g) => g.to === selected && !g.back && g.strength);
-      message = selected + " · " + word(selected) + "   +" + clock(op.status(selected).travel);
+      btn("withdraw").disabled = !(stats.line || stats.support);
+      message = selected + "   + " + clock(stats.travel);
+    }
+    if (mode === "normal" && op.blocked && op.time - op.blocked.time < 6 * Math.sqrt(op.rate)) {
+      message = word("blocked") + " " + op.blocked.key;
+      warn = true;
+    }
+    if (state.failedUntil > performance.now() && mode === "normal") {
+      message = word("failed");
+      warn = true;
     }
     if (drone.inbound && !message) message = word("lost") + " · " + clock(drone.inbound);
     if (op.finished) {
-      message = (op.phase === "won" ? word("won") : word("defeat")) + " · " + op.owned + "/3";
+      message = (op.phase === "won" ? word("won") : word("defeat")) + " · " + op.owned + "/" + goal;
       warn = op.phase === "lost";
     }
     banner.hidden = !message;

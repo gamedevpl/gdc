@@ -4,14 +4,16 @@
 
 ![Winter Front through the reconnaissance drone](../../../thumbs/winter-command.jpg)
 
-**Hold two of three sectors at 15:00.** The opening advances the same simulation to 05:45 at the crossroads. Reset to start with the first convoys at 00:00. The map covers six by four kilometres. Travel, dismounting and taking cover all cost mission time.
+**Hold any five sectors between the yellow lines at 15:00.** The 12 × 9 grid covers six by four kilometres. All 108 sectors take orders. The 54 in columns D through I count toward the objective. Occupation requires dismounted infantry. The opening advances the simulation to 05:45. Reset for the first convoys at 00:00.
 
 ### Command from the drone
 
-- Drag or use WASD to fly. Wheel, pinch or use +/− to change altitude. Right-drag or use Q/E to turn. Tap the terrain for a closer look. Home or the folded map shows the entire front. The full view rotates on portrait screens.
-- At altitude, tap a sector badge to alternate between holding and advancing. Mint marks your forces, coral marks the opposition. A plus before a count indicates an incoming group. The diamonds by the clock show sector ownership.
-- On the lower rail, select the trenches (A), crossroads (B) or settlement (C) with its silhouette or 1–3. The shield orders a return to cover. The chevrons send sections forward in turns while others cover their movement.
-- Open the truck for reserves. Each row of numbers shows committed and available strength. Send a platoon or a machine gun team, recall a group, cycle a deadline and loss limit, or withdraw the sector. A returning group becomes available when it reaches headquarters.
+- Tap any cell in the tactical view. Give a defend order with the shield (1) or a capture order with the chevrons (2). An empty destination calls up one available infantry platoon. Repeating the order changes its stance. Sections advance in turns or fall back behind cover.
+- Drag from a mint infantry marker or the mint headquarters flag, bend the route around a position and release in the destination cell. One platoon takes the new route with a capture order. It may have to board first. You can switch it to defense during the trip. The timer under the selected marker includes boarding.
+- While drawing, watch for red rings. Crossing the perimeter of an enemy-held position interrupts the trip. The platoon dismounts there to fight. Route around it to reach the original destination. Your positions can also intercept enemy columns.
+- Mint and coral shading show control. A dashed marker means troops are on their way. Watch the counter beside the clock. Enemy reinforcements respond to exposed positions.
+- Drag on empty ground or use WASD to fly. Wheel, pinch or use +/− to change altitude. Right-drag or use Q/E to turn. Double tap a cell or use the magnifier to inspect it. Home or the folded map shows the entire front. The full view rotates on portrait screens.
+- Open the truck (3) for reserves. Each row of numbers shows committed and available strength. Send a platoon or a machine gun team, recall a group, cycle a deadline and loss limit, or withdraw the sector. A returning group becomes available when it reaches headquarters.
 - Select the gun (F), choose 1, 3 or 6 rounds, then tap the ground. Tap again to correct the mark. The circles show the potential hit area of each shell. A red warning checks **current** friendly positions. Confirm with the burst icon or Enter. Escape or a right click cancels an unconfirmed mark.
 - The first round lands 35 simulation seconds later. Each subsequent round takes one more second. One battery serves all sectors with 12 rounds and a 90-second reload after the last impact. The battery cannot track a moving convoy.
 - Below 135 m the drone automatically climbs away from hostile fire. The camera keeps the same target in frame and looks down from a shallower angle. The amber readout shows the lens magnification. Crossfire can bring it down before it climbs clear. The next drone streams immediately from headquarters and flies back to your last view. You can still issue ground orders and mark targets during the return.
@@ -19,11 +21,11 @@
 
 ### Experiment
 
-Pause at the crossroads and mark an approach. Compare one shell at a chokepoint with a six-round spread. Try advancing just before the first impact. Check whether the pinned teams are able to move, and which sections reach the crossing during the reload.
+Pause at 05:45. Draw a route from G5 to E6 straight through the red position in F6. Watch the column stop there. Try the same destination with a wider route north of F6. The detour takes longer but keeps the platoon out of the fight.
 
 [Operation](operation.js) owns a one-second simulation clock. [Positions](positions.js) interpolates movement, including suppression and reversals. [Contact](contact-fire.js) resolves visibility and combat. [Battery](battery.js) shares a fixed, world-space pattern with the [drone overlay](recon.js). The renderer changes detail with altitude but never starts a second battle.
 
-The model simplifies radio contact, road traffic, sight and damage. Both sides are visible in the feed. A strike can hit passengers, break fieldworks and leave craters. House interiors and a full vehicle damage model are outside this experiment.
+[Routes](routes.js) connects the road network to arbitrary sectors. Direct orders prefer ploughed roads. A drawn path follows your waypoints across country. Columns can take artillery fire anywhere along a route. Infantry firefights resolve at occupied destinations. The model simplifies radio contact, traffic, sight and damage. Both sides are visible in the feed. A strike can hit passengers, break fieldworks, topple trees and leave craters. [Bursts](bursts.js) ties fire, sparks, snow and drifting smoke to the impact clock. House interiors and a full vehicle damage model are outside this experiment.
 
 ### Run locally
 

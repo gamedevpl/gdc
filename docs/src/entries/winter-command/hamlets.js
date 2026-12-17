@@ -1,12 +1,12 @@
-import { sectors } from "./routes.js";
+import { keys, sectors } from "./routes.js";
 import { mulberry32 } from "./gl-utils.js";
 
 const { abs, hypot, min, max, sin, cos } = Math;
 // Sector buildings are present in headless simulation too.
 const rng = mulberry32(718);
 const lots = {
-  A: [],
-  B: [
+  F2: [],
+  G5: [
     [-114, -29],
     [-81, -17],
     [-31, 36],
@@ -17,7 +17,7 @@ const lots = {
     [-164, 85],
     [130, -89],
   ],
-  C: [
+  E8: [
     [-94, 48],
     [-112, -37],
     [37, -26],
@@ -29,7 +29,7 @@ const lots = {
     [97, 36],
   ],
 };
-export const hamlets = {};
+export const hamlets = Object.fromEntries(keys.map((k) => [k, []]));
 for (const [key, sites] of Object.entries(lots)) {
   const [cx, cz] = sectors[key].at;
   hamlets[key] = sites.map(([x, z]) => {

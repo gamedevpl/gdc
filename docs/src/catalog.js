@@ -25,16 +25,16 @@ export const CODEX_ENTRIES = [
     title: { en: "Winter Front", pl: "Zimowy front" },
     kicker: { en: "COMMAND · #54", pl: "DOWODZENIE · #54" },
     question: {
-      en: "Can you hold two sectors until 15:00?",
-      pl: "Utrzymasz dwa sektory do 15:00?",
+      en: "Which five sectors will you hold at 15:00?",
+      pl: "Które pięć sektorów utrzymasz do 15:00?",
     },
     note: {
-      en: "Hold two sectors at 15:00. Use the shield to hold or the chevrons to advance. Select the gun, pick a salvo, mark the terrain and confirm. Allow 35 seconds. Watch for friendly fire.",
-      pl: "Utrzymaj dwa sektory do 15:00. Tarcza oznacza obronę, strzałki natarcie. Wybierz działo, siłę salwy, wskaż teren i zatwierdź. Pociski lecą 35 sekund. Uważaj na swoich.",
+      en: "Hold any five sectors between the yellow lines at 15:00. Drag from a mint shield or HQ flag to draw a route for one platoon. Or tap a cell and use the shield to defend or the chevrons to capture. An empty cell calls up reserves. Avoid red rings to bypass enemy positions.",
+      pl: "O 15:00 utrzymaj dowolne pięć sektorów między żółtymi liniami. Przeciągnij od swojej tarczy lub flagi sztabu, żeby wyznaczyć trasę plutonu. Możesz też stuknąć w pole i wybrać tarczę (broń) albo strzałki (zajmij). Na puste pole ruszy odwód. Omiń czerwone kręgi, żeby uniknąć walki po drodze.",
     },
     hint: {
-      en: "Drag to fly · Wheel to zoom · Q/E to turn · Home for map · 1–3 sectors · F artillery · Esc cancel",
-      pl: "Przeciągnij, żeby lecieć · Kółko przybliża · Q/E obrót · Home mapa · 1–3 sektory · F artyleria · Esc anuluj",
+      en: "Double tap to zoom · Drag empty ground to fly · Home for map · 1 defend · 2 capture · 3 reserves · F artillery · Mark the target and confirm · 35 s to impact",
+      pl: "Stuknij dwa razy, żeby przybliżyć · Przeciągnij pusty teren, żeby lecieć · Home mapa · 1 broń · 2 zajmij · 3 odwody · F artyleria · Wskaż cel i zatwierdź · Dolot 35 s",
     },
   },
   {

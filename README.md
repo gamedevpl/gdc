@@ -27,7 +27,7 @@
 
 [![Winter Front](./docs/thumbs/winter-command.jpg)](https://gamedevpl.github.io/gdc/winter-command/)
 
-Can you hold two sectors until 15:00? Fly over the front, signal an advance and mark a barrage on the snow. The first round lands 35 seconds later. A moving column may already be gone.
+Draw a route from the crossroads to a flank, bring a reserve platoon up from headquarters and mark targets for the battery. Hold any five sectors between the yellow lines at 15:00.
 
 [Play Winter Front](https://gamedevpl.github.io/gdc/winter-command/) · [Controls and simulation notes](./docs/src/entries/winter-command/)
 
@@ -358,7 +358,7 @@ Click any card to play it in your browser — no login, no install — or open *
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/winter-command/"><img src="./docs/thumbs/winter-command.jpg" width="260" alt="Winter Front"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/winter-command/">#54 · Winter Front</a></b><br>
-      <sub>Order an advance at the crossroads, then call the infantry back to cover.</sub><br>
+      <sub>Advance in G5, then call the infantry back to cover.</sub><br>
       <sub><a href="./docs/src/entries/winter-command/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">

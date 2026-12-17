@@ -162,3 +162,87 @@ float contact(float z){
   return min(.31,sum*.113);
 }
 `;
+
+export const PUFF_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 posRad;
+layout(location=1) in vec4 prop;
+layout(location=2) in vec2 seedStage;
+out vec2 vCoord;
+flat out vec4 vProp;
+flat out vec2 vSeedStage;
+${view("12000.")}
+void main(){
+  vec2 p=vec2((gl_VertexID&1)*2-1,(gl_VertexID>>1)*2-1);
+  vCoord=p;
+  vProp=prop;
+  vSeedStage=seedStage;
+  gl_Position=project(posRad.xyz+uBasis*vec3(p*posRad.w,0.));
+}`;
+
+export const PUFF_FS = `#version 300 es
+precision highp float;
+in vec2 vCoord;
+flat in vec4 vProp;
+flat in vec2 vSeedStage;
+uniform sampler2D uNoise;
+uniform float uTime;
+uniform mat3 uBasis;
+uniform highp sampler3D uVolume;
+out vec4 outColor;
+
+void main(){
+
+  float kind=vProp.x, opacity=vProp.y, heat=vProp.z, a=vProp.w;
+  float r=length(vCoord);
+  if(r>1.) discard;
+  vec3 rgb;
+  if(kind==0.){
+    opacity*=exp(-4.3*r*r)*(1.-smoothstep(.6,1.,r));
+    rgb=vec3(5.,2.63,.93);
+  } else if(kind==3.){
+    rgb=vec3(4.,1.44,.24)+vec3(1.,.82,.35)*(1.-r);
+    opacity*=1.-smoothstep(.13,1.,r);
+
+  } else if(kind==1.){
+    // Integrate extinction and hot emission along the view ray inside
+    // each expanding sphere. Sample in world space, including during orbit.
+    float span=sqrt(max(0.,1.-r*r));
+    vec3 seed=fract(vSeedStage.x*vec3(.431,.762,.143));
+    seed+=vec3(.019,-.062,.007)*uTime;
+    vec3 sum=vec3(0.);
+    float trans=1.;
+    for(int i=0;i<7;i++){
+      vec3 p=uBasis*vec3(vCoord,span*(1.-(float(i)+.5)*2./7.));
+      vec2 n=textureLod(uVolume,seed+p*.49,0.).rg;
+      float f=textureLod(uVolume,seed*1.67+p*1.13+vec3(0.,-.046*uTime,0.),0.).r;
+      float billow=.74*n.r+.26*f;
+      float rho=smoothstep(.02,.48,.86-dot(p,p)+1.4*(billow-.5));
+      float alpha=1.-exp(-.77*rho*span);
+      float light=dot(p,vec3(-.48,.46,-.19))+.81*(n.g-.5)+.6*(billow-.5);
+      vec3 soot=mix(vec3(.061,.053,.063),vec3(.557,.535,.509),smoothstep(-.32,.82,light));
+      float t=heat*.947+(billow-.51)*1.44+.046*(1.-r);
+      vec3 flame=mix(vec3(.61,.066,.007),vec3(1.92,.403,.019),smoothstep(.48,.88,t));
+      flame+=vec3(1.4,1.38,.54)*smoothstep(.87,1.36,t);
+      sum+=trans*alpha*mix(soot,flame,smoothstep(.48,.708,t));
+      trans*=1.-alpha;
+    }
+    rgb=sum/max(.001,1.-trans);
+    opacity*=(1.-trans)*(1.-smoothstep(.76,1.,r));
+  } else {
+    // Advect two noise bands at different rates within each rotating puff.
+    float c=cos(a), s=sin(a);
+    vec2 uv=mat2(c,s,-s,c)*vCoord;
+    vec2 off=vec2(.41,.761)*vSeedStage.x;
+    vec3 n=texture(uNoise,uv*.25+off+vec2(0.,-.051*uTime)).rgb;
+    float f=texture(uNoise,uv*.68+off+n.r*.102+vec2(.04,-.093)*uTime).r;
+    float billow=.74*n.r+.26*f;
+    float shape=1.-r+(billow-.5)*.8;
+    opacity*=smoothstep(.01,.38,shape)*(1.-smoothstep(.78,1.,r));
+    float ridge=texture(uNoise,uv*.25+off+vec2(-.024,.028-.051*uTime)).r;
+    float light=dot(vCoord,vec2(-.41,.63))+.36*(n.b-.5)+.66*(billow-.5)+1.2*(n.r-ridge);
+    vec3 soot=mix(vec3(.068,.063,.078),vec3(.56,.537,.515),smoothstep(-.5,.94,light));
+    rgb=mix(soot,vec3(.85,.89,.93)+.32*light,heat);
+  }
+  outColor=vec4(rgb,opacity);
+}`;

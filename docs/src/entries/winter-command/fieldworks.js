@@ -1,6 +1,6 @@
 import { mulberry32 } from "./gl-utils.js";
 import { post } from "./positions.js";
-import { keys, sectors } from "./routes.js";
+import { landmarks as keys, front, sectors } from "./routes.js";
 const { cos, sin, PI } = Math;
 
 // Cover and infantry paths use the same anchors. Broken walls, stacked logs,
@@ -72,6 +72,29 @@ export function works(mesh, trees, craters, height, nearRoad) {
       );
     }
   }
+  // Snow-covered field boundaries, coppices and damaged fences outside
+  // the named settlements also give the line sections physical cover.
+  for (const key of front) {
+    if (keys.includes(key)) continue;
+    const random = mulberry32(1079 + sectors[key].row * 113 + sectors[key].col * 1297);
+    for (const side of ["red", "blue"])
+      for (let i = 0; i < 6; i++) {
+        const { x, z, sign } = post(key, side, i);
+        if (nearRoad(x, z, 11)) continue;
+        const yaw = 1.3 + 0.6 * (random() - 0.5);
+        const n = 4 + Math.floor(random() * 6);
+        if (random() < 0.55) brokenFence(x - 2 * sign, z + n, yaw, n);
+        else
+          for (let j = 0; j < n; j++) {
+            const a = x - sign * (1.9 + random() * 0.6),
+              b = z + (j - n * 0.5) * 1.6;
+            add("pad", a, height(a, b) + 0.19, b, 1.9, 0.76 + random() * 0.6, 2.4, 0x93918a, random());
+            if (j % 2 === 0) add("pad", a, height(a, b) + 0.53, b, 1.55, 0.33, 1.91, 0xdfebf0, random());
+          }
+        if (random() < 0.62)
+          for (let j = 0; j < 4; j++) fir(x + sign * (random() * 12 + 3), z + 8 * random() - 4, 4 + 10 * random());
+      }
+  }
   for (const key of keys) {
     const [cx, cz] = sectors[key].at;
     // Patchy copses and ditches follow field boundaries instead of a uniform scatter.
@@ -92,7 +115,7 @@ export function works(mesh, trees, craters, height, nearRoad) {
     for (const side of ["red", "blue"]) {
       for (let n = 0; n < (side === "blue" ? 24 : 18); n++) {
         const i = n < 18 ? n : n + 42;
-        if (key === "A" && i < 12) continue;
+        if (key === "F2" && i < 12) continue;
         const { x, z, sign, yaw, type } = post(key, side, i);
         const point = (u, v, h = 0) => {
           const a = x + u * sin(yaw) + v * cos(yaw) * sign,

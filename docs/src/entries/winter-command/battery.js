@@ -1,4 +1,4 @@
-import { keys, sectors, distance, convoyPoint, duration } from "./routes.js";
+import { cellAt, convoyPoint, duration } from "./routes.js";
 import { locate } from "./positions.js";
 
 export const fireDelay = 35,
@@ -27,8 +27,7 @@ export function requestFire(op, aim) {
   if (!aim || !canLoad(op, aim.rounds) || !onMap([aim.x, aim.z])) return false;
   const { x, z, rounds } = aim;
   const at = op.time + fireDelay;
-  const range = (k) => distance([x, z], sectors[k].at);
-  const key = keys.slice().sort((a, b) => range(a) - range(b))[0];
+  const key = cellAt([x, z]);
   op.shell = { key, x, z, rounds, at, points: pattern([x, z], rounds) };
   op.gunsReady = at + rounds - 1 + 90;
   op.ammo -= rounds;

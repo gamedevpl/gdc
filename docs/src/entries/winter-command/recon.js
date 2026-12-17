@@ -1,4 +1,5 @@
-import { hq, west, keys, clock, sectors } from "./operation.js";
+import { tactical, overview } from "./command-map.js";
+import { clock } from "./operation.js";
 import { pattern, blastRadius, dangerClose } from "./battery.js";
 import { locate } from "./positions.js";
 import { height } from "./landscape.js";
@@ -59,7 +60,7 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
       const age = elapsed - i * 0.28;
       if (age < 0) continue;
       const [a, b] = drone.screen(x, z);
-      if (age < 1.4) {
+      if (drone.span > 450 && age < 1.4) {
         c.globalAlpha = 1 - age * 0.71;
         glow(c, a, b, max(20, scale * 15), "#ffe497");
         c.globalAlpha = 1;
@@ -219,87 +220,6 @@ function sections(c, op, cam, groups) {
     }
   }
 }
-function tactical(c, op, cam, groups, time) {
-  const scale = cam.height / cam.span;
-  for (const [at, color] of [
-    [hq, cold],
-    [west, warm],
-  ]) {
-    const [x, y] = cam.screen(...at);
-    c.save();
-    c.translate(x, y);
-    c.fillStyle = ink;
-    c.strokeStyle = color;
-    c.lineWidth = 1.6;
-    c.beginPath();
-    c.arc(0, 0, 12, 0, 2 * PI);
-    c.fill();
-    c.stroke();
-    c.fillStyle = color;
-    c.fillRect(-3, -6, 1.8, 13);
-    c.fillRect(-3, -6, 9, 6);
-    c.restore();
-  }
-  for (const k of keys) {
-    const [cx, cz] = sectors[k].at;
-    const [x, y] = cam.screen(cx, cz);
-    const ord = op.orders[k];
-    const tint = ord.owner === "blue" ? cold : ord.owner === "red" ? warm : white;
-    c.save();
-    const radius = max(14, 124 * scale);
-    ring(c, cam, { x: cx, z: cz }, radius / scale);
-    c.strokeStyle = "#102028bb";
-    c.lineWidth = 3.6;
-    c.stroke();
-    c.fillStyle = tint + "22";
-    c.fill();
-    c.strokeStyle = tint;
-    c.lineWidth = 2;
-    c.setLineDash([7, 3]);
-    c.stroke();
-    c.setLineDash([]);
-    c.translate(x, y);
-    c.rotate(cam.yaw);
-    if (ord.stance === "push") {
-      for (let j = 0; j < 3; j++) {
-        const u = (time * 0.65 + j / 3) % 1;
-        c.globalAlpha = sin(u * PI);
-        c.beginPath();
-        const a = -radius - 5 - u * 47;
-        c.moveTo(a + 8, -10);
-        c.lineTo(a, 0);
-        c.lineTo(a + 8, 10);
-        c.strokeStyle = ink;
-        c.lineWidth = 7;
-        c.stroke();
-        c.strokeStyle = cold;
-        c.lineWidth = 4;
-        c.stroke();
-      }
-    }
-    c.restore();
-  }
-  for (const { g, cars, moving } of groups) {
-    if (!g.to || !g.strength || !moving) continue;
-    const car = cars[0],
-      [x, y] = cam.screen(car.x, car.z);
-    c.save();
-    c.translate(x, y);
-    c.rotate(cam.yaw - car.yaw);
-    c.fillStyle = g.side === "blue" ? cold : warm;
-    c.strokeStyle = ink;
-    c.lineWidth = 1.8;
-    c.beginPath();
-    c.moveTo(8, 0);
-    c.lineTo(-5, -5);
-    c.lineTo(-3, 0);
-    c.lineTo(-5, 5);
-    c.closePath();
-    c.fill();
-    c.stroke();
-    c.restore();
-  }
-}
 export function telemetry(c, state, groups, chimneys, time) {
   const { op, drone: cam } = state;
   const w = cam.width,
@@ -307,7 +227,7 @@ export function telemetry(c, state, groups, chimneys, time) {
   c.clearRect(0, 0, w, h);
   c.save();
   atmosphere(c, groups, op, cam, chimneys, time);
-  if (cam.span >= 650) tactical(c, op, cam, groups, time);
+  if (overview(cam)) tactical(c, state, groups, time);
   else sections(c, op, cam, groups);
   reticle(c, state);
   c.restore();

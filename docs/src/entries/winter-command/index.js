@@ -1,4 +1,4 @@
-import { Operation, sectors, keys, limits } from "./operation.js";
+import { Operation, sectors, keys, limits, goal } from "./operation.js";
 import { Drone } from "./drone.js";
 import { aerial } from "./aerial.js";
 import { columns, forces } from "./sector.js";
@@ -15,26 +15,26 @@ export function createEntry(gl, host) {
   const state = {};
   let world, hud, controller, previous, time, lastBlast, style;
   function close() {
-    Object.assign(state, { mode: "normal", target: null, hover: null, help: false });
+    Object.assign(state, { mode: "normal", target: null, hover: null, help: false, stroke: null, failedUntil: 0 });
   }
   function reset(opening = false) {
     sound.reset();
     close();
     const op = (state.op = new Operation()),
       drone = (state.drone = new Drone({}));
-    op.command("select", "B");
+    op.command("select", "G5");
     op.command("start");
     if (opening) {
       op.advance(345);
       op.rate = 1;
-      drone.fly(sectors.B.at, 236);
+      drone.home();
       drone.step(2, 0);
     }
     time = lastBlast = 0;
     state.rounds = 3;
   }
   reset(true);
-  function action(id) {
+  function action(id, value) {
     const { op, drone } = state;
     const k = op.selected;
     if (id === "close") return close();
@@ -54,21 +54,27 @@ export function createEntry(gl, host) {
       op.rate = next([1, 5, 15], op.rate);
       return;
     }
-    if (keys.includes(id)) {
-      if (state.mode === "aim") return action("load" + loads[keys.indexOf(id)]);
-      close();
-      op.command("select", id);
-      drone.fly(sectors[id].at, drone.span <= 240 && k === id ? 80 : 236);
+    if (id === "inspect") {
+      const focus = sectors[k].at;
+      drone.fly(focus, drone.span <= 240 ? 76 : 236);
       return;
     }
+    if (id.startsWith("digit")) {
+      const n = Number(id.slice(-1)) - 1;
+      return action(state.mode === "aim" ? "load" + loads[n] : ["hold", "push", "units"][n]);
+    }
     if (op.finished) return;
-    if (id.startsWith("toggle")) {
-      const key = id.at(-1);
-      op.command("select", key);
-      id = op.orders[key].stance === "push" ? "hold" : "push";
+    if (id === "march" && value) {
+      const { key, from, via } = value;
+      if (op.command("march", key, { from, via })) {
+        op.command("select", key);
+        state.failedUntil = 0;
+      } else state.failedUntil = performance.now() + 2400;
+      host.requestHudRefresh();
+      return;
     }
     if (id === "push" || id === "hold") {
-      op.command("stance", op.selected, id);
+      state.failedUntil = op.command("objective", k, id) ? 0 : performance.now() + 2400;
       host.requestHudRefresh();
       return;
     }
@@ -180,10 +186,19 @@ export function createEntry(gl, host) {
       ammo,
       shell,
       owned,
+      goal,
       impacts,
       mode,
       rounds,
       target,
+      routes: op.blue
+        .filter((g) => g.to && g.strength)
+        .map((g) => ({
+          to: g.transfer?.key ?? g.to,
+          via: (g.transfer?.route ?? g.route)?.points ?? [],
+          boarding: g.boarding,
+        })),
+      blocked: op.blocked,
       pushing: op.orders[selected].stance === "push",
       drone: drone.debug(),
       audio: sound.debug(),
@@ -195,9 +210,9 @@ export function createEntry(gl, host) {
     Enter: "send",
     Escape: "close",
     Home: "map",
-    Digit1: "A",
-    Digit2: "B",
-    Digit3: "C",
+    Digit1: "digit1",
+    Digit2: "digit2",
+    Digit3: "digit3",
     Space: "pause",
   };
   return {

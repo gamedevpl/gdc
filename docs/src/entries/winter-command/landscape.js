@@ -1,6 +1,6 @@
 import { hamlets } from "./hamlets.js";
 import { clamp, mulberry32, smoothstep } from "./gl-utils.js";
-import { keys, routes, sectors, hq, west } from "./routes.js";
+import { landmarks as keys, roads, sectors, hq, west } from "./routes.js";
 import { works } from "./fieldworks.js";
 import { batch } from "./primitives.js";
 const { sin, cos, hypot, floor, max, min, PI } = Math;
@@ -124,30 +124,6 @@ export function relief() {
   return { vertices, indices };
 }
 
-const roads = keys.flatMap((k) => [routes[k].blue.points, routes[k].red.points]);
-roads.push(
-  [sectors.A.at, [3030, 1360], sectors.B.at, [2870, 2780], sectors.C.at],
-  [
-    [3600, -800],
-    [3560, 680],
-    [4090, 1910],
-    [4090, 3020],
-    [4540, 4900],
-  ],
-  [
-    [1840, 1840],
-    [2180, 1100],
-    [1990, 690],
-    [1900, -1000],
-  ],
-  [
-    [1050, 2020],
-    [1240, 2600],
-    [990, 2390],
-    [730, 3300],
-    [300, 4100],
-  ],
-);
 const segments = roads.flatMap((r) =>
   r.slice(1).map(([x, z], i) => {
     const [a, b] = r[i],
@@ -337,8 +313,8 @@ export function landscape() {
   const villages = [
     [...hq, 65],
     [...west, 56],
-    [...sectors.C.at, 93],
-    [...sectors.B.at, 0],
+    [...sectors.E8.at, 93],
+    [...sectors.G5.at, 0],
     [4090, 3020, 28],
     [1160, 2740, 23],
     [3820, 720, 16],
@@ -454,7 +430,7 @@ export function landscape() {
     }
   }
   // Revetments, parapets and dugouts at the northern sector.
-  const [a, b] = sectors.A.at;
+  const [a, b] = sectors.F2.at;
   for (const side of [-1, 1]) {
     const curve = (t) => a + side * (21 + 5.25 * sin(t * 0.097 + side) + 2 * sin(t * 0.177));
     for (let i = 0; i < 90; i++) {
@@ -523,14 +499,17 @@ export function landscape() {
   }
   const cover = batch();
   works(cover, trees, craters, height, nearRoad);
-  const forest = batch();
   const clear = trees.filter(
     ([x, , z, h]) => !houses.some(([a, b, r]) => Math.abs(a - x) < 25 && Math.hypot(x - a, z - b) < r + 0.16 * h),
   );
-  for (const [x, y, z, h] of clear) {
+  return { texture, cover: cover.data, objects: objects.data, trees: clear, smoke };
+}
+export function forestMesh(trees) {
+  const forest = batch();
+  for (const [x, y, z, h] of trees) {
     const color = h > 22 ? 0x284344 : 0x385350;
     forest.add("cone", x, y + h * 0.48, z, h * 0.59, h * 0.98, h * 0.59, color);
     forest.add("cone", x, y + h * 0.7, z, h * 0.44, h * 0.71, h * 0.44, 0x819896);
   }
-  return { texture, cover: cover.data, objects: objects.data, forest: forest.data, trees: clear, smoke };
+  return forest.data;
 }

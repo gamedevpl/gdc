@@ -1,3 +1,5 @@
+import { cellAt, front, goal, sectors } from "../docs/src/entries/winter-command/routes.js";
+import { blastDamage, topple } from "../docs/src/entries/winter-command/blowdown.js";
 import test from "node:test";
 import { locate } from "../docs/src/entries/winter-command/positions.js";
 import { dangerClose, pattern } from "../docs/src/entries/winter-command/battery.js";
@@ -25,46 +27,48 @@ test("planning assigns finite groups without moving them or exposing individual 
   assert.ok(distance(hq, west) > 5000);
   assert.equal(
     op.blue.reduce((n, g) => n + g.strength, 0),
-    160,
+    208,
   );
   assert.ok(op.blue.every((g) => distance(location(g), hq) === 0));
   assert.ok(op.red.every((g) => distance(location(g), west) === 0));
   for (const k of keys) {
     const s = op.status(k);
     assert.equal(s.front + s.enemy, 0);
-    assert.ok(s.travel > 220);
+    assert.ok(s.travel > 0);
     assert.equal(s.travel, Math.ceil(routes[k].blue.length / speed));
   }
   assert.equal(op.command("select", 0), false);
-  assert.equal(op.command("move", "A", { id: 0 }), false);
-  assert.equal(op.command("artillery", "A"), false);
-  assert.ok(op.command("add", "B", "line"));
-  assert.equal(op.status("B").inbound, 72);
-  assert.equal(op.command("add", "C", "line"), false);
-  assert.ok(op.command("remove", "B", "line"));
-  assert.ok(op.command("add", "C", "line"));
-  assert.ok(op.command("add", "C", "support"));
-  assert.equal(op.status("C").inbound, 48 + unitSize.support);
+  assert.equal(op.command("move", "F2", { id: 0 }), false);
+  assert.equal(op.command("artillery", "F2"), false);
+  assert.ok(op.command("add", "G5", "line"));
+  assert.equal(op.status("G5").inbound, 72);
+  assert.ok(op.command("add", "I4", "line"));
+  assert.ok(op.command("add", "H7", "line"));
+  assert.equal(op.command("add", "G8", "line"), false);
+  assert.ok(op.command("remove", "G5", "line"));
+  assert.ok(op.command("add", "G8", "line"));
+  assert.ok(op.command("add", "G8", "support"));
+  assert.equal(op.status("G8").inbound, 48 + unitSize.support);
   op.advance(3600);
   assert.equal(op.time, 0);
 });
 
 test("road length governs arrival, then infantry must occupy the objective", () => {
   const op = new Operation();
-  const { travel } = op.status("B");
+  const { travel } = op.status("G5");
   op.command("start");
   op.advance(travel - 1);
-  assert.equal(op.status("B").front, 0);
-  assert.equal(op.status("B").eta, 1);
+  assert.equal(op.status("G5").front, 0);
+  assert.equal(op.status("G5").eta, 1);
   op.advance(1);
-  assert.equal(op.status("B").front, 48);
+  assert.equal(op.status("G5").front, 48);
   assert.equal(op.owned, 0);
   op.advance(39);
-  assert.equal(op.owned, 1);
-  op.command("withdraw", "B");
+  assert.equal(op.orders.G5.owner, "blue");
+  op.command("withdraw", "G5");
   op.advance(1);
-  assert.equal(op.owned, 0);
-  const muster = Math.min(...op.blue.filter((g) => g.to === "B").map((g) => g.boarding));
+  assert.equal(op.orders.G5.owner, null);
+  const muster = Math.min(...op.blue.filter((g) => g.to === "G5").map((g) => g.boarding));
   assert.ok(muster > 0);
   assert.equal(op.returning.eta, travel + muster);
   op.advance(muster + 1);
@@ -73,54 +77,57 @@ test("road length governs arrival, then infantry must occupy the objective", () 
 
 test("turning back does not teleport reinforcements into reserve", () => {
   const op = new Operation();
-  op.command("add", "A", "line");
+  op.command("add", "F2", "line");
+  op.command("add", "G6", "line");
+  op.command("add", "H9", "line");
   op.command("start");
   op.advance(72);
   assert.equal(op.blue[0].position, 720);
-  assert.ok(op.command("withdraw", "A"));
-  assert.equal(op.status("A").inbound, 0);
-  assert.deepEqual(op.returning, { count: 72, eta: 72 });
+  assert.ok(op.command("withdraw", "F2"));
+  assert.equal(op.status("F2").inbound, 0);
+  assert.deepEqual(op.returning, { count: 48, eta: 72 });
   op.advance(71);
-  assert.equal(op.command("add", "B", "line"), false);
+  assert.equal(op.command("add", "G5", "line"), false);
   op.advance(1);
   assert.deepEqual(op.returning, { count: 0, eta: null });
-  assert.ok(op.command("add", "B", "line"));
-  assert.equal(op.status("B").front, 0);
-  assert.equal(op.blue.find((g) => g.to === "B" && !g.position).strength, 24);
+  assert.ok(op.command("add", "G5", "line"));
+  assert.equal(op.status("G5").front, 0);
+  assert.equal(op.blue.find((g) => g.to === "G5" && !g.position).strength, 24);
 });
 
 test("the hold deadline recalls surviving groups, and a new deadline reopens dispatch", () => {
   const op = new Operation();
-  assert.equal(op.command("until", "B", 481), false);
-  assert.ok(op.command("until", "B", 480));
+  assert.equal(op.command("until", "G5", 481), false);
+  assert.ok(op.command("until", "G5", 480));
   op.command("start");
   op.advance(479);
-  assert.ok(op.status("B").front);
-  assert.equal(op.command("add", "B", "support"), false);
+  assert.ok(op.status("G5").front);
+  assert.equal(op.command("add", "G5", "support"), false);
   op.advance(1);
-  assert.equal(op.status("B").front, 0);
+  assert.equal(op.status("G5").front, 0);
   assert.ok(op.returning.count > 0);
-  assert.equal(op.command("until", "B", 480), false);
-  assert.ok(op.command("until", "B", duration));
-  assert.ok(op.command("add", "B", "support"));
+  assert.equal(op.command("until", "G5", 480), false);
+  assert.ok(op.command("until", "G5", duration));
+  assert.ok(op.command("add", "G5", "support"));
 });
 test("loss limits recall a damaged platoon while fresh platoons stay on station", () => {
   const op = new Operation();
-  op.command("threshold", "A", 0.25);
+  op.command("threshold", "F2", 0.25);
+  op.command("add", "F2", "line");
   op.command("start");
   // Check when the first platoon actually crosses its threshold.
-  while (op.time < 475 && !op.blue.some((g) => g.to === "A" && g.back)) op.advance(1);
-  assert.ok(op.blue.some((g) => g.to === "A" && g.back && g.strength === 18));
-  assert.ok(op.status("A").front > 0);
+  while (op.time < 650 && !op.blue.some((g) => g.to === "F2" && g.back)) op.advance(1);
+  assert.ok(op.blue.some((g) => g.to === "F2" && g.back && g.strength === 18));
+  assert.ok(op.status("F2").front > 0);
 });
 test("machine guns need infantry to take ground", () => {
   const op = new Operation();
-  op.command("withdraw", "B");
-  op.command("add", "B", "support");
+  op.command("withdraw", "G5");
+  op.command("add", "G5", "support");
   op.command("start");
   op.advance(290);
-  assert.equal(op.status("B").front, 8);
-  assert.equal(op.status("B").owner, null);
+  assert.equal(op.status("G5").front, 8);
+  assert.equal(op.status("G5").owner, null);
 });
 
 test("the battery accepts only terrain coordinates and spends real rounds", () => {
@@ -128,11 +135,11 @@ test("the battery accepts only terrain coordinates and spends real rounds", () =
   op.command("start");
   const aim = { x: 1340, z: 1000, rounds: 6 };
   for (const value of [undefined, { ...aim, x: NaN }, { ...aim, z: -3 }, { ...aim, x: 6010 }, { ...aim, rounds: 2 }])
-    assert.equal(op.command("artillery", "A", value), false);
+    assert.equal(op.command("artillery", "F2", value), false);
   assert.equal(op.ammo, 12);
-  assert.ok(op.command("artillery", "B", aim));
+  assert.ok(op.command("artillery", "G5", aim));
   assert.equal(op.ammo, 6);
-  assert.equal(op.command("artillery", "A", aim), false);
+  assert.equal(op.command("artillery", "F2", aim), false);
   aim.x = 0;
   op.advance(fireDelay - 1);
   assert.equal(op.impacts.length, 0);
@@ -150,12 +157,12 @@ test("the battery accepts only terrain coordinates and spends real rounds", () =
   assert.equal(op.shell, null);
   assert.equal(op.readyAt, 90);
   op.advance(90);
-  assert.ok(op.command("artillery", "A", { ...aim, rounds: 1 }));
+  assert.ok(op.command("artillery", "F2", { ...aim, rounds: 1 }));
   op.advance(125);
-  assert.equal(op.command("artillery", "A", aim), false);
+  assert.equal(op.command("artillery", "F2", aim), false);
   op.advance(duration - op.time - fireDelay);
-  assert.equal(op.command("artillery", "A", { ...aim, rounds: 3 }), false);
-  assert.ok(op.command("artillery", "A", { ...aim, rounds: 1 }));
+  assert.equal(op.command("artillery", "F2", { ...aim, rounds: 3 }), false);
+  assert.ok(op.command("artillery", "F2", { ...aim, rounds: 1 }));
   op.advance(fireDelay);
   assert.equal(op.impacts.length, 8);
 });
@@ -167,7 +174,7 @@ test("a moving column leaves the mark, and either side can be hit", () => {
     const g = op[side][0],
       before = convoyPoint(g);
     const predicted = convoyPoint({ ...g, position: g.position + fireDelay * speed });
-    assert.ok(op.command("artillery", "C", { ...predicted, rounds: 1 }));
+    assert.ok(op.command("artillery", "G8", { ...predicted, rounds: 1 }));
     op.advance(34);
     assert.equal(g.strength, 24);
     if (side === "blue") assert.ok(dangerClose(op, op.shell.points));
@@ -181,18 +188,18 @@ test("only the chosen sector advances in bounds, and a hold reverses the path", 
   const op = new Operation();
   op.command("start");
   op.advance(280);
-  assert.equal(op.command("stance", "B", "charge"), false);
-  assert.ok(op.command("stance", "B", "push"));
+  assert.equal(op.command("stance", "G5", "charge"), false);
+  assert.ok(op.command("stance", "G5", "push"));
   op.advance(14);
   const moving = op.blue.filter((g) => g.members?.some((m) => m.post >= 60));
-  assert.ok(moving.length && moving.every((g) => g.to === "B" && g.role === "line"));
+  assert.ok(moving.length && moving.every((g) => g.to === "G5" && g.role === "line"));
   const g = moving[0],
     i = g.members.findIndex((m) => m.post >= 60);
   const m = g.members[i];
   assert.notEqual(m.post, m.home);
   const start = m.path[0].p;
   const a = locate(g, i, op.time);
-  op.command("stance", "B", "hold");
+  op.command("stance", "G5", "hold");
   for (let j = 0; j < 7; j++) {
     const old = locate(g, i, op.time);
     op.advance(1);
@@ -202,13 +209,13 @@ test("only the chosen sector advances in bounds, and a hold reverses the path", 
   assert.equal(m.post, m.home);
   assert.deepEqual(m.path[0].p, start);
   assert.ok(a.x < locate(g, i, op.time + 20).x);
-  assert.equal(op.status("C").stance, "hold");
+  assert.equal(op.status("G8").stance, "hold");
 });
 function play(chunk, fire) {
   const op = new Operation();
-  op.command("add", "A", "line");
-  op.command("add", "A", "support");
-  op.command("add", "B", "support");
+  if (fire) for (const k of ["I4", "H7", "I9"]) op.command("objective", k, "push");
+  op.command("add", "F2", "support");
+  op.command("add", "G5", "support");
   op.command("start");
   while (!op.finished) {
     for (let remaining = 60; remaining > 0; remaining -= chunk) op.advance(Math.min(chunk, remaining));
@@ -216,7 +223,7 @@ function play(chunk, fire) {
       assert.ok(
         op.command(
           "artillery",
-          "B",
+          "G5",
           op.time === 300 || op.time === 660 ? { x: 2599, z: 762, rounds: 3 } : { x: 3160, z: 2012, rounds: 3 },
         ),
       );
@@ -231,7 +238,7 @@ test("a full battle can be won or lost and chunk size does not affect the result
   assert.equal(play(5, false).phase, "lost");
   win.advance(30);
   assert.equal(win.time, duration);
-  assert.equal(win.command("withdraw", "A"), false);
+  assert.equal(win.command("withdraw", "F2"), false);
 });
 
 test("carriers move continuously with the operation, then unload at their own objective", () => {
@@ -239,7 +246,7 @@ test("carriers move continuously with the operation, then unload at their own ob
     cam = new Drone({});
   op.command("start");
   op.advance(120);
-  const road = op.blue.filter((g) => g.to === "B");
+  const road = op.blue.filter((g) => g.to === "G5");
   const [a, b] = road.map((g) => convoyPoint(g));
   assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 48);
   cam.fly(null, 35, road[0]);
@@ -255,7 +262,7 @@ test("carriers move continuously with the operation, then unload at their own ob
     ),
     null,
   );
-  op.advance(op.status("B").travel - 120.5 + 1.25);
+  op.advance(op.status("G5").travel - 120.5 + 1.25);
   const first = columns(op).find((c) => c.g === road[0]);
   assert.ok(soldier(first, 0));
   assert.equal(soldier(first, 1), null);
@@ -320,8 +327,8 @@ test("crossfire switches straight to a moving live feed and preserves orders, le
   assert.equal(d.inbound, wait);
   assert.ok(d.signal > 0 && distance(d.aircraft, hq) < 0.1);
   const start = d.x;
-  assert.ok(op.command("add", "B", "support"));
-  assert.ok(op.command("artillery", "B", { x: 3160, z: 2012, rounds: 1 }));
+  assert.ok(op.command("add", "G5", "support"));
+  assert.ok(op.command("artillery", "G5", { x: 3160, z: 2012, rounds: 1 }));
   d.drag(48, 200, 1250, 800, false);
   d.zoom(0, 0, 1250, 800, 4000);
   d.home();
@@ -332,7 +339,7 @@ test("crossfire switches straight to a moving live feed and preserves orders, le
   d.step(0.03, 0.5);
   assert.ok(d.x < midway);
   op.advance(wait - 3, tick);
-  assert.equal(op.status("B").support, 8);
+  assert.equal(op.status("G5").support, 8);
   assert.deepEqual(op.impacts[0].points, [{ x: 3160, z: 2012 }]);
   assert.equal(d.inbound, 0);
   assert.equal(d.serial, 2);
@@ -347,7 +354,7 @@ test("the same simulation supplies the overview, ground fire and artillery scars
     cam = new Drone({});
   op.command("start");
   op.advance(340);
-  op.command("artillery", "B", { x: 3160, z: 2012, rounds: 1 });
+  op.command("artillery", "G5", { x: 3160, z: 2012, rounds: 1 });
   op.advance(fireDelay + 0.25);
   assert.equal(op.impacts.length, 1);
   const snapshot = JSON.stringify(op);
@@ -365,7 +372,7 @@ test("the road fight splits into fire teams and leaves the junction clear", () =
   const op = new Operation();
   op.command("start");
   op.advance(352);
-  const b = columns(op).filter((c) => c.g.to === "B" && c.age > 0);
+  const b = columns(op).filter((c) => c.g.to === "G5" && c.age > 0);
   const blue = b.find((c) => c.g.side === "blue"),
     red = b.find((c) => c.g.side === "red");
   assert.ok(distance([blue.cars[0].x, blue.cars[0].z], [red.cars[0].x, red.cars[0].z]) > 200);
@@ -375,7 +382,7 @@ test("the road fight splits into fire teams and leaves the junction clear", () =
   assert.ok(people.filter((p) => Math.hypot(p.x - 3220, p.z - 2010) < 14).length < 5);
   assert.ok(people.some((p) => p.shock && p.shock.start + 2 > op.time));
   assert.ok(op.trails.length > 100);
-  assert.ok(op.fire.some((e) => e.key === "B" && Number.isFinite(e.id) && e.id !== e.target));
+  assert.ok(op.fire.some((e) => e.key === "G5" && Number.isFinite(e.id) && e.id !== e.target));
 });
 test("suppression stalls a rush, casualties retain their seats and the other carriers stay", () => {
   const op = new Operation();
@@ -384,7 +391,7 @@ test("suppression stalls a rush, casualties retain their seats and the other car
   let stopped = false,
     relieved = false;
   for (let i = 0; i < 200; i++) {
-    const group = op.red.find((g) => g.to === "B");
+    const group = op.red.find((g) => g.to === "G5");
     const column = columns(op).find((c) => c.g === group);
     const k = group.members.findIndex((m, j) => m.halt && !group.dead.includes(j));
     if (k >= 0) {
@@ -406,12 +413,12 @@ test("a strike changes the local defenders and leaves a scar after the camera re
   const op = new Operation();
   op.command("start");
   op.advance(340);
-  op.command("artillery", "B", { x: 3160, z: 2012, rounds: 1 });
+  op.command("artillery", "G5", { x: 3160, z: 2012, rounds: 1 });
   op.advance(fireDelay);
   const hit = op.impacts[0].points[0];
   const nearby = op.falls.filter((f) => f.blast && Math.hypot(hit.x - f.actor.x, hit.z - f.actor.z) < 16);
   assert.ok(nearby.length);
-  assert.ok(op.red.some((g) => g.to === "B" && g.members?.some((m) => m.shock?.hold > 3 && m.shock.start >= op.time)));
+  assert.ok(op.red.some((g) => g.to === "G5" && g.members?.some((m) => m.shock?.hold > 3 && m.shock.start >= op.time)));
   const drone = new Drone({});
   drone.fly([hit.x, hit.z], 20);
   drone.step(2, 0);
@@ -424,10 +431,10 @@ test("withdrawal brings the same people back to the ramp before their APC leaves
   const op = new Operation();
   op.command("start");
   op.advance(287);
-  const lead = () => columns(op).find((c) => c.g.to === "B" && c.g.side === "blue");
+  const lead = () => columns(op).find((c) => c.g.to === "G5" && c.g.side === "blue");
   const before = soldier(lead(), 0),
     car = lead().cars[0];
-  op.command("withdraw", "B");
+  op.command("withdraw", "G5");
   let a = soldier(lead(), 0);
   assert.deepEqual([a.x, a.z], [before.x, before.z]);
   op.advance(1);
@@ -462,4 +469,203 @@ test("squads route around the walls of every sector house", () => {
     }
   }
   assert.ok(segments > 500);
+});
+
+test("the tactical grid covers the battlefield including its outer edges", () => {
+  assert.equal(keys.length, 108);
+  assert.equal(front.length, 54);
+  assert.equal(goal, 5);
+  for (const key of keys) {
+    assert.equal(cellAt(sectors[key].center), key);
+    assert.equal(cellAt(sectors[key].at), key);
+  }
+  assert.equal(cellAt([0, 0]), "A1");
+  assert.equal(cellAt([6000, 4000]), "L9");
+  assert.equal(cellAt([6000.1, 4000]), null);
+  assert.equal(cellAt([NaN, 123]), null);
+  const op = new Operation();
+  for (const k of ["A", "B", "C", "M0"]) assert.equal(op.command("objective", k, "push"), false);
+  op.orders.C4.owner = "blue";
+  op.orders.J4.owner = "blue";
+  assert.equal(op.owned, 0);
+  for (const k of ["D1", "H5", "I9", "G3", "F7"]) op.orders[k].owner = "blue";
+  assert.equal(op.owned, goal);
+});
+
+test("capture and hold send available platoons once and can be changed on the road", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  const spare = op.available.length;
+  assert.ok(op.command("objective", "I6", "hold"));
+  assert.equal(op.status("I6").front, 0);
+  assert.equal(op.status("I6").inbound, 24);
+  assert.ok(op.command("objective", "I6", "push"));
+  assert.equal(op.available.length, spare - 1);
+  assert.equal(op.status("I6").stance, "push");
+  assert.ok(op.command("objective", "F3", "push"));
+  assert.ok(op.command("march", "H4", { from: cellAt(hq), via: [[4850, 1750]] }));
+  assert.equal(op.command("objective", "D4", "push"), false);
+  assert.equal(op.status("D4").stance, "hold");
+  assert.equal(op.status("D4").line, 0);
+});
+
+test("an order drawn from a contested cell boards a platoon and follows the bends at convoy speed", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  const via = [
+    [2860, 2220],
+    [2540, 2060],
+    [2330, 1760],
+  ];
+  const before = op.status("G5").line;
+  assert.ok(op.command("march", "E4", { from: "G5", via }));
+  const g = op.blue.find((g) => g.transfer);
+  assert.ok(g.boarding > 0);
+  const start = convoyPoint(g),
+    strength = g.strength,
+    eta = op.status("E4").eta;
+  assert.equal(op.status("G5").line, before - strength);
+  assert.equal(op.status("E4").inbound, strength);
+  assert.equal(op.status("E4").front, 0);
+  op.advance(g.boarding - 1);
+  assert.deepEqual(convoyPoint(g), start);
+  op.advance(1);
+  const departing = convoyPoint(g);
+  assert.ok(Math.hypot(departing.x - start.x, departing.z - start.z) < 5);
+  assert.equal(g.members, null);
+  const near = via.map(() => Infinity);
+  op.advance(op.status("E4").eta, () => {
+    const { x, z } = convoyPoint(g);
+    via.forEach(([a, b], i) => (near[i] = Math.min(near[i], Math.hypot(x - a, z - b))));
+  });
+  assert.ok(
+    near.every((d) => d < 9),
+    near.join(","),
+  );
+  assert.equal(op.time, 345 + eta);
+  assert.equal(g.arrived, op.time);
+  assert.equal(g.seats, strength);
+  assert.equal(g.members.length, strength);
+  assert.equal(op.status("E4").inbound, 0);
+  assert.equal(op.status("E4").front, strength);
+});
+
+test("invalid strokes are inert and a recall while boarding cancels the detour", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  const before = op.status("G5");
+  for (const via of [[[0, 4400]], [[1, Infinity]], Array(33).fill([3100, 1900])]) {
+    assert.equal(op.command("march", "E4", { from: "G5", via }), false);
+  }
+  assert.deepEqual(op.status("G5"), before);
+  assert.ok(op.command("march", "E4", { from: "G5" }));
+  const g = op.blue.find((g) => g.transfer);
+  assert.ok(op.command("withdraw", "E4"));
+  assert.equal(op.status("E4").line, 0);
+  op.advance(op.returning.eta);
+  assert.ok(op.available.includes(g));
+});
+
+test("blast sprites share a paused clock, cool, cast a shadow and leave persistent craters", () => {
+  const op = new Operation(),
+    cam = new Drone({});
+  const x = 3220,
+    z = 2010;
+  cam.fly([x, z], 76);
+  cam.step(2, 0);
+  op.impacts = [{ time: 0, key: "G5", points: [{ x, z }] }];
+  const frame = (t) => {
+    op.time = Math.floor(t);
+    op.fraction = t - op.time;
+    return forces(op, cam, columns(op));
+  };
+  const blast = frame(0.48);
+  assert.deepEqual(frame(0.48).sprites, blast.sprites);
+  assert.ok(blast.sprites.length > 11 * 100);
+  const kinds = new Set();
+  for (let i = 0; i < blast.sprites.length; i += 11) {
+    kinds.add(blast.sprites[i + 4]);
+    if (i) assert.ok(blast.sprites[i + 10] >= blast.sprites[i - 1]);
+  }
+  assert.deepEqual(kinds, new Set([0, 1, 2, 3]));
+  assert.ok(blast.lights[3] > 0);
+  const smoke = frame(3.5);
+  assert.ok(smoke.shadows[3] > 0);
+  assert.ok(smoke.sprites.length > 0);
+  assert.equal(smoke.lights[3], 0);
+  const late = frame(12);
+  assert.equal(late.sprites.length, 0);
+  assert.equal(late.shadows[3], 0);
+  assert.deepEqual(late.marks, blast.marks);
+});
+
+test("trees fall away from the first blast and reset restores the stand", () => {
+  const trees = [
+    [2, 0, 1, 12],
+    [18, 0, 1, 15],
+  ];
+  const impacts = [
+    { time: 1, points: [{ x: 0, z: 1 }] },
+    { time: 2, points: [{ x: 4, z: 1 }] },
+  ];
+  const { standing, fallen } = blastDamage(trees, impacts);
+  assert.deepEqual(standing, [trees[1]]);
+  assert.equal(fallen.length, 1);
+  const early = topple(fallen, 1, () => 0),
+    late = topple(fallen, 8, () => 0);
+  assert.ok(late.round[19] > early.round[19] + 3);
+  assert.ok(late.round[23] < early.round[23] - 3);
+  assert.deepEqual(
+    topple(fallen, 1, () => 0),
+    early,
+  );
+  assert.deepEqual(blastDamage(trees, []).standing, trees);
+});
+
+test("crossing a defended position stops a convoy, a drawn detour reaches the next sector", () => {
+  function launch(via) {
+    const op = new Operation();
+    op.command("start");
+    op.advance(345);
+    assert.equal(op.orders.F6.owner, "red");
+    assert.ok(op.command("march", "E6", { from: "G5", via }));
+    const unit = op.blue.find((g) => g.transfer);
+    const eta = op.status("E6").eta;
+    op.advance(230);
+    return { op, unit, eta };
+  }
+  const direct = launch([sectors.F6.at]);
+  assert.equal(direct.op.blocked.key, "F6");
+  assert.equal(direct.op.blocked.target, "E6");
+  assert.equal(direct.unit.to, "F6");
+  assert.ok(direct.unit.members);
+  assert.equal(direct.op.status("E6").inbound, 0);
+  const flank = launch([
+    [2940, 1810],
+    [2260, 1790],
+  ]);
+  assert.equal(flank.op.blocked, undefined);
+  assert.ok(flank.eta > direct.eta);
+  assert.equal(flank.unit.to, "E6");
+  assert.equal(flank.unit.arrived, 345 + flank.eta);
+});
+
+test("the entire command area stays above the bottom controls on short screens", () => {
+  const drone = new Drone({});
+  for (const [w, h] of [
+    [844, 390],
+    [1200, 630],
+    [1240, 760],
+    [390, 844],
+  ]) {
+    drone.resize(w, h);
+    drone.home(true);
+    for (const key of front) {
+      const [x, y] = drone.screen(...sectors[key].center);
+      assert.ok(x > 0 && x < w && y >= 48 && y < h - (h <= 500 ? 68 : 86), key + " at " + w + "×" + h);
+    }
+  }
 });

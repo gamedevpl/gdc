@@ -1,3 +1,5 @@
+import { blastDamage, topple } from "./blowdown.js";
+import { plumePass } from "./bursts.js";
 import { snow } from "./snow.js";
 import { pine } from "./geometry.js";
 import { noiseMap, turbulence } from "./noise.js";
@@ -5,9 +7,18 @@ import { hdrFormat, mulberry32 } from "./gl-utils.js";
 import { FULL_VS, linkPrograms, makeTex2D } from "./gl-utils.js";
 import { primitives, batch } from "./primitives.js";
 import { basis } from "./camera.js";
-import { meshVertex, DEPTH_FS, MATERIAL_INPUTS, OBJECT_FINISH, SPECULAR, CONTACT } from "./shaders.js";
+import {
+  meshVertex,
+  PUFF_VS,
+  PUFF_FS,
+  DEPTH_FS,
+  MATERIAL_INPUTS,
+  OBJECT_FINISH,
+  SPECULAR,
+  CONTACT,
+} from "./shaders.js";
 import { damaged } from "./fieldworks.js";
-import { relief, landscape, nearbyRoads, height } from "./landscape.js";
+import { relief, landscape, forestMesh, nearbyRoads, height } from "./landscape.js";
 
 // The terrain mesh stores churned soil in the length of its input normal.
 const vertex = meshVertex("12000.", true);
@@ -24,6 +35,7 @@ uniform sampler2D uNoise,uBoots;
 uniform vec2 uOrigin;
 uniform vec4 uHull[8],uFlash[4];
 uniform vec3 uMark[16];
+uniform vec4 uSmoke[6];
 uniform float uDeck[8],uMetres;
 flat in vec4 vMat;
 uniform sampler2D uGround;
@@ -116,7 +128,10 @@ void main(){
         for(int i=0;i<16;i++){
           vec3 mark=uMark[i];
           float d=distance(p.xz,mark.xy)/max(.001,mark.z)+.49*(grain.r-.5);
-          float scar=1.-smoothstep(.67,1.5,d);
+          float ejecta=texture(uNoise,p.xz*.19).g;
+          float scar=1.-smoothstep(.72,1.42,d+.17*(ejecta-.5));
+          float spray=smoothstep(.54,.91,ejecta+grain.r*.22)*(1.-smoothstep(.8,2.31,d));
+          albedo=mix(albedo,vec3(.19,.132,.087),spray*.78);
           albedo=mix(albedo,vec3(.23,.18,.15)*(.46+rough),scar);
           ao*=1.-.66*(1.-smoothstep(.21,.91,d));
           vec2 away=(p.xz-mark.xy)/max(.001,mark.z);
@@ -144,13 +159,20 @@ void main(){
     if(kind==3.||kind==7.)emit=albedo;
  }
  float cover=smoothstep(.23,.83,noise(xz*.00115+uTime*vec2(.004,.001))+.3*noise(xz*.0025)-.16);
+ if(uSpan<650.)for(int i=0;i<6;i++){
+   vec4 plume=uSmoke[i];
+   if(plume.w<=0.)break;
+   vec2 offset=(xz-plume.xy)/plume.z;
+   float d=dot(offset,offset);
+   shadow*=1.-plume.w*(1.-smoothstep(.06,1.08,d+.24*(variation-1.)));
+ }
  float lit=shadow*(1.-.21*cover);
  vec3 ambient=mix(vec3(.34,.36,.41),vec3(.621,.688,.808),n.y*.5+.5);
  vec3 rgb=albedo*(ambient*ao+vec3(.76,.618,.404)*max(dot(n,uSun[2]),0.)*lit);
  if(sheen>0.){
     ${SPECULAR("rgb")}
  }
- if(uSpan<210.) for(int i=0;i<4;i++){
+ if(uSpan<650.) for(int i=0;i<4;i++){
     vec4 light=uFlash[i];
     vec3 d=light.xyz-p;
     emit+=vec3(1.,.51,.18)*light.w/(1.+dot(d,d));
@@ -210,7 +232,7 @@ vec3 smoke(vec3 rgb,vec2 uv,float jitter){
      float light=.49+.51*density.y+.21*grain+.24*q.y/r;
      vec3 soot=mix(vec3(.146,.125,.11),vec3(.59,.62,.65),.37+.49*(1.-mass))*light;
      soot+=flame*vec3(6.,2.34,.34);
-     float opacity=mass*(1.-smoothstep(3.,32.,age))*.68;
+     float opacity=mass*smoothstep(1.7,4.8,age)*(1.-smoothstep(5.,32.,age))*.71;
      rgb=mix(rgb,soot,opacity);
    }
  }
@@ -229,7 +251,7 @@ void main(){
  vec3 d=texture(uImage,uv-pixel).rgb;
  float contrast=length(b+c-d-a);
  vec3 rgb=mix(a,(a+b+c+d)*.25,smoothstep(.12,.75,contrast)*.58);
- float detail=1.-smoothstep(.06,.27,uMetres);
+ float detail=1.-smoothstep(.08,.31,uMetres);
  if(detail>0.){
    float z=(.5-texture(uDepth,uv).r)*24000.;
    float focus=abs((uv.y-.51)*1.1-z*.29/max(8.,uMetres/pixel.y));
@@ -240,13 +262,13 @@ void main(){
    for(int i=1;i<=10;i++) {
      dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
      vec2 offset=dir*sqrt(float(i)/10.)*pixel;
-     soft+=texture(uImage,uv+offset*(.94+.0067*blur/pixel.y)).rgb;
+     soft+=texture(uImage,uv+offset*(.94+.0043*blur/pixel.y)).rgb;
      glow+=max(vec3(0.),texture(uImage,uv+offset*(.011/pixel.y)).rgb-1.08);
    }
-   rgb=mix(rgb,soft/11.,detail*(.57+.43*blur))+glow*.052;
+   rgb=mix(rgb,soft/11.,detail*(.38+.62*blur))+glow*.052;
    rgb*=1.-occ;
  }
- if(uPlumes[0].w>=0.)rgb=smoke(rgb,uv,g);
+ if(uPlumes[0].w>=1.7)rgb=smoke(rgb,uv,g);
  vec2 p=uv-.5;
  rgb=(rgb-.42)*1.103+.417;
  rgb*=1.-.51*dot(p,p);
@@ -258,9 +280,10 @@ void main(){
      float a=1.0472*float(i);
      low+=texture(uImage,uv+vec2(cos(a),sin(a))*pixel*(1.+optical*1.35)).rgb;
    }
-   rgb=mix(rgb,low/6.,optical*.39);
+   rgb=mix(rgb,low/6.,optical*.28);
    rgb=mix(rgb,vec3(.69,.75,.80),optical*.092)+(g-.5)*optical*.045;
  }
+ // Compress bright cores without clipping the orange penumbra to white.
  vec3 high=max(vec3(0.),rgb-.85);
  color=vec4(min(rgb,vec3(.85))+.15*(1.-exp(-high/.23)),1.);
 }`;
@@ -342,8 +365,9 @@ export function aerial(gl) {
     [vertex, DEPTH_FS],
     [vertex, surface],
     [FULL_VS, finish],
+    [PUFF_VS, PUFF_FS],
   ]);
-  const [shadow, field, post] = programs.map((program) => {
+  const [shadow, field, post, puff] = programs.map((program) => {
     const loc = { program: keep(program, "Program") };
     for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
       const n = gl.getActiveUniform(program, i).name.replace("[0]", "");
@@ -366,6 +390,7 @@ export function aerial(gl) {
     prints = snow(gl);
   const grain = keep(noiseMap(gl), "Texture"),
     volume = keep(turbulence(gl), "Texture");
+  const drawPlumes = plumePass(gl, keep, puff, bind, grain, volume);
   function buffer(type, data) {
     const b = keep(gl.createBuffer(), "Buffer");
     gl.bindBuffer(type, b);
@@ -423,12 +448,13 @@ export function aerial(gl) {
     forts = instances(),
     moving = instances(),
     forest = instances(),
+    timber = instances(),
     near = instances();
   const surfaceMesh = batch();
   surfaceMesh.add("ground", 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 21);
   ground.upload(surfaceMesh.data, gl.STATIC_DRAW);
   world.upload(land.objects, gl.STATIC_DRAW);
-  forest.upload(land.forest, gl.STATIC_DRAW);
+
   const sunSize = 1536,
     sun = basis(-2.2, 0.77);
   function target(w, h, depthOnly = false) {
@@ -468,7 +494,7 @@ export function aerial(gl) {
     };
   }
   const sunMap = target(sunSize, sunSize, true);
-  let frame, treeCache, lastImpact;
+  let frame, treeCache, lastImpact, standing, fallen, fallUntil;
   function render(w, h, cam, dynamic, time) {
     if (frame?.w !== w || frame?.h !== h) {
       frame?.dispose();
@@ -479,7 +505,16 @@ export function aerial(gl) {
     const event = dynamic.impacts.at(-1) || null;
     if (lastImpact !== event) {
       lastImpact = event;
+      ({ standing, fallen } = blastDamage(land.trees, dynamic.impacts));
+      treeCache = null;
+      forest.upload(forestMesh(standing), gl.STATIC_DRAW);
+      fallUntil = fallen.length ? Math.max(...fallen.map((f) => f.start + 0.8 * Math.sqrt(f.tree[3]))) : 0;
+      timber.upload(topple(fallen, dynamic.clock, height));
       forts.upload(damaged(land.cover, dynamic.impacts, height), gl.STATIC_DRAW);
+    }
+    if (fallUntil) {
+      timber.upload(topple(fallen, dynamic.clock, height));
+      if (dynamic.clock >= fallUntil) fallUntil = 0;
     }
     const trees = cam.span < 415 ? near : forest;
     if (trees === near) {
@@ -491,7 +526,7 @@ export function aerial(gl) {
         cam.ratio,
       ].join("/");
       if (key !== treeCache) {
-        near.upload(details(land.trees, cam));
+        near.upload(details(standing, cam));
         treeCache = key;
       }
     }
@@ -527,6 +562,7 @@ export function aerial(gl) {
         gl.uniform4fv(p.uHull, dynamic.hulls);
         gl.uniform1fv(p.uDeck, dynamic.decks);
         gl.uniform3fv(p.uMark, marks);
+        gl.uniform4fv(p.uSmoke, dynamic.shadows);
         gl.uniform4fv(p.uFlash, dynamic.lights);
         bind(2, grain);
         gl.uniform1i(p.uNoise, 2);
@@ -539,10 +575,12 @@ export function aerial(gl) {
       world.draw();
       forts.draw();
       trees.draw();
+      timber.draw();
       moving.draw();
     }
     scene(shadow, sunMap, sun, [range, range]);
     scene(field, frame, view.basis, view.half);
+    drawPlumes(view, dynamic.sprites, dynamic.clock);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindVertexArray(null);
     gl.disable(gl.DEPTH_TEST);

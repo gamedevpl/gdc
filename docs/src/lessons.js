@@ -3,8 +3,8 @@
 export const lessons = {
   "winter-command": {
     steps: [["push", "pushing", "hold"], ["hold", "pushing", "push"]],
-    task: {en: "Order an advance at the crossroads, then call the infantry back to cover.", pl: "Rozkaż natarcie na skrzyżowaniu, potem ściągnij piechotę za osłony."},
-    result: {en: "Sections advance in turns. A pinned team waits for the fire to ease.", pl: "Sekcje ruszają na zmianę. Przygnieciona ogniem grupa czeka, aż ostrzał osłabnie."},
+    task: {en: "Advance in G5, then call the infantry back to cover.", pl: "Zarządź natarcie w G5, potem ściągnij piechotę za osłony."},
+    result: {en: "Now drag from G5 to draw a route to another sector. The platoon boards its vehicles before leaving.", pl: "Teraz przeciągnij z G5 do innego sektora. Pluton wróci do transporterów i pojedzie po wyznaczonej trasie."},
     metric: "sim",
   },
   "sword-control": {

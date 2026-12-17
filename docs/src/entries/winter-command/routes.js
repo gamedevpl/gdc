@@ -3,8 +3,8 @@ const { cos, sin } = Math;
 export const duration = 15 * 60;
 export const hq = [5510, 1960];
 export const west = [310, 1890];
-export const sectors = {
-  A: {
+const sites = {
+  F2: {
     at: [2620, 780],
     east: [
       [4790, 1800],
@@ -17,7 +17,7 @@ export const sectors = {
       [1990, 690],
     ],
   },
-  B: {
+  G5: {
     at: [3220, 2010],
     east: [
       [4800, 2060],
@@ -29,7 +29,7 @@ export const sectors = {
       [2470, 2090],
     ],
   },
-  C: {
+  E8: {
     at: [2340, 3160],
     east: [
       [4780, 2210],
@@ -42,47 +42,155 @@ export const sectors = {
     ],
   },
 };
-export const keys = Object.keys(sectors);
-export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-function road(points) {
-  let length = 0;
-  const ends = points.map((p, i) => (length += i ? distance(p, points[i - 1]) : 0));
-  return {
-    points,
-    length,
-    at(d) {
-      if (d <= 0) return points[0];
-      for (let i = 1; i < points.length; i++) {
-        if (d > ends[i]) continue;
-        const f = (d - ends[i - 1]) / (ends[i] - ends[i - 1]);
-        return points[i].map((x, k) => x * f + points[i - 1][k] * (1 - f));
-      }
-      return points.at(-1);
-    },
-  };
+export const landmarks = Object.keys(sites);
+export const cols = 12,
+  rows = 9,
+  cellWidth = 6000 / cols,
+  cellHeight = 4000 / rows;
+export const idAt = (col, row) => String.fromCharCode(65 + col) + (row + 1);
+export function cellAt([x, z]) {
+  if (!Number.isFinite(x) || !Number.isFinite(z) || x < 0 || x > 6000 || z < 0 || z > 4000) return null;
+  return idAt(Math.min(cols - 1, Math.floor(x / cellWidth)), Math.min(rows - 1, Math.floor(z / cellHeight)));
 }
-export const routes = Object.fromEntries(
-  keys.map((k) => {
-    const s = sectors[k];
-    return [k, { blue: road([hq, ...s.east, s.at]), red: road([west, ...s.west, s.at]) }];
+export const sectors = Object.fromEntries(
+  Array.from({ length: cols * rows }, (_, i) => {
+    const col = i % cols,
+      row = Math.floor(i / cols),
+      k = idAt(col, row);
+    const center = [(col + 0.5) * cellWidth, (row + 0.5) * cellHeight];
+    // A few objectives sit at physical landmarks rather than the cell centre.
+    const at = sites[k]?.at ?? center;
+    return [k, { at, center, col, row, front: col >= 3 && col <= 8 }];
   }),
 );
+export const keys = Object.keys(sectors);
+export const front = keys.filter((k) => sectors[k].front);
+export const goal = 5;
+export const perimeter = 165;
+export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+export const roads = landmarks.flatMap((k) => {
+  const s = sites[k];
+  return [
+    [hq, ...s.east, s.at],
+    [west, ...s.west, s.at],
+  ];
+});
+roads.push(
+  [sectors.F2.at, [3030, 1360], sectors.G5.at, [2870, 2780], sectors.E8.at],
+  [
+    [3600, -800],
+    [3560, 680],
+    [4090, 1910],
+    [4090, 3020],
+    [4540, 4900],
+  ],
+  [
+    [1840, 1840],
+    [2180, 1100],
+    [1990, 690],
+    [1900, -1000],
+  ],
+  [
+    [1050, 2020],
+    [1240, 2600],
+    [990, 2390],
+    [730, 3300],
+    [300, 4100],
+  ],
+);
+
+export class Road {
+  constructor(points) {
+    this.points = points.filter((p, i) => !i || distance(p, points[i - 1]) > 0.001);
+    this.length = 0;
+    this.ends = this.points.map((p, i) => (this.length += i ? distance(p, this.points[i - 1]) : 0));
+  }
+  at(d) {
+    if (d <= 0) return this.points[0];
+    for (let i = 1; i < this.points.length; i++) {
+      if (d > this.ends[i]) continue;
+      const f = (d - this.ends[i - 1]) / (this.ends[i] - this.ends[i - 1]);
+      return this.points[i].map((x, k) => x * f + this.points[i - 1][k] * (1 - f));
+    }
+    return this.points.at(-1);
+  }
+  prefix(d) {
+    return [...this.points.filter((_, i) => this.ends[i] < d), this.at(d)];
+  }
+}
+// A column can leave the road at any junction. Prefer ploughed roads
+// to snowfields, but never force a route through one of the settlements.
+const nodes = [...new Map(roads.flat().map((p) => [String(p), p])).values()];
+function itineraries(base) {
+  const best = new Map([[String(base), { cost: 0, points: [base] }]]);
+  for (let i = 0; i < nodes.length; i++) {
+    let changed = false;
+    for (const road of roads)
+      for (let j = 1; j < road.length; j++) {
+        const a = road[j - 1],
+          b = road[j];
+        for (const [u, v] of [
+          [a, b],
+          [b, a],
+        ]) {
+          const start = best.get(String(u)),
+            cost = (start?.cost ?? Infinity) + distance(u, v);
+          if (cost < (best.get(String(v))?.cost ?? Infinity)) {
+            best.set(String(v), { cost, points: [...start.points, v] });
+            changed = true;
+          }
+        }
+      }
+    if (!changed) break;
+  }
+  return nodes.map((p) => best.get(String(p))).filter(Boolean);
+}
+const paths = { blue: itineraries(hq), red: itineraries(west) };
+function fromBase(k, side) {
+  const goal = sectors[k].at;
+  let min = Infinity,
+    plan;
+  for (const { points, cost } of paths[side]) {
+    const total = cost + distance(points.at(-1), goal) * 1.62;
+    if (total < min) {
+      plan = points;
+      min = total;
+    }
+  }
+  return new Road([...plan, goal]);
+}
+export const routes = Object.fromEntries(keys.map((k) => [k, { blue: fromBase(k, "blue"), red: fromBase(k, "red") }]));
 export const speed = 10;
+export const routeOf = (g) => g.route ?? routes[g.to][g.side];
 export const eta = (g) =>
-  (g.boarding || 0) + Math.ceil((g.back ? g.position : routes[g.to][g.side].length - g.position) / speed);
-export const location = (g) => (g.to ? routes[g.to][g.side].at(g.position) : hq);
+  (g.wait || 0) + (g.boarding || 0) + Math.ceil((g.back ? g.position : routeOf(g).length - g.position) / speed);
+export const location = (g) => (g.to ? routeOf(g).at(g.position) : hq);
+function closing(g, d) {
+  const end = routeOf(g).length;
+  return Math.max(0, 1 - (end - d) / Math.max(1, Math.min(420, end - (g.start ?? 0))));
+}
+export function parking(g, d, index = 0) {
+  const approach = closing(g, d);
+  const stop = g.side === "red" ? 133 : 96,
+    seed = g.id * 13 + index * 5 + (g.side === "red" ? 47 : 0);
+  return Math.min((routeOf(g).length - (g.start ?? 0)) * 0.55, stop + 4 * sin(seed)) * approach * approach;
+}
+export function leadGap(g, d, index = 0) {
+  // A transfer changes the platoon's slot. Ease into its new parking
+  // position over the approach, keeping the lead vehicle on its route.
+  const offset = (g.slot || 0) * 55 * (g.route ? closing(g, d) : 1) + index * 17;
+  return offset + (g.wait || 0) * speed + parking(g, d, index);
+}
 // The head vehicle of each group stops on its own side of the objective.
 export function convoyPoint(g, fraction = 0, index = 0) {
   if (!g.to) return { x: hq[0] + 34 + index * 14, z: hq[1] - 65 + g.id * 15, yaw: Math.PI };
-  const r = routes[g.to][g.side];
+  const r = routeOf(g);
   const returning = g.back && !g.boarding;
-  const d = Math.min(r.length, Math.max(0, g.position + (returning ? -1 : 1) * fraction * speed));
-  const stop = g.side === "red" ? 133 : 96;
-  const approach = Math.max(0, 1 - (r.length - d) / 420);
-  const offset = (g.slot || 0) * 55 + index * 17;
+  const d = g.wait ? 0 : Math.min(r.length, Math.max(0, g.position + (returning ? -1 : 1) * fraction * speed));
+  const approach = closing(g, d);
   const seed = g.id * 13 + index * 5 + (g.side === "red" ? 47 : 0);
-  const gap = offset + (stop + 4 * sin(seed)) * approach * approach;
+  const gap = leadGap(g, d, index);
   const p = Math.max(0, d - gap);
   const tail = Math.max(0, gap - d);
   const [x, z] = r.at(p),

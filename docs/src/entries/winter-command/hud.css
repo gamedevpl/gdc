@@ -189,21 +189,7 @@
   padding: 0 13px 0 7px;
   align-items: center;
 }
-#winter .beacons i {
-  display: block;
-  width: 9px;
-  height: 9px;
-  border: 1.6px solid #aebfc2;
-  transform: rotate(45deg);
-}
-#winter .beacons .blue {
-  background: var(--ice);
-  border-color: var(--ice);
-}
-#winter .beacons .red {
-  background: var(--red);
-  border-color: var(--red);
-}
+
 #winter [aria-pressed="true"]:is([data-cmd="pause"], [data-cmd="help"]) {
   color: var(--amber);
 }
@@ -399,52 +385,7 @@
 #winter .rail.units .unit {
   color: var(--ice);
 }
-#winter .pin {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  filter: drop-shadow(0 3px 4px #041d335e);
-}
-#winter .pin button {
-  min-width: 82px;
-  height: 42px;
-  border-radius: 4px;
-  justify-content: space-evenly;
-  background: #11252ef2;
-  color: #fff;
-  gap: 2px;
-  border: 1px solid #e4faff73;
-}
-#winter .pin button:hover {
-  background: #294651;
-}
-#winter .pin b {
-  font-size: 18px;
-}
-#winter .pin svg {
-  width: 25px;
-  height: 25px;
-  color: var(--ice);
-}
-#winter .pin button[aria-pressed="true"] {
-  background: #143f45;
-  border-color: var(--ice);
-}
-#winter .pin .counts {
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
-  font-size: 11px;
-  height: 16px;
-  color: var(--ice);
-  background: #0d2029;
-  border-radius: 0 0 4px 4px;
-  margin: -2px auto 0;
-  width: 90%;
-}
-#winter .pin .counts span:last-child {
-  color: var(--red);
-}
+
 #winter .tip,
 #winter .banner {
   position: absolute;
@@ -502,8 +443,7 @@
   }
   #winter .watch svg,
   #winter .time small,
-  #winter .rail.units .small svg + span,
-  #winter .beacons {
+  #winter .rail.units .small svg + span {
     display: none;
   }
   #winter .time {
@@ -562,17 +502,7 @@
     width: 7vw;
     max-width: 37px;
   }
-  #winter .pin button {
-    min-width: 64px;
-    min-height: 30px;
-    height: 32px;
-  }
-  #winter .pin svg {
-    width: 19px;
-  }
-  #winter .pin b {
-    font-size: 14px;
-  }
+
   #winter .banner {
     bottom: calc(var(--bottom) + 66px);
     font-size: 11px;
@@ -620,7 +550,33 @@
 }
 @media (max-aspect-ratio: 3/4) {
   #winter .flight {
-    top: 68%;
+    top: calc(env(safe-area-inset-top) + 52px);
+    transform: none;
+    width: auto;
+    padding: 1px 5px;
+    flex-direction: row;
+  }
+  #winter .flight button {
+    width: 37px;
+  }
+  #winter .flight .alt {
+    grid-template-columns: auto auto;
+    align-items: center;
+    padding: 2px 6px;
+    gap: 2px 5px;
+  }
+  #winter .flight .alt svg {
+    grid-row: 1 / span 2;
+    width: 20px;
+    height: 20px;
+  }
+  #winter .flight .alt b:not([hidden]) {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+  #winter .flight .alt i {
+    grid-row: 2;
+    grid-column: 2;
   }
 }
 #winter .gun.cooling {
@@ -684,4 +640,55 @@
     Menlo,
     monospace;
   color: var(--amber);
+}
+
+#winter .strength {
+  display: grid;
+  gap: 6px;
+  min-width: 31px;
+  justify-items: center;
+  margin-right: 6px;
+}
+#winter .strength b,
+#winter .strength small {
+  font-size: 13px;
+  font-weight: bold;
+}
+#winter .strength b,
+#winter .beacons {
+  color: var(--ice);
+}
+#winter .strength small {
+  color: var(--red);
+}
+#winter .rail .sector > svg {
+  width: 28px;
+  height: 29px;
+}
+#winter .rail .sector {
+  gap: 4px;
+}
+#winter .rail .sector span {
+  font-size: 14px;
+}
+@media (max-width: 620px) {
+  #winter .beacons {
+    display: flex;
+    font-size: 10px;
+    padding: 0 6px;
+  }
+  #winter .strength {
+    margin: 0 4px;
+    min-width: 20px;
+  }
+}
+@media (max-width: 360px) {
+  #winter .beacons {
+    position: absolute;
+    top: 42px;
+    left: 0;
+    background: #10232ded;
+    padding: 4px 7px;
+    border-radius: 3px;
+  }
 }

@@ -5,7 +5,7 @@ import { smoothstep, clamp } from "./gl-utils.js";
 const { cos, sin, atan2, PI, min, max, floor } = Math;
 const sites = {
   // Positions relative to the junction, in metres. Leave the carriageway clear.
-  B: {
+  G5: {
     blue: [
       [15, -14],
       [44, 23],
@@ -35,7 +35,7 @@ const sites = {
       [-104, 119],
     ],
   },
-  C: {
+  E8: {
     blue: [
       [24, 17],
       [72, -19],
@@ -71,9 +71,16 @@ export function post(key, side, index) {
     sign * (65 + index * 5 + sin(index * 7) * 24),
     (index % 2 ? 1 : -1) * (26 + index * 5 + 13 * cos(index)),
   ];
-  if (key === "A" && index < 12) {
+  if (key === "F2" && index < 12) {
     v = [-18, 25, -49, 55, 77, -88, -36, 42, -69, 95, 13, -104][index];
     u = sign * (21 + 5.25 * sin(v * 0.097 + sign) + 2 * sin(v * 0.177));
+  }
+  if (!place && key !== "F2") {
+    // Keep outlying sections in loose knots along the field boundaries.
+    const sectorSeed = sectors[key].col * 11 + sectors[key].row * 7 + sign;
+    const a = sectorSeed + index * 2.39;
+    u = sign * (26 + Math.abs(46 * sin(a)) + 8 * (index % 4) + 5 * floor(index / 6));
+    v = sin(a * 0.71) * 76 + cos(7 * a) * 18;
   }
   return { x: x + u, z: z + v, sign, yaw: 0.5 * sin(4 * index + sign), type: (index + (sign > 0 ? 1 : 0)) % 4 };
 }
@@ -147,15 +154,20 @@ export function dismount(g) {
   g.members = Array.from({ length: g.seats }, (_, i) => ({ ...route(g, i), delay: 0, halt: false }));
 }
 const progress = (m, age, f) => min(m.walk, age - m.start - m.delay + (m.halt ? 0 : f));
+export function boardingTime(g, now) {
+  if (!g.members) return 0;
+  return Math.ceil(
+    1 + Math.max(0, ...g.members.map((m, i) => (g.dead.includes(i) ? 0 : progress(m, now - g.arrived, 0)))),
+  );
+}
 export function recall(g, now) {
-  let longest = 0;
+  g.boarding = boardingTime(g, now);
   for (const [i, m] of g.members.entries()) {
     if (g.dead.includes(i)) continue;
     m.halt = false;
     m.returnFrom = progress(m, now - g.arrived, 0);
-    longest = max(longest, m.returnFrom);
   }
-  g.boarding = Math.ceil(longest + 1);
+
   g.recall = now;
 }
 
