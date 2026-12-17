@@ -1,3 +1,4 @@
+import { surface, debris } from "./damage.js";
 import { height, worldGeometry } from "./landscape.js";
 import { convoyPoint, distance } from "./routes.js";
 const { abs, min, max, floor, ceil, hypot } = Math;
@@ -22,7 +23,9 @@ function objects() {
         index.get(k).push(o);
       }
   }
-  const scene = worldGeometry();
+  const scene = worldGeometry(),
+    parts = new Map();
+  for (const [, , , , house] of scene.lots) for (let i = house.first; i < house.end; i += 16) parts.set(i, house);
   for (const [x, y, z, h] of scene.trees)
     insert({ x, z, top: y + h * 0.86, c: 1, s: 0, w: 0.13, d: 0.13, radius: 10 - 0.14 * h, type: "tree" });
   for (const batch of [scene.objects, scene.cover]) {
@@ -62,6 +65,7 @@ function objects() {
           w,
           d,
           top: y + half,
+          house: !breakable && shape === "box" ? parts.get(i) : null,
           radius: breakable ? 5.4 : 0,
           type: breakable ? "cover" : w > 4 ? "house" : shape,
         });
@@ -78,14 +82,41 @@ export class Ground {
   constructor(impacts = []) {
     this.impacts = impacts;
     this.tiles = new Map();
-    this.version = 0;
+    this.version = -1;
+    this.wrecks = [];
+    this.refresh();
     this.parked = new Map();
+  }
+  refresh() {
+    if (this.version === this.impacts.length) return;
+    this.version = this.impacts.length;
+    this.tiles.clear();
+    this.height = surface(this.impacts.flatMap((hit) => hit.points));
+    this.damage = debris(this.impacts, this.height);
+  }
+  wreck(w) {
+    this.wrecks.push({
+      x: w.x,
+      z: w.z,
+      w: 3.18,
+      d: 1.55,
+      top: this.height(w.x, w.z) + 1.78,
+      c: Math.cos(w.yaw),
+      s: -Math.sin(w.yaw),
+    });
+    this.invalidate([w]);
+  }
+  foot(x, z) {
+    const y = this.height(x, z),
+      h = this.top(x, z);
+    return h > y && h < y + 0.37 ? h : y;
   }
   park(g) {
     const hulls = [];
     for (let i = 0; i < ceil(g.seats / 8); i++) {
+      if (g.lostCars?.includes(i)) continue;
       const { x, z, yaw } = convoyPoint(g, 0, i);
-      hulls.push({ x, z, c: Math.cos(yaw), s: -Math.sin(yaw), w: 3.26, d: 1.47, top: height(x, z) + 2.05 });
+      hulls.push({ x, z, c: Math.cos(yaw), s: -Math.sin(yaw), w: 3.26, d: 1.47, top: this.height(x, z) + 2.05 });
     }
     this.parked.set(g, hulls);
     this.invalidate(hulls);
@@ -102,14 +133,7 @@ export class Ground {
   }
   raster(x, z) {
     const k = tile(x, z);
-    if (this.version !== this.impacts.length) {
-      // An impact can remove a piece extending across the edge of a tile.
-      for (const hit of this.impacts.slice(this.version))
-        for (const p of hit.points)
-          for (let i = -1; i <= 1; i++)
-            for (let j = -1; j <= 1; j++) this.tiles.delete(tile(p.x + i * size, p.z + j * size));
-      this.version = this.impacts.length;
-    }
+    this.refresh();
     if (this.tiles.has(k)) return this.tiles.get(k);
     const a = floor(x / size) * size,
       b = floor(z / size) * size;
@@ -119,7 +143,10 @@ export class Ground {
     for (const hulls of this.parked.values())
       for (const h of hulls)
         if (abs(h.x - a - size / 2) < size / 2 + 5 && abs(h.z - b - size / 2) < size / 2 + 5) shapes.push(h);
+    for (const h of [...this.damage.blocks, ...this.wrecks])
+      if (abs(h.x - a - size / 2) < size / 2 + 5 && abs(h.z - b - size / 2) < size / 2 + 5) shapes.push(h);
     for (const o of shapes) {
+      if (o.house && this.damage.broken.has(o.house)) continue;
       if (
         o.radius &&
         this.impacts.some((hit) =>
@@ -139,13 +166,18 @@ export class Ground {
             v = b + (j + 0.5) * step - o.z;
           const outside = max(abs(u * o.c + v * o.s) - o.w, abs(v * o.c - u * o.s) - o.d);
           const pos = j * n + i;
-          if (outside < 0.38) walk[pos] = 1;
+          if (outside < 0.38 && (!(o.type === "rubble" || o.type === "log") || o.top > this.height(o.x, o.z) + 0.36))
+            walk[pos] = 1;
           if (outside < 0.14) tops[pos] = max(tops[pos], o.top);
         }
     }
     const field = { walk, tops };
     this.tiles.set(k, field);
     return field;
+  }
+  near(x, z) {
+    const nearby = objects().get(tile(x, z)) ?? [];
+    return nearby;
   }
   blocked(x, z) {
     return this.raster(x, z).walk[cell(x, z)] === 1;
@@ -169,7 +201,7 @@ export function clear(field, a, b) {
     dtZ = dz ? abs(step / dz) : Infinity;
   let tx = dx ? ((i + (dx > 0 ? 1 : 0)) * step - a[0]) / dx : Infinity;
   let tz = dz ? ((j + (dz > 0 ? 1 : 0)) * step - a[1]) / dz : Infinity;
-  let y = height(...a);
+  let y = field.height(...a);
   while (i !== u || j !== v) {
     if (i !== u && (j === v || tx < tz)) {
       i += sx;
@@ -181,7 +213,7 @@ export function clear(field, a, b) {
     const x = center(i),
       z = center(j);
     if (field.blocked(x, z)) return false;
-    const h = height(x, z);
+    const h = field.height(x, z);
     if (abs(h - y) > 0.45) return false;
     y = h;
   }
@@ -249,7 +281,7 @@ export function walkTo(field, start, point, claimed) {
     if ((best.get(id) ?? Infinity) <= cost) return;
     const p = [center(x), center(z)];
     if (field.blocked(...p)) return;
-    const y = height(...p);
+    const y = field.height(...p);
     if (parent) {
       const rise = abs(y - parent.y);
       if (rise > 0.45) return;

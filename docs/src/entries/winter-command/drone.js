@@ -1,6 +1,8 @@
 import { clamp, lerp, smoothstep } from "./gl-utils.js";
 import { basis, project } from "./camera.js";
 import { distance, hq, convoyPoint } from "./routes.js";
+import { groundFor } from "./navigation.js";
+import { obstruction } from "./sight.js";
 import { height } from "./landscape.js";
 
 const { cos, sin, abs, exp, min, max } = Math;
@@ -99,12 +101,12 @@ export class Drone {
   get view() {
     return {
       basis: basis(this.yaw, this.pitch),
-      center: [this.x, height(this.x, this.z), this.z],
+      center: [this.x, (this.floor ?? height)(this.x, this.z), this.z],
       half: [this.ratio * this.span * 0.5, this.span * 0.5],
       magnification: this.magnification,
     };
   }
-  screen(x, z, y = height(x, z)) {
+  screen(x, z, y = (this.floor ?? height)(x, z)) {
     const [u, v] = project(this.view, [x, y, z]);
     return [((1 + u) * this.width) / 2, ((1 - v) * this.height) / 2];
   }
@@ -114,11 +116,11 @@ export class Drone {
     // both lips of a crater, so a fixed-point height estimate can oscillate.
     const s = sin(this.yaw),
       c = cos(this.yaw);
-    const y = height(this.x, this.z),
+    const y = (this.floor ?? height)(this.x, this.z),
       slope = Math.tan(this.pitch);
     const flat = (-v * span * 0.5) / sin(this.pitch);
     const point = (t) => [this.x + dx * c + t * s, this.z - dx * s + t * c];
-    const above = (t) => y + (t - flat) * slope - height(...point(t));
+    const above = (t) => y + (t - flat) * slope - (this.floor ?? height)(...point(t));
     let center = flat;
     for (let i = 0; i < 3; i++) center -= above(center) / slope;
     let hi = center + 5 / slope;
@@ -295,6 +297,18 @@ export class Drone {
         // Keep the lens extended over a dangerous focus after gaining height.
         if (distance([this.x, this.z], [x, z]) < 235 || range < 235) danger = true;
         if (this.altitude >= safeAltitude) continue;
+        if (range < 235 && op.impacts) {
+          const field = groundFor(op.impacts);
+          if (
+            obstruction(
+              [x, field.height(x, z) + 2.75, z],
+              [eye[0], field.height(this.x, this.z) + this.altitude, eye[1]],
+              field,
+              0.85,
+            )
+          )
+            continue;
+        }
         if (range < 120) nearby++;
         if (range < nearest) {
           nearest = range;

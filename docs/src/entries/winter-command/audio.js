@@ -1,3 +1,4 @@
+import { obstruction } from "./sight.js";
 import { clamp, smoothstep } from "./gl-utils.js";
 const clips = ["wind", "diesel", "rifle", "cannon", "shell", "snow", "hull"];
 // An orthographic projection has no eye position. Put the listener just
@@ -22,8 +23,9 @@ export function createWinterAudio(host) {
   let ctx,
     view,
     enabled = false,
-    lastShot = -Infinity,
-    lastRound;
+    field,
+    lastStep = -Infinity;
+  const rounds = new Map();
   const samples = new Map(),
     pending = new Map(),
     active = new Set(),
@@ -53,8 +55,8 @@ export function createWinterAudio(host) {
     return input;
   }
   function reset() {
-    lastShot = -Infinity;
-    lastRound = undefined;
+    rounds.clear();
+    lastStep = -Infinity;
     beds.clear();
     for (const voice of active) stop(voice);
     for (const node of reflections?.nodes || []) node.disconnect();
@@ -99,6 +101,15 @@ export function createWinterAudio(host) {
       if (initial) param.value = value;
       else param.setTargetAtTime(value, t, 0.032);
     }
+    if (field && point && pos.distance < 180) {
+      const eye = view.center.map(
+        (v, k) => v + view.basis[k + 6] * Math.min(180, view.half[1] * 0.85 * view.magnification),
+      );
+      if (obstruction(point, eye, field, 0.55)) {
+        pos.gain *= 0.46;
+        pos.cutoff *= 0.38;
+      }
+    }
     const amplitude = level * pos.gain;
     set(gain.gain, amplitude);
     set(stereo.pan, pos.pan);
@@ -140,17 +151,17 @@ export function createWinterAudio(host) {
     played[name] = (played[name] || 0) + 1;
     return voice;
   }
-  function bed(name, point, level, rate = 1) {
-    let voice = beds.get(name);
+  function bed(name, point, level, rate = 1, slot = name) {
+    let voice = beds.get(slot);
     if (level <= 0) {
       if (voice) stop(voice);
-      beds.delete(name);
+      beds.delete(slot);
       return;
     }
     if (!voice) {
       voice = start(name, point, level, rate, true);
       if (!voice) return;
-      beds.set(name, voice);
+      beds.set(slot, voice);
     }
     voice.point = point;
     voice.level = level;
@@ -158,21 +169,45 @@ export function createWinterAudio(host) {
     voice.source.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.06);
   }
 
-  function airborne(camera, vehicle, height, shots, impactEvent) {
+  function airborne(camera, vehicles, height, shots, impactEvent, ground, trails, clock) {
+    field = ground;
     view = camera;
     if (!enabled) return;
     for (const voice of active) if (!voice.source.loop) place(voice);
     bed("wind", null, 0.076);
-    const point = vehicle ? [vehicle.x, height(vehicle.x, vehicle.z) + 1, vehicle.z] : camera.center;
-    bed("diesel", point, vehicle ? 0.29 : 0, 1.04);
+    for (let i = 0; i < 4; i++) {
+      const car = vehicles[i];
+      const point = car ? [car.x, height(car.x, car.z) + 1, car.z] : camera.center;
+      bed("diesel", point, car ? 0.19 : 0, 0.89 + i * 0.067, "motor" + i);
+    }
     for (const shot of shots) {
-      if (shot.age < 0.12 && shot.at !== lastRound && ctx.currentTime - lastShot > 0.15) {
-        lastShot = ctx.currentTime;
-        lastRound = shot.at;
-        start("rifle", shot.pos, 2.1, 1);
+      const prev = rounds.get(shot.id);
+      if (shot.age < 0.12 && shot.at !== prev?.at && (!prev || ctx.currentTime - prev.time > (shot.mg ? 0.071 : 0.2))) {
+        rounds.set(shot.id, { at: shot.at, time: ctx.currentTime });
+        start("rifle", shot.pos, shot.mg ? 1.64 : 2.1, shot.mg ? 0.81 : 1);
       }
     }
-
+    if (samples.size >= clips.length && clock > lastStep + 0.1 && view.half[1] < 36) {
+      for (let i = trails.length - 1; i >= 0; i--) {
+        const [x, z, , , at] = trails[i];
+        if (at < clock - 0.12) break;
+        if (at > clock || Math.hypot(x - camera.center[0], z - camera.center[2]) > 12) continue;
+        if (!samples.has("step")) {
+          const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.145), ctx.sampleRate),
+            data = b.getChannelData(0);
+          let grit = 0;
+          for (let j = 0; j < data.length; j++) {
+            const t = j / ctx.sampleRate;
+            grit = 0.76 * grit + (Math.random() - 0.5) * 0.49;
+            data[j] = grit * Math.sin(135 * t) ** 2 * Math.exp(-t * 27) + 0.14 * Math.sin(490 * t) * Math.exp(-t * 48);
+          }
+          samples.set("step", b);
+        }
+        start("step", [x, height(x, z) + 0.34, z], 0.41, 1 + 0.11 * Math.sin(at * 53));
+        lastStep = clock;
+        break;
+      }
+    }
     if (impactEvent) {
       const { point, serial } = impactEvent;
       const pitch = 0.88 + 0.045 * ((serial * 3) % 5);
@@ -187,9 +222,9 @@ export function createWinterAudio(host) {
     sync,
     debug: () => ({
       enabled,
-      loaded: samples.size,
+      loaded: clips.filter((k) => samples.has(k)).length,
       active: active.size,
-      loops: [...beds.keys()],
+      loops: [...new Set([...beds.keys()].map((k) => (k.startsWith("motor") ? "diesel" : k)))],
       played: { ...played },
     }),
   };

@@ -79,9 +79,9 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
       c.globalAlpha = (1 - t / 0.78) * 0.42;
       glow(c, a + t * scale, b - 0.74 * t * scale, (0.26 + t * 0.82) * scale, "#a4a8a1");
     }
-    if (t > 0.28) {
+    if (t > e.flight) {
       const [u, v, w] = e.to,
-        age = t - 0.28;
+        age = t - e.flight;
       const [px, py] = drone.screen(u + age * 0.64, w, v + age * 0.84);
       c.globalAlpha = (1 - age) * 0.84;
       glow(c, px, py, max(1.7, scale * (0.29 + age * 0.89)), "#877568");

@@ -1,6 +1,7 @@
 import { groundFor } from "./navigation.js";
-import { height } from "./landscape.js";
-import { sectors } from "./routes.js";
+import { visible, shielded, blastShield, muzzle, obstruction, smokeBetween } from "./sight.js";
+export { visible } from "./sight.js";
+import { sectors, distance, convoyPoint } from "./routes.js";
 import { exposed, blastRadius } from "./battery.js";
 import { makeRoom, locate, relocate, post } from "./positions.js";
 
@@ -25,65 +26,30 @@ function react(member, now, a, x, z, force, hold) {
   member.aim = null;
 }
 
-// Ground folds block the same sight lines that the drone sees.
-export function visible(a, b, field) {
-  const d = hypot(a.x - b.x, a.z - b.z);
-  const from = height(a.x, a.z) + 1.4,
-    to = height(b.x, b.z) + 1.36 - b.kneel * 0.42;
-  const n = Math.ceil(d / 0.48);
-  for (let i = 1; i < n; i++) {
-    const u = i / n,
-      x = a.x + (b.x - a.x) * u,
-      z = a.z + (b.z - a.z) * u;
-    const h = from + (to - from) * u;
-    if ((i % 3 === 0 && height(x, z) > h - 0.09) || field.top(x, z) > h) return false;
-  }
-  return true;
-}
-function ready(g, now, trails, field) {
+function ready(g, now) {
   const troops = [];
   for (const [i, m] of g.members.entries()) {
     const a = locate(g, i, now);
-    if (a && !a.duck) {
-      if (m.last && hypot(m.last.x - a.x, m.last.z - a.z) > 0.33) trails.push([m.last.x, m.last.z, a.x, a.z, now]);
-      m.last = { x: a.x, z: a.z };
-    }
-    if (a?.ready) {
-      a.cover = false;
-      if (a.settled || m.halt) {
-        const y = height(a.x, a.z);
-        for (const d of [0.65, 1.05, 1.45, 1.85, 2.25, 2.65]) {
-          const x = a.x + cos(a.dir) * d,
-            z = a.z - sin(a.dir) * d;
-          if (Math.max(field.top(x, z), height(x, z)) > y + 0.42) {
-            a.cover = true;
-            break;
-          }
-        }
-      }
-      troops.push({ g, i, m, a });
-    }
+    if (a?.ready) troops.push({ g, i, m, a });
   }
   return troops;
 }
 function gunfire(op, side, other, key, field) {
   const now = op.time;
   if (!other.length) return;
-  for (const shooter of side) {
-    const { g, m, a } = shooter;
-    const seed = now * 99991 + m.id * 8713;
-    const mg = g.role === "support";
-    if (!g.strength || g.dead.includes(shooter.i) || m.halt || now < m.next) continue;
-    const firing = roll(seed) <= (a.pace ? 0.018 : mg ? 0.31 : 0.138);
+  for (const { g, m, a, i } of side) {
+    const seed = now * 99991 + m.id * 8713,
+      mg = g.role === "support";
+    if (m.halt || now < m.next || (g.back && a.pace)) continue;
+    const firing = roll(seed) < (a.pace ? 0.022 : mg ? 0.32 : 0.155);
     const scan = a.settled && (m.id + now) % 5 === 0;
     if (!firing && !scan) continue;
     let target,
       score = 0;
     for (const b of other) {
-      if (b.g.dead.includes(b.i)) continue;
       const d = hypot(a.x - b.a.x, a.z - b.a.z);
       if (d > (mg ? 390 : 290)) continue;
-      const exposure = b.m.halt ? 0.45 : b.a.cover ? 0.78 : b.a.pace ? 1.29 : 1;
+      const exposure = b.m.halt ? 0.45 : b.a.pace ? 1.29 : 1;
       const value = (exposure * (0.33 + roll(seed + 19 * b.m.id))) / (62 + d + abs(a.z - b.a.z) * 0.65);
       if (value > score && visible(a, b.a, field)) {
         target = b;
@@ -91,56 +57,133 @@ function gunfire(op, side, other, key, field) {
       }
     }
     if (!target) continue;
-    const { a: b } = target;
-    const angle = atan2(a.z - b.z, b.x - a.x);
+    const b = target.a,
+      angle = atan2(a.z - b.z, b.x - a.x);
     if (a.settled) m.watch = { at: now, dir: angle, from: a.dir };
-    if (!firing || (a.pace && cos(a.dir - angle) < 0.85)) continue;
-    m.aim = { at: now, dir: angle, from: a.dir };
+    if (!firing || cos(a.dir - angle) < (a.pace ? 0.92 : -0.45)) continue;
+    const point = [b.x, field.height(b.x, b.z) + 1.4 - b.kneel * 0.35, b.z];
+    m.aim = { at: now, dir: angle, from: a.dir, target: point };
     m.next = now + (mg ? 2 : 3) + floor(roll(seed + 2) * 3);
-    const d = hypot(a.x - b.x, a.z - b.z);
-    const exposed = b.pace ? 1.65 : b.cover ? 0.67 : 1.04;
-    const chance = (mg ? 0.079 : 0.021) * exposed * min(2.8, 145 / d) * (target.m.halt ? 0.31 : 1);
-    const lethal = roll(seed + 33) < chance;
-    const scatter = lethal ? 0 : 1.1 + roll(seed + 3) * 5.5;
-    const x = b.x + scatter * sin(seed),
-      z = b.z + scatter * cos(seed);
-    const at = now + 0.25 + roll(seed + 4) * 0.26;
-    const from = [a.x + cos(angle), height(a.x, a.z) + 1.24, a.z - sin(angle)];
-    const to = [x, height(x, z) + (lethal ? 0.83 : 0.035), z];
-    op.fire.push({ key, from, to, at, mg, id: m.id, target: b.id, lethal });
-    if (lethal) down(op, target.g, target.i, b, [cos(angle), -sin(angle)], false, at + 0.285);
-    for (const hit of other) {
-      const r = hypot(x - hit.a.x, z - hit.a.z);
-      if (r > (mg ? 6 : 3.75) || hit.g.dead.includes(hit.i)) continue;
-      const hold = 0.78 + roll(seed + hit.i) * 1.76;
-      react(hit.m, at, hit.a, x, z, min(0.94, 1.08 - 0.13 * r), hold);
+    const at = now + 0.34 + roll(seed + 4) * 0.105;
+    for (let n = 0; n < (mg ? 4 : 2); n++)
+      op.pending.push({ at: at + n * 0.089, seed: seed + 901 * n, id: m.id, target: b.id, key, mg, n });
+  }
+}
+function findActor(op, id, at) {
+  const red = id >= 512;
+  const g = op[red ? "red" : "blue"][floor((id % 512) / 32)],
+    i = id % 32;
+  if (!g?.to || !g.members || (g.back && !g.boarding)) return;
+  const a = locate(g, i, at);
+  if (a) return { a, g, i, m: g.members[i] };
+}
+function shoot(op, job, field) {
+  const { at, id, target, mg, seed, n, key } = job;
+  const t = findActor(op, id, at),
+    b = findActor(op, target, at);
+  if (!t || !b || !t.m.aim || t.m.halt || t.m.pinUntil > at) return;
+  const a = t.a,
+    foe = b.a,
+    d = hypot(foe.x - a.x, foe.z - a.z);
+  if (cos(a.dir - atan2(a.z - foe.z, foe.x - a.x)) < 0.88) return;
+  const from = muzzle(a, field, at);
+  const shield = shielded(foe, a.x, a.z, field);
+  const exposure = (foe.pace ? 1.45 : 1) * (shield ? 0.74 : 1) * (b.m.halt ? 0.36 : 1);
+  const chance = (mg ? 0.027 : 0.018) * exposure * min(2.8, 145 / max(1, d));
+  const aim = roll(seed + 33) < chance;
+  const scatter = aim ? 0 : 1.04 + roll(seed + 3) * 5.5;
+  const x = foe.x + scatter * sin(seed),
+    z = foe.z + scatter * cos(seed);
+  const goal = [x, field.height(x, z) + (aim ? 1.38 - 0.36 * foe.kneel : 0.045), z];
+  if (smokeBetween(from, goal, field)) return;
+  const stop = obstruction(from, goal, field);
+  const to = stop ?? goal;
+  const flight = 0.028 + hypot(...to.map((p, j) => p - from[j])) / 740;
+  const e = { key, from, to, at, mg, id, target, n, flight, lethal: false };
+  op.fire.push(e);
+  op.pending.push({ at: at + flight, impact: e, seed, aim: aim && !stop });
+}
+function land(op, job, field) {
+  const { impact: e, at, seed, aim } = job;
+  const t = findActor(op, e.target, at);
+  const [x, , z] = e.to;
+  if (aim && t && hypot(t.a.x - x, t.a.z - z) < 0.62) {
+    e.lethal = true;
+    const angle = atan2(z - e.from[2], x - e.from[0]);
+    down(op, t.g, t.i, t.a, [cos(angle), sin(angle)], false, at);
+  }
+  for (const g of op[e.id >= 512 ? "blue" : "red"]) {
+    if (!g.to || !g.members || (g.back && !g.boarding) || distance(sectors[g.to].at, [x, z]) > 650) continue;
+    for (const [i, m] of g.members.entries()) {
+      const a = locate(g, i, at);
+      if (!a?.ready) continue;
+      const r = hypot(x - a.x, z - a.z);
+      if (r > (e.mg ? 6 : 3.75) || blastShield(a, x, z, field)) continue;
+      const hold = 0.78 + roll(seed + i) * 1.76;
+      const halted = m.halt;
+      react(m, at, a, x, z, min(0.94, 1.08 - 0.13 * r), hold);
+      m.pinUntil = at + hold;
+      // The current stride has already been resolved. Stop on the next step.
+      m.halt = halted;
     }
+  }
+}
+export function resolveFire(op, until) {
+  const field = groundFor(op.impacts);
+  while (op.pending.length) {
+    let at = 0;
+    for (let i = 1; i < op.pending.length; i++) if (op.pending[i].at < op.pending[at].at) at = i;
+    if (op.pending[at].at > until + 1e-8) break;
+    const [job] = op.pending.splice(at, 1);
+    if (job.impact) land(op, job, field);
+    else shoot(op, job, field);
   }
 }
 
 export function artillery(op, key, point) {
   const { x, z } = point;
+  const field = groundFor(op.impacts);
   let hits = 0,
     friendly = 0;
   for (const g of op.forces) {
     if (!g.strength) continue;
+    if (g.to)
+      for (let car = 0; car < Math.ceil(g.seats / 8); car++) {
+        if (g.lostCars?.includes(car)) continue;
+        const p = convoyPoint(g, 0, car),
+          d = hypot(x - p.x, z - p.z);
+        if (d > 10) continue;
+        (g.driveDamage ??= {})[car] = { at: op.time, engine: d < 7, ramp: d < 5, wheels: d < 8 };
+        if (d >= 4.2 && d < 8) g.maxSpeed = Math.min(g.maxSpeed ?? Infinity, d < 7 ? 5.5 : 7.5);
+        if (d < 4.2) {
+          (g.lostCars ??= []).push(car);
+          const wreck = { ...p, at: op.time, side: g.side };
+          op.wrecks.push(wreck);
+          field.wreck(wreck);
+        }
+      }
     for (let i = 0; i < g.seats; i++) {
       if (g.dead.includes(i)) continue;
       const { actor: a, x: u, z: v } = exposed(g, i, op.time);
       const d = hypot(u - x, v - z);
       if (d >= 36) continue;
-      const risk = a ? (a.settled ? 0.82 : 1) * max(0, (blastRadius - d) / 12) : max(0, 0.84 * (1 - d / blastRadius));
+      const blocked = a && blastShield(a, x, z, field);
+      const risk = a
+        ? (blocked ? 0.13 : 1) * (a.settled ? 0.82 : 1) * max(0, (blastRadius - d) / 12)
+        : max(0, 0.84 * (1 - d / blastRadius));
       const seed = op.time * 9781 + g.id * 32 + i + (g.side === "red" ? 512 : 0);
-      if (roll(seed) < risk) {
+      if (roll(seed) < risk || (!a && g.to && g.lostCars?.includes(floor(i / 8)))) {
         const dir = atan2(v - z, u - x);
         down(op, g, i, a, [cos(dir), sin(dir)], true);
         if (g.side === "blue") friendly++;
         else hits++;
-      } else if (a?.ready) react(g.members[i], op.time, a, x, z, min(1, 1.4 - d / 32), 3.8 + roll(a.id) * 6);
+      } else if (a?.ready && !blocked)
+        react(g.members[i], op.time, a, x, z, min(1, 1.4 - d / 32), 3.8 + roll(a.id) * 6);
     }
     if (!g.strength && g.back) g.back = false;
   }
   op.impacts.push({ key, time: op.time, points: [point], hits, friendly });
+  field.refresh();
   op.event("impact", key, hits);
 }
 
@@ -149,7 +192,7 @@ export function artillery(op, key, point) {
 function maneuver(left, right, now, push, impacts) {
   const teams = new Map();
   for (const t of left) {
-    if (t.g.role !== "line" || t.g.dead.includes(t.i)) continue;
+    if (t.g.back || t.g.role !== "line" || t.g.dead.includes(t.i)) continue;
     if (!teams.has(t.m.post)) teams.set(t.m.post, []);
     teams.get(t.m.post).push(t);
   }
@@ -167,7 +210,9 @@ function maneuver(left, right, now, push, impacts) {
       if (teams.has(p)) continue;
       const goal = post(g.to, g.side, p);
       const threat = right.reduce((v, t) => v + max(0, 40 - hypot(goal.x - t.a.x, goal.z - t.a.z)), 0);
-      const cost = hypot(a.x - goal.x, a.z - goal.z) + 2 * threat - team.length * 4;
+      const field = groundFor(impacts);
+      const screened = right.filter((t) => shielded(goal, t.a.x, t.a.z, field)).length;
+      const cost = hypot(a.x - goal.x, a.z - goal.z) + 2 * threat - team.length * 4 - screened * 1.65;
       choices.push({ cost, team, p });
     }
   }
@@ -182,7 +227,7 @@ function reinforce(key, side, other, now, impacts) {
   const teams = new Map(),
     sideName = side[0].g.side;
   for (const t of side) {
-    if (t.g.dead.includes(t.i)) continue;
+    if (t.g.back || t.g.dead.includes(t.i)) continue;
     if (!teams.has(t.m.post)) teams.set(t.m.post, []);
     teams.get(t.m.post).push(t);
   }
@@ -222,9 +267,21 @@ export function contact(op, key, blue, red) {
     right = units(red);
   makeRoom(left, now);
   makeRoom(right, now);
-  const pair = now % 2 ? [left, right] : [right, left];
-  gunfire(op, ...pair, key, field);
-  gunfire(op, pair[1], pair[0], key, field);
+  const adjacent = (side, local) =>
+    op[side]
+      .filter(
+        (g) =>
+          g.to &&
+          g.to !== key &&
+          g.members &&
+          g.strength &&
+          (!g.back || g.boarding) &&
+          distance(sectors[key].at, sectors[g.to].at) < 730,
+      )
+      .flatMap((g) => ready(g, now))
+      .concat(local);
+  if (left.length) gunfire(op, left, adjacent("red", right), key, field);
+  if (right.length) gunfire(op, right, adjacent("blue", left), key, field);
   const push = op.orders[key].stance === "push";
   if (!push || now % 7 === 0) maneuver(left, right, now, push, op.impacts);
   if (now % 7 === 0) reinforce(key, right, left, now, op.impacts);
@@ -234,8 +291,8 @@ export function contact(op, key, blue, red) {
     for (const { a, m, g, i } of troops) {
       if (g.role !== "line" || g.dead.includes(i)) continue;
       const d = hypot(a.x - x, a.z - z);
-      if (d >= 124) continue;
-      strength += (m.halt ? 0.21 : 1) * (a.pace ? 0.47 : 1) * min(1, (124 - d) / 76);
+      if (d >= 160) continue;
+      strength += (m.halt ? 0.32 : 1) * (a.pace ? 0.52 : 1) * min(1, (160 - d) / 94);
     }
     return strength;
   }

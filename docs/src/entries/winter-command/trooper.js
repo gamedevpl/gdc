@@ -192,30 +192,7 @@ export function drawTrooper(
   head("pad", 0.124, -0.006, 0, 0.089, 0.097, 0.257, 0x151d21);
   for (const s of [-1, 1]) head("lens", 0.151, -0.003, 0.052 * s, 0.057, 0.076, 0.133, 0x44738a, 12);
   if (down && sling == null) return null;
-  // A glancing impact leaves the rifle on the sling. Guide it back to
-  // the hands as the kneeling pose takes over from the fallen rig.
-  const brace = max(smoothstep(0.06, 0.68, flinch), actor?.stumble || 0, actor?.aid || 0);
-  const hang = (a, b) => a.map((v, k) => lerp(v, b[k], sling || 0));
-  const stock = hang(chest(0.022, -0.051, 0.105), chest(0.029, 0.053, 0.249));
-  const grip = hang(j[14], chest(0.124, -0.194, 0.289));
-  const aid = actor?.aid || 0;
-  const low = plus(plus(plus(grip, forward, 0.174), up, -0.135), right, 0.21 * aid);
-  const guard = hang(
-    j[8].map((v, k) => lerp(v, low[k], brace)),
-    chest(0.187, -0.394, 0.31),
-  );
-  const axis = unit(
-    hang(
-      plus(plus(forward, up, -brace * 0.75), right, 0.87 * aid),
-      plus(
-        forward.map((a) => a * 0.3),
-        up,
-        -0.95,
-      ),
-    ),
-  );
-  const barrel = (t) => plus(guard, axis, t);
-  const tip = barrel(0.373);
+  const { stock, grip, guard, barrel, tip } = weapon(j, actor, flinch, sling);
   beam(stock, grip, 0.096, 0.076, dark);
   beam(plus(grip, up, 0.034), plus(guard, up, 0.034), 0.094, 0.074, hardware);
   beam(grip, guard, 0.085, 0.071, dark);
@@ -231,4 +208,40 @@ export function drawTrooper(
   beam(barrel(0.306), tip, 0.054, 0.054, hardware, 0, "round");
   beam(tip, barrel(0.376), 0.032, 0.032, 0x0d1010, 0, "round");
   return tip;
+}
+
+export function weapon(j, actor, flinch, sling = null) {
+  const up = unit(sub(j[1], j[0])),
+    forward = unit(cross3(up, sub(j[12], j[6]))),
+    right = cross3(forward, up);
+  const chest = (u, v, w) => plus(plus(plus(j[1], forward, u), up, v), right, w);
+  // A glancing impact leaves the rifle on the sling. Guide it back to
+  // the hands as the kneeling pose takes over from the fallen rig.
+  const brace = max(smoothstep(0.06, 0.68, flinch), actor?.stumble || 0, actor?.aid || 0);
+  const hang = (a, b) => a.map((v, k) => lerp(v, b[k], sling || 0));
+  const stock = hang(chest(0.022, -0.051, 0.105), chest(0.029, 0.053, 0.249));
+  const grip = hang(j[14], chest(0.124, -0.194, 0.289));
+  const aid = actor?.aid || 0;
+  const low = plus(plus(plus(grip, forward, 0.174), up, -0.135), right, 0.21 * aid);
+  const guard = hang(
+    j[8].map((v, k) => lerp(v, low[k], brace)),
+    chest(0.187, -0.394, 0.31),
+  );
+  const axis =
+    actor?.sight && brace < 0.1
+      ? unit(sub(actor.sight, guard))
+      : unit(
+          hang(
+            plus(plus(forward, up, -brace * 0.75 - (actor?.lowReady || 0) * (1 - brace) * 0.51), right, 0.87 * aid),
+            plus(
+              forward.map((a) => a * 0.3),
+              up,
+              -0.95,
+            ),
+          ),
+        );
+  const barrel = (t) => plus(guard, axis, t);
+  const tip = barrel(0.373);
+
+  return { stock, grip, guard, barrel, tip };
 }

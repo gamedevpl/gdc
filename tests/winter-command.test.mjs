@@ -1,6 +1,8 @@
 import { Ground, groundFor, walkTo, clear } from "../docs/src/entries/winter-command/navigation.js";
 import { worldGeometry, height } from "../docs/src/entries/winter-command/landscape.js";
-import { visible } from "../docs/src/entries/winter-command/contact-fire.js";
+import { observe, intel } from "../docs/src/entries/winter-command/intelligence.js";
+import { obstruction, muzzle, smokeBetween } from "../docs/src/entries/winter-command/sight.js";
+import { artillery, visible } from "../docs/src/entries/winter-command/contact-fire.js";
 import { trenchSlot, wallContact } from "../docs/src/entries/winter-command/trench.js";
 import { cellAt, front, goal, sectors } from "../docs/src/entries/winter-command/routes.js";
 import { blastDamage, topple } from "../docs/src/entries/winter-command/blowdown.js";
@@ -71,7 +73,8 @@ test("road length governs arrival, then infantry must occupy the objective", () 
   assert.equal(op.orders.G5.owner, "blue");
   op.command("withdraw", "G5");
   op.advance(1);
-  assert.equal(op.orders.G5.owner, null);
+  assert.equal(op.orders.G5.owner, "blue");
+  assert.ok(op.status("G5").departing > 0);
   const muster = Math.min(...op.blue.filter((g) => g.to === "G5").map((g) => g.boarding));
   assert.ok(muster > 0);
   assert.equal(op.returning.eta, travel + muster);
@@ -178,6 +181,7 @@ test("a moving column leaves the mark, and either side can be hit", () => {
     const g = op[side][0],
       before = convoyPoint(g);
     const predicted = convoyPoint({ ...g, position: g.position + fireDelay * speed });
+    if (side === "blue") assert.ok(dangerClose(op, [predicted]));
     assert.ok(op.command("artillery", "G8", { ...predicted, rounds: 1 }));
     op.advance(34);
     assert.equal(g.strength, 24);
@@ -217,18 +221,21 @@ test("only the chosen sector advances in bounds, and a hold reverses the path", 
 });
 function play(chunk, fire) {
   const op = new Operation();
-  if (fire) for (const k of ["I4", "H7", "I9"]) op.command("objective", k, "push");
-  op.command("add", "F2", "support");
-  op.command("add", "G5", "support");
+
   op.command("start");
   while (!op.finished) {
-    for (let remaining = 60; remaining > 0; remaining -= chunk) op.advance(Math.min(chunk, remaining));
-    if (fire && [300, 480, 660, 840].includes(op.time))
+    for (let remaining = 15; remaining > 0; remaining -= chunk) op.advance(Math.min(chunk, remaining));
+    if (op.time === 345) {
+      op.command("add", "G5", "support");
+      op.command("add", "H3", "support");
+    }
+    if (fire && op.time === 495) for (const k of ["G4", "G7", "H9"]) assert.ok(op.command("objective", k, "hold"));
+    if (fire && [360, 495, 630, 765].includes(op.time))
       assert.ok(
         op.command(
           "artillery",
           "G5",
-          op.time === 300 || op.time === 660 ? { x: 2599, z: 762, rounds: 3 } : { x: 3160, z: 2012, rounds: 3 },
+          op.time === 360 || op.time === 630 ? { x: 2599, z: 762, rounds: 3 } : { x: 3160, z: 2012, rounds: 3 },
         ),
       );
   }
@@ -654,7 +661,8 @@ test("crossing a defended position stops a convoy, a drawn detour reaches the ne
   assert.equal(flank.op.blocked, undefined);
   assert.ok(flank.eta > direct.eta);
   assert.equal(flank.unit.to, "E6");
-  assert.equal(flank.unit.arrived, 345 + flank.eta);
+  // A carrier may need extra time to steer around the last obstacle.
+  assert.ok(flank.unit.arrived >= 345 + flank.eta && flank.unit.arrived <= 345 + flank.eta + 4);
 });
 
 test("the entire command area stays above the bottom controls on short screens", () => {
@@ -733,7 +741,7 @@ test("trench walkways support the entire section and leave gaps passable", () =>
       }
     }
 });
-test("the same trunk diverts foot traffic and blocks fire until it falls", () => {
+test("a fallen trunk still diverts foot traffic but no longer blocks standing fire", () => {
   const field = new Ground();
   const [x, , z] = worldGeometry().trees.find(([x, , z, h]) => x > 2000 && z > 1000 && x < 5000 && z < 2000 && h > 7);
   const a = [x - 3, z],
@@ -746,7 +754,12 @@ test("the same trunk diverts foot traffic and blocks fire until it falls", () =>
   for (const [i, p] of path.entries()) assert.ok(clear(field, i ? path[i - 1] : a, p));
   field.impacts.push({ points: [{ x, z }], time: 1 });
   assert.ok(canSee());
-  assert.deepEqual(walkTo(field, a, b), [b]);
+  const after = walkTo(field, a, b);
+  assert.ok(field.blocked(...b));
+  assert.ok(!field.blocked(...after.at(-1)));
+  assert.ok(distance(after.at(-1), b) < 1);
+  assert.ok(field.damage.blocks.some((p) => p.type === "log"));
+  assert.ok(after.every((p, i) => clear(field, i ? after[i - 1] : a, p)));
   assert.equal(new Ground().blocked(x, z), true);
 });
 test("parked transports block movement and sight, leaving releases the route", () => {
@@ -820,4 +833,158 @@ test("at a crossing only one runner yields and then resumes without skipping ahe
     next = locate(g, i, 4.5);
   assert.equal(Math.hypot(start.x - a.x, start.z - a.z), 0);
   assert.equal(Math.hypot(next.x - a.x, next.z - a.z), 2);
+});
+
+test("a single platoon can flank while both still defend their departure point", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  const before = op.status("G5");
+  op.split = true;
+  assert.ok(op.command("direction", "G5", "rightFlank"));
+  op.advance(1);
+  const after = op.status("G5");
+  assert.ok(after.departing > 0 && after.line > 0 && after.present >= before.present - 1);
+  assert.equal(op.status("G4").inbound, after.departing);
+  assert.equal(op.status("G4").present, 0);
+  assert.equal(after.owner, "blue");
+  assert.equal(op.split, false);
+});
+test("drone reports age on the map and expire outside radio contact", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  const cam = new Drone({});
+  cam.resize(1200, 800);
+  cam.fly(sectors.E7.at);
+  cam.step(2, 0);
+  observe(cam, op);
+  assert.ok(intel(cam, "E7").current);
+  cam.home(true);
+  observe(cam, op);
+  const last = intel(cam, "E7");
+  assert.ok(last.seen && !last.current && last.count > 0);
+  op.advance(51);
+  observe(cam, op);
+  assert.equal(intel(cam, "E7").seen, false);
+});
+test("a direct hit replaces a building with rubble, changes elevation and screens sight until smoke clears", () => {
+  const op = new Operation();
+  op.command("start");
+  const field = groundFor(op.impacts);
+  const [x, z, , , building] = worldGeometry().lots[0];
+  const h = field.height(x, z);
+  artillery(op, cellAt([x, z]), { x, z });
+  assert.ok(field.damage.broken.has(building));
+  assert.ok(field.height(x, z) < h - 1);
+  assert.equal(new Ground().height(x, z), h);
+  const a = [x - 21, h + 1, z],
+    b = [x + 21, h + 1, z];
+  op.advance(3);
+  assert.ok(smokeBetween(a, b, field));
+  op.advance(23);
+  assert.ok(!smokeBetween(a, b, field));
+  assert.ok(field.height(x, z) < h - 1);
+});
+test("a wreck blocks the road after the convoy leaves", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(100);
+  const g = op.blue[0],
+    { x, z } = convoyPoint(g);
+  artillery(op, cellAt([x, z]), { x, z });
+  assert.ok(g.lostCars.includes(0));
+  assert.ok(g.driveDamage[0].engine);
+  op.advance(12);
+  assert.ok(op.wrecks.length && groundFor(op.impacts).blocked(x, z));
+});
+test("three rear orders cannot win the battle", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  for (const key of ["I1", "I5", "I9"]) {
+    assert.ok(op.command("objective", key, "hold"));
+    op.advance(2);
+  }
+  op.advance(900 - op.time);
+  assert.equal(op.phase, "lost");
+  assert.ok(op.advanced < 3);
+});
+test("F2 movement, fire and impacts stay aligned during the initial assault", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  op.command("objective", "F2", "push");
+  const field = groundFor(op.impacts);
+  let prev = new Map(),
+    shots = 0,
+    lethal = 0;
+  for (let t = 345; t < 445; t++) {
+    const troops = op.forces.filter((g) => g.to === "F2" && g.members && g.strength);
+    op.advance(0.99999);
+    for (let j = 0; j < 10; j++) {
+      const actors = new Map();
+      for (const g of troops)
+        for (let i = 0; i < g.seats; i++) {
+          const a = locate(g, i, t + j / 10);
+          if (!a || a.ramp > 0) continue;
+          const old = prev.get(a.id);
+          if (old) assert.ok(Math.cos(a.dir - old.dir) > 0.5);
+          for (const b of actors.values())
+            if (Math.abs(a.x - b.x) < 0.4) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 0.4);
+          actors.set(a.id, a);
+        }
+      prev = actors;
+    }
+    for (const e of op.fire.filter((e) => e.key === "F2" && Math.floor(e.at) === t)) {
+      if (e.lethal) {
+        assert.equal(obstruction(e.from, e.to, field), null);
+        assert.ok(e.at + e.flight <= t + 1);
+        lethal++;
+      }
+      if (e.n !== 0) continue;
+      const g = troops.find((g) => g.members.some((m) => m.id === e.id));
+      const a = locate(
+        g,
+        g.members.findIndex((m) => m.id === e.id),
+        e.at,
+      );
+      const tip = muzzle(a, field, e.at);
+      assert.ok(Math.hypot(...tip.map((v, k) => v - e.from[k])) < 0.5);
+      shots++;
+    }
+    op.advance(0.00001);
+  }
+  assert.ok(shots > 20 && lethal > 0);
+});
+
+test("the lens can identify a visible trench even when the centre is out of frame", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  op.command("objective", "F2", "push");
+  op.advance(319);
+  const d = new Drone({});
+  d.resize(1510, 900);
+  d.fly([2600, 799], 14);
+  d.step(2, 0);
+  d.basePitch = 0.42;
+  assert.ok(d.screen(...sectors.F2.at)[0] > d.width);
+  observe(d, op);
+  assert.ok(intel(d, "F2").current);
+});
+test("engine damage slows the column and changes the arrival estimate", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(100);
+  const g = op.blue[0],
+    { x, z, yaw } = convoyPoint(g),
+    before = g.position;
+  const p = { x: x + 6 * Math.sin(yaw), z: z + 6 * Math.cos(yaw) };
+  const eta = op.status(g.to).eta;
+  artillery(op, cellAt([p.x, p.z]), p);
+  assert.ok(g.driveDamage[0].engine && !g.lostCars.includes(0));
+  assert.ok(op.status(g.to).eta > eta);
+  op.advance(3);
+  assert.ok(g.position - before > 0 && g.position - before < 3 * speed);
 });

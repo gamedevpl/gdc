@@ -1,12 +1,17 @@
 import { groundFor } from "./navigation.js";
-import { dismount, recall, advanceTeam, boardingTime } from "./positions.js";
-import { contact, artillery } from "./contact-fire.js";
+import { movement } from "./movement.js";
+import { traffic, releaseRoad, parkHere, approach } from "./traffic.js";
+import { dismount, recall, advanceTeam, boardingTime, cancelReturn, locate } from "./positions.js";
+import { contact, artillery, resolveFire } from "./contact-fire.js";
 import {
   duration,
   keys,
   speed,
+  travelSpeed,
   routes,
   eta,
+  roadPoint,
+  convoyPoint,
   routeOf,
   leadGap,
   perimeter,
@@ -43,7 +48,7 @@ const line = (g) => g.role === "line";
 export const destination = (g) => g.transfer?.key ?? g.to;
 const active = (g, key) => destination(g) === key && g.strength > 0 && (!g.back || !!g.transfer);
 const arrival = (g) =>
-  g.transfer ? g.boarding + Math.ceil((g.transfer.route.length - g.transfer.start) / speed) : eta(g);
+  g.transfer ? g.boarding + Math.ceil((g.transfer.route.length - g.transfer.start) / travelSpeed(g)) : eta(g);
 export const clock = (t) =>
   String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 
@@ -60,6 +65,10 @@ export class Operation {
     this.events = [];
     this.impacts = [];
     this.fire = [];
+    this.pending = [];
+    this.wrecks = [];
+    this.nextWave = 92;
+    this.split = false;
     this.falls = [];
     this.trails = [];
     this.orders = Object.fromEntries(
@@ -81,6 +90,9 @@ export class Operation {
   }
   get owned() {
     return front.filter((k) => this.orders[k].owner === "blue").length;
+  }
+  get advanced() {
+    return front.filter((k) => sectors[k].col <= 6 && this.orders[k].owner === "blue").length;
   }
   get available() {
     return this.blue.filter(reserve);
@@ -116,10 +128,17 @@ export class Operation {
     return this.time + this.delay("blue", key) + Math.ceil(routes[key].blue.length / speed) < this.orders[key].until;
   }
   deploy(g, key) {
+    if (!g.to && g.side === "blue" && this.time > 0) {
+      g.departing = Array.from({ length: Math.ceil(g.strength / 8) }, (_, i) => convoyPoint(g, 0, i));
+    }
     const used = new Set(this[g.side].filter((u) => u.to === key && u.strength).map((u) => u.slot));
     let slot = 0;
     while (used.has(slot)) slot++;
     g.wait = this.delay(g.side, key);
+    g.drive = null;
+    g.lostCars = [];
+    g.driveDamage = {};
+    g.maxSpeed = null;
     g.slot = slot;
     g.route = null;
     g.start = 0;
@@ -131,6 +150,7 @@ export class Operation {
     g.members = null;
     g.arrived = null;
     g.boarding = 0;
+    if (g.departing) g.drive = { at: 0, to: key, frames: g.departing.map((p) => [p]) };
   }
   assign(key, role) {
     if (!this.canArrive(key)) return false;
@@ -144,6 +164,7 @@ export class Operation {
   enemy(key) {
     const g = group(this.red.length, "red", "line");
     this.deploy(g, key);
+    g.committed = g.strength;
     this.red.push(g);
   }
   // Waypoint plans are also used internally for maneuvers and interception.
@@ -171,53 +192,61 @@ export class Operation {
     const start = new Road(points).length;
     const route = new Road([...points, ...via.map((p) => p.slice()), sectors[key].at]);
     const boarding = g.transfer ? g.boarding : boardingTime(g, this.time, this.fraction);
-    if (this.time + boarding + Math.ceil((route.length - start) / speed) >= this.orders[key].until) return false;
+    if (this.time + boarding + Math.ceil((route.length - start) / travelSpeed(g)) >= this.orders[key].until)
+      return false;
     return { key, start, route };
   }
   move(g, plan) {
     if (g.transfer) {
       if (plan.key === g.to) {
         // A counter-order while the section is boarding sends it back to its post.
-        for (const m of g.members) {
-          const backAt = m.returnFrom - (this.time + this.fraction - g.recall);
-          if (Number.isFinite(backAt)) m.delay = this.time + this.fraction - g.arrived - m.start - backAt;
-        }
+        cancelReturn(g, this.time + this.fraction, this.impacts);
         g.transfer = null;
         g.back = false;
         g.boarding = 0;
       } else g.transfer = plan;
     } else if (g.members) {
-      recall(g, this.time, this.fraction);
+      recall(g, this.time, this.fraction, this.impacts);
       g.back = true;
       g.transfer = plan;
     } else this.depart(g, plan);
     this.event("march", plan.key, g.strength);
   }
-  // Apply the order to the whole sector, including attached machine guns.
+  // The default order moves all platoons, including attached machine guns.
   // Choose the approach automatically and validate all travel times first.
   direct(from, heading) {
     const key = neighbor(from, heading);
-    const groups = this.blue.filter((g) => active(g, from));
+    let groups = this.blue.filter((g) => active(g, from));
+    if (this.split && groups.filter(line).length > 1)
+      groups = [groups.filter(line).sort((a, b) => b.strength - a.strength)[0]];
     if (!key || !groups.length) return false;
-    const [x, z] = sectors[key].at;
     const flank = heading === "leftFlank" || heading === "rightFlank";
     const plans = groups.map((g, i) => {
-      const via = [];
-      if (flank) {
-        const outside = heading === "leftFlank" ? 1 : -1;
-        via.push([x + 138 + i * 28, z - outside * 132], [x + 86 + i * 12, z + outside * 68]);
-      }
-      return this.plan(g, key, via);
+      return this.plan(g, key, flank ? approach(this, g, key, heading, i) : []);
     });
     if (plans.some((p) => !p)) return false;
     groups.forEach((g, i) => this.move(g, plans[i]));
     this.orders[key].stance = heading === "fallback" ? "hold" : "push";
     this.orders[from].stance = "hold";
+    this.split = false;
     this.selected = key;
     return true;
   }
   depart(g, { key, start, route }) {
+    releaseRoad(g, g.members ? 0 : 1);
+    // Keep serviceable hulls in their original order when the column diverts.
+    const damaged = {},
+      maxSpeed = g.maxSpeed;
+    if (g.departing) g.departing = g.departing.filter((_, i) => !g.lostCars?.includes(i));
+    let next = 0;
+    for (let i = 0; i < Math.ceil(g.seats / 8); i++) {
+      if (g.lostCars?.includes(i)) continue;
+      if (g.driveDamage?.[i]) damaged[next] = g.driveDamage[i];
+      next++;
+    }
     this.deploy(g, key);
+    g.driveDamage = damaged;
+    g.maxSpeed = maxSpeed;
     g.wait = 0;
     g.position = start;
     g.start = start;
@@ -229,7 +258,7 @@ export class Operation {
   intercept(g, road, posts) {
     const nose = (d) => Math.max(0, d - leadGap(g, d));
     const previous = nose(g.position);
-    const next = nose(Math.min(road.length, g.position + speed));
+    const next = nose(Math.min(road.length, g.position + travelSpeed(g)));
     const a = road.at(previous),
       b = road.at(next);
     for (const key of posts) {
@@ -257,9 +286,11 @@ export class Operation {
       g.turnAt = g.position;
       return;
     }
-    if (g.position === 0) g.to = null;
-    else {
-      if (g.members) recall(g, this.time, fraction);
+    if (g.position === 0) {
+      g.to = null;
+      g.drive = null;
+    } else {
+      if (g.members) recall(g, this.time, fraction, this.impacts);
       g.back = true;
       g.turnAt = g.position;
     }
@@ -324,6 +355,10 @@ export class Operation {
   status(key) {
     const assigned = this.blue.filter((g) => active(g, key)),
       arrived = assigned.filter((g) => !arrival(g));
+    const leaving = this.blue.filter((g) => g.to === key && g.strength && g.back && g.boarding);
+    const onFoot = (g) =>
+      g.members?.reduce((n, m, i) => n + Number(!!locate(g, i, this.time + Math.min(0.999999, this.fraction))), 0) || 0;
+    const departing = leaving.reduce((n, g) => n + onFoot(g), 0);
     const hostiles = this.red.filter((g) => active(g, key));
     const inbound = assigned.filter((g) => arrival(g) > 0);
     const foe = hostiles.filter((g) => eta(g) > 0);
@@ -335,6 +370,8 @@ export class Operation {
     return {
       ...this.orders[key],
       front: count(arrived),
+      present: arrived.reduce((n, g) => n + onFoot(g), 0) + departing,
+      departing,
       line: count(assigned.filter(line)),
       support: count(assigned.filter((g) => !line(g))),
       inbound: count(inbound),
@@ -352,15 +389,19 @@ export class Operation {
     this.fraction += seconds;
     while (this.fraction >= 1 - 1e-8 && this.running) {
       this.fraction -= 1;
+      resolveFire(this, this.time + 1);
       this.tick();
       afterTick?.(this);
     }
+    resolveFire(this, this.time + this.fraction);
   }
   tick() {
     this.time++;
+    const field = groundFor(this.impacts);
+    field.now = this.time;
     this.fire = this.fire.filter((e) => this.time - e.at < 2.8);
     // Prefer gaps adjacent to the line, then react to lightly defended advances.
-    if ([92, 178, 262, 355, 422, 485].includes(this.time)) {
+    if (this.time >= this.nextWave && this.time < 665 && this.red.length < 15) {
       const occupied = front.filter((k) => this.orders[k].owner === "red");
       const priority = (k) => {
         const s = this.status(k),
@@ -369,7 +410,7 @@ export class Operation {
         const reachable = this.time + Math.ceil(routes[k].red.length / speed) + 45 < duration;
         return (
           (reachable ? 0 : 1000) +
-          (s.line > 0 ? -32 : 0) +
+          (s.line > 0 ? -36 : 0) +
           s.line * 0.55 +
           1.6 * s.support +
           (s.enemy + s.incoming) * 2 +
@@ -379,7 +420,8 @@ export class Operation {
         );
       };
       const target = front.slice().sort((a, b) => priority(a) - priority(b))[0];
-      this.enemy(target);
+      if (this.time + Math.ceil(routes[target].red.length / speed) + 45 < duration) this.enemy(target);
+      this.nextWave = this.time + Math.max(46, 102 - this.owned * 8 - (this.advanced >= 3 ? 13 : 0));
       this.event("wave", target);
     }
     // Resolve the previous second's pause before testing retreat limits.
@@ -388,6 +430,7 @@ export class Operation {
     for (const g of this.forces) {
       if (!g.strength || !g.to) continue;
       const road = routeOf(g);
+      if (g.side === "red" && !g.back && g.strength <= g.committed * 0.48) this.withdraw(g, 0);
       if (g.side === "blue" && !g.back) {
         const { until, threshold } = this.orders[g.to];
         if ((until < duration && this.time >= until) || g.strength <= g.committed * (1 - threshold)) {
@@ -407,7 +450,7 @@ export class Operation {
           if (!g.boarding && g.transfer) this.depart(g, g.transfer);
           continue;
         }
-        g.position = Math.max(0, g.position - speed);
+        g.position = Math.max(0, g.position - travelSpeed(g));
         if (!g.position) {
           this.event("returned", g.to, g.strength);
           g.to = null;
@@ -415,9 +458,20 @@ export class Operation {
         }
       } else if (g.position < road.length) {
         if (posts.length && this.intercept(g, road, posts)) continue;
-        g.position = Math.min(road.length, g.position + speed);
+        if (
+          g.drive &&
+          g.position + travelSpeed(g) >= road.length &&
+          g.drive.frames.some((path, i) => {
+            const spot = roadPoint(g, 1, i),
+              actual = path.at(-1);
+            return Math.hypot(spot.x - actual.x, spot.z - actual.z) > 14;
+          })
+        )
+          continue;
+        g.position = Math.min(road.length, g.position + travelSpeed(g));
         if (g.position === road.length) {
           g.arrived = this.time;
+          parkHere(g);
           const claimed = this.forces
             .filter((other) => other.to === g.to && other !== g && !other.back && other.members)
             .flatMap((other) => other.members.filter((_, i) => !other.dead.includes(i)).map((m) => m.path.at(-1).p));
@@ -427,23 +481,27 @@ export class Operation {
         }
       }
     }
+    traffic(this);
     if (this.shell && this.time >= this.shell.at) {
       const { key, points, at } = this.shell;
       const n = this.time - at;
       artillery(this, key, points[n]);
       if (n + 1 === points.length) this.shell = null;
     }
-    const engagements = new Set(this.forces.filter((g) => g.to && g.members && !g.back && g.strength).map((g) => g.to));
+    const engagements = new Set(
+      this.forces.filter((g) => g.to && g.members && (!g.back || g.boarding) && g.strength).map((g) => g.to),
+    );
     for (const key of keys)
       if (engagements.has(key) || this.orders[key].control || this.orders[key].owner) this.fight(key);
+    movement(this);
     if (this.time >= duration) {
       this.fraction = 0;
-      this.phase = this.owned >= goal ? "won" : "lost";
+      this.phase = this.owned >= goal && this.advanced >= 3 ? "won" : "lost";
     }
   }
   fight(key) {
     const order = this.orders[key];
-    const present = (g) => active(g, key) && !arrival(g);
+    const present = (g) => g.to === key && g.strength > 0 && g.members && (!g.back || g.boarding);
     const blue = this.blue.filter(present),
       red = this.red.filter(present);
     const [defenders, attackers] = contact(this, key, blue, red);

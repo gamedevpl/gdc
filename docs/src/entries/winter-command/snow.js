@@ -17,10 +17,10 @@ export function snow(gl) {
       v = Math.round(cam.z / 10) * 10;
     if (
       stamp !== undefined &&
-      (cam.span > 85 || (stamp === frame.tick && source === frame.trails && u === x && v === z))
+      (cam.span > 85 || (stamp === Math.floor(frame.clock * 6) && source === frame.trails && u === x && v === z))
     )
       return;
-    stamp = frame.tick;
+    stamp = Math.floor(frame.clock * 6);
     x = u;
     z = v;
     source = frame.trails;
@@ -31,21 +31,16 @@ export function snow(gl) {
     ctx.translate(40 - x, 40 - z);
     ctx.fillStyle = "#fff";
     for (let i = source.length - 1; i >= 0; i--) {
-      const [a, b, c, d, at] = source[i],
-        age = stamp - at;
-      if (age > 200) break;
-      if (Math.abs(x - a) > 45 || Math.abs(z - b) > 45) continue;
-      const len = Math.hypot(c - a, d - b);
-      if (len > 6) continue;
+      const [a, b, dir, foot, at] = source[i],
+        age = frame.clock - at;
+      if (age > 201) break;
+      if (age < 0 || Math.abs(x - a) > 42 || Math.abs(z - b) > 42) continue;
       ctx.save();
       ctx.translate(a, b);
-      ctx.rotate(Math.atan2(d - b, c - a));
-      ctx.globalAlpha = 0.87 * (1 - age / 200);
-      for (let j = 0; j < len / 0.72; j++) {
-        const side = j % 2 ? 0.13 : -0.13;
-        ctx.fillRect(0.72 * j, side - 0.072, 0.216, 0.144);
-        ctx.fillRect(0.72 * j - 0.14, side - 0.066, 0.11, 0.134);
-      }
+      ctx.rotate(-dir);
+      ctx.globalAlpha = 0.89 * (1 - age / 201);
+      ctx.fillRect(-0.035, -0.068, 0.183, 0.136);
+      ctx.fillRect(-0.157, -0.059, 0.094, 0.118);
       ctx.restore();
     }
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, canvas);

@@ -170,9 +170,12 @@ function fromBase(k, side) {
 }
 export const routes = Object.fromEntries(keys.map((k) => [k, { blue: fromBase(k, "blue"), red: fromBase(k, "red") }]));
 export const speed = 10;
+export const travelSpeed = (g) => g.maxSpeed ?? speed;
 export const routeOf = (g) => g.route ?? routes[g.to][g.side];
 export const eta = (g) =>
-  (g.wait || 0) + (g.boarding || 0) + Math.ceil((g.back ? g.position : routeOf(g).length - g.position) / speed);
+  (g.wait || 0) +
+  (g.boarding || 0) +
+  Math.ceil((g.back ? g.position : routeOf(g).length - g.position) / travelSpeed(g));
 export const location = (g) => (g.to ? routeOf(g).at(g.position) : hq);
 function closing(g, d) {
   const end = routeOf(g).length;
@@ -192,10 +195,25 @@ export function leadGap(g, d, index = 0) {
 }
 // The head vehicle of each group stops on its own side of the objective.
 export function convoyPoint(g, fraction = 0, index = 0) {
+  const drive = g.drive;
+  if (!drive || drive.at !== g.position || drive.to !== g.to || !drive.frames[index])
+    return roadPoint(g, fraction, index);
+  const path = drive.frames[index],
+    t = Math.min(1, Math.max(0, fraction)) * (path.length - 1);
+  const a = path[Math.floor(t)],
+    b = path[Math.ceil(t)],
+    u = t % 1;
+  return {
+    x: a.x + (b.x - a.x) * u,
+    z: a.z + (b.z - a.z) * u,
+    yaw: a.yaw + Math.atan2(sin(b.yaw - a.yaw), cos(b.yaw - a.yaw)) * u,
+  };
+}
+export function roadPoint(g, fraction = 0, index = 0) {
   if (!g.to) return { x: hq[0] + 34 + index * 14, z: hq[1] - 65 + g.id * 15, yaw: Math.PI };
   const r = routeOf(g);
   const returning = g.back && !g.boarding;
-  const d = g.wait ? 0 : Math.min(r.length, Math.max(0, g.position + (returning ? -1 : 1) * fraction * speed));
+  const d = g.wait ? 0 : Math.min(r.length, Math.max(0, g.position + (returning ? -1 : 1) * fraction * travelSpeed(g)));
   const approach = closing(g, d);
   const seed = g.id * 13 + index * 5 + (g.side === "red" ? 47 : 0);
   const gap = leadGap(g, d, index);

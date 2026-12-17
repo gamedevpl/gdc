@@ -2,7 +2,8 @@ import { Operation, sectors, keys, limits, goal } from "./operation.js";
 import { Drone } from "./drone.js";
 import { aerial } from "./aerial.js";
 import { columns, forces } from "./sector.js";
-import { height } from "./landscape.js";
+import { observe } from "./intelligence.js";
+import { groundFor } from "./navigation.js";
 import { telemetry } from "./recon.js";
 import { gestures } from "./gestures.js";
 import { canLoad, loads } from "./battery.js";
@@ -65,6 +66,11 @@ export function createEntry(gl, host) {
       return action(state.mode === "aim" ? "load" + loads[n] : ["hold", "push", "units"][n]);
     }
     if (op.finished) return;
+    if (id === "split") {
+      op.split = !op.split;
+      state.directions = true;
+      return;
+    }
     if (id.startsWith("dir-")) {
       const heading = id.slice(4);
       const ok = heading === "defend" ? op.command("objective", k, "hold") : op.command("direction", k, heading);
@@ -129,7 +135,11 @@ export function createEntry(gl, host) {
     drone.resize(width, heightCss);
     drone.step(Math.min(0.1, (now - previous) / 1000), op.fraction);
     previous = now;
-    const groups = columns(op);
+    const field = groundFor(op.impacts);
+    field.refresh();
+    const height = (drone.floor = field.height);
+    observe(drone, op);
+    const groups = columns(op).filter((c) => c.g.side === "blue" || drone.live.has(c.g.id) || drone.span < 650);
     sound.sync(host.isPaused() || op.finished);
 
     const frame = forces(op, drone, groups);
@@ -138,10 +148,13 @@ export function createEntry(gl, host) {
     const { x, z } = event?.points[0] || {};
     sound.airborne(
       drone.view,
-      frame.closest,
+      frame.engines,
       height,
       frame.shots,
       event && { point: [x, height(x, z), z], serial: op.impacts.length },
+      field,
+      op.trails,
+      frame.clock,
     );
 
     lastBlast = op.impacts.length;
@@ -187,6 +200,8 @@ export function createEntry(gl, host) {
       shell,
       owned,
       goal,
+      advanced: op.advanced,
+      split: op.split,
       impacts,
       mode,
       rounds,

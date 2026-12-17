@@ -745,3 +745,42 @@
     height: 24px;
   }
 }
+
+#winter .directions [data-cmd="split"] {
+  left: 49px;
+  top: -49px;
+  width: 36px;
+  height: 36px;
+  gap: 0;
+  display: flex;
+}
+#winter .directions [data-cmd="split"][hidden] {
+  display: none;
+}
+#winter .directions [data-cmd="split"] svg {
+  width: 17px;
+}
+#winter .directions [data-cmd="split"][aria-pressed="true"] {
+  color: #10242e;
+  background: var(--ice);
+}
+#winter .strength b {
+  white-space: nowrap;
+}
+#winter .beacons {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 530px) {
+  #winter .beacons {
+    position: absolute;
+    top: 42px;
+    left: 0;
+    background: #10232ded;
+    padding: 5px 7px;
+    border-radius: 4px;
+  }
+  #winter .strength b {
+    font-size: 11px;
+  }
+}

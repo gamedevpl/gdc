@@ -60,6 +60,13 @@ export function pose(actor, reaction = null, t = 0) {
     const stepping = s === (away < 0 ? -1 : 1);
     const foot = plus(p(footX, 0, 0.136 * s), push, catchStep * (stepping ? 0.34 : 0.045));
     // Shorten the stride into a rising bank and tuck both knees in flight.
+    // Pull a boot back from the side of a high obstacle before placing it.
+    if (actor.clearance && !actor.ramp) {
+      for (let j = 0; j < 4 && actor.clearance(foot[0], foot[2]) > base + 0.37; j++) {
+        foot[0] = lerp(foot[0], x, 0.34);
+        foot[2] = lerp(foot[2], z, 0.34);
+      }
+    }
     let surface = floor(foot[0], foot[2]);
     for (let i = 0; i < 6 && surface > base + 0.29; i++) {
       const pull = smoothstep(0.29, 0.62, surface - base) * 0.51;
@@ -80,7 +87,12 @@ export function pose(actor, reaction = null, t = 0) {
     0.82 * stumble +
     0.65 * aid +
     lerp(0.075 + 0.122 * run + 0.251 * flinch + 0.021 * cos(phase * 0.5) * (1 - run), 0.59, duck);
-  const sway = 0.089 * sin(phase) * run + 0.023 * sin(phase * 0.66) * (1 - run) + 0.129 * stumble;
+  const lowReady = (actor.lowReady || 0) * (1 - brace);
+  const sway =
+    (actor.leanOut || 0) * (1 - brace) +
+    0.089 * sin(phase) * run +
+    0.023 * sin(phase * 0.66) * (1 - run) +
+    0.129 * stumble;
   const pelvis = plus(p(0, waist, 0), push, 0.14 * recoil + 0.165 * catchStep);
   const torso = unit(
     plus(
@@ -100,9 +112,13 @@ export function pose(actor, reaction = null, t = 0) {
     const shoulder = plus(plus(plus(chest, side, 0.205 * s), fwd, twist), torso, -0.046);
     const guard = duck * (s > 0 ? 0.085 : 0.16);
     const grip = plus(
-      plus(plus(chest, fwd, (s > 0 ? 0.258 : 0.465) - guard), side, 0.045 + s * 0.021),
+      plus(
+        plus(chest, fwd, (s > 0 ? 0.258 : 0.465) - guard - lowReady * (s > 0 ? 0.023 : 0.076)),
+        side,
+        0.045 + s * 0.021,
+      ),
       torso,
-      -0.107 - 0.034 * duck + 0.027 * run * cos(phase * 2),
+      -0.107 - lowReady * (s > 0 ? 0.094 : 0.21) - 0.034 * duck + 0.027 * run * cos(phase * 2),
     );
     const protect =
       s < 0

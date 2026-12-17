@@ -1,3 +1,4 @@
+import { grounded } from "./sight.js";
 import { groundFor } from "./navigation.js";
 import { wallContact } from "./trench.js";
 import { bursts } from "./bursts.js";
@@ -8,8 +9,7 @@ import { carrier, APC } from "./carrier.js";
 import { batch } from "./primitives.js";
 import { drawTrooper } from "./trooper.js";
 import { pose, response } from "./rig.js";
-import { height } from "./landscape.js";
-import { convoyPoint } from "./drone.js";
+import { convoyPoint, travelSpeed } from "./routes.js";
 
 import { smoothstep } from "./gl-utils.js";
 const { sin, cos, hypot, ceil, min, max } = Math;
@@ -22,14 +22,17 @@ export function columns(op) {
       const arrived = g.to && (!g.back || g.boarding) && g.arrived != null;
       const age = arrived ? op.time + op.fraction - g.arrived : -1;
       const cars = [];
-      for (let i = 0; i < ceil((g.to ? g.seats : g.strength) / 8); i++) cars.push(convoyPoint(g, op.fraction, i));
-      groups.push({ g, cars, age, moving: !!g.strength && !!g.to && !arrived });
+      for (let i = 0; i < ceil((g.to ? g.seats : g.strength) / 8); i++)
+        if (!g.lostCars?.includes(i))
+          cars.push({ ...convoyPoint(g, op.fraction, i), damage: g.driveDamage?.[i], motor: g.side + g.id + "-" + i });
+      if (!cars.length) cars.push({ ...convoyPoint(g), absent: true });
+      groups.push({ g, cars, age, field: groundFor(op.impacts), moving: !!g.strength && !!g.to && !arrived });
     }
   return groups;
 }
 const tape = (side) => (side === "blue" ? 0x358eb3 : 0xb94f35);
 
-function vehicle(mesh, p, detail, side, ramp, travel) {
+function vehicle(mesh, p, detail, side, ramp, travel, height) {
   const { x, z, yaw } = p,
     c = cos(yaw),
     s = sin(yaw),
@@ -44,7 +47,19 @@ function vehicle(mesh, p, detail, side, ramp, travel) {
     return;
   }
   const local = batch();
-  carrier(local, { band: tape(side), x: 0, age: -1, offset: 0, travel, ramp, sections: empty, lost: empty });
+  const wreck = p.at != null;
+  carrier(local, {
+    band: wreck ? 0x3f3530 : tape(side),
+    x: 0,
+    age: wreck ? 3 : -1,
+    offset: 0,
+    travel,
+    ramp: p.damage?.ramp ? 0.57 * ramp : ramp,
+    sections: wreck ? new Set([1, 4, 6]) : empty,
+    lost: wreck || p.damage?.wheels ? new Set(["2.18:1", "-2.26:-1"]) : empty,
+    dents: p.damage ? new Set(["1:1", "3:-1"]) : empty,
+    tilt: wreck ? -0.115 : 0,
+  });
   local.add("box", -1.72, 2.057, APC[2], 0.54, 0.08, 2.39, tape(side));
   const a = cos(pitch),
     b = sin(pitch);
@@ -64,25 +79,23 @@ function vehicle(mesh, p, detail, side, ramp, travel) {
           h = a * dx - b * dy;
         out.push(c * h + s * dz, b * dx + a * dy, -s * h + c * dz, pos[k]);
       }
-      out.push(data[i + 12], data[i + 13], data[i + 14], data[i + 15]);
+      const tint = wreck ? 0.32 : p.damage ? 0.8 : 1;
+      out.push(data[i + 12] * tint, data[i + 13] * tint, data[i + 14] * tint, data[i + 15]);
     }
   }
 }
-function grounded(a) {
-  const floor = height;
-  return { ...a, base: floor(a.x, a.z) + 0.712 * a.ramp, floor };
-}
+
 export function soldier(column, i) {
   const { age, g } = column;
   if (age < 0) return null;
   const a = locate(g, i, g.arrived + age);
-  return a && grounded(a);
+  return a && grounded(a, column.field ?? groundFor([]));
 }
 // Only integrate a casualty once, even if the drone leaves and returns.
 const bodies = new WeakMap();
 function fallen(record, age, field) {
   let body = bodies.get(record);
-  const a = grounded(record.actor);
+  const a = grounded(record.actor, field);
   if (!body) {
     body = release(pose(a, a.shock, record.at), [a.pace * cos(a.dir), 0, -a.pace * sin(a.dir)]);
     kick(body, ...record.axis, record.blast ? 0.67 : 0.16, sin(a.id) * 1.3);
@@ -104,7 +117,7 @@ function fallen(record, age, field) {
     } else wallContact(p, prev, r);
   }
   while (body.awake > 0 && body.steps * STEP < age) {
-    fall(body, height, { x: -Infinity, wallContact: collide });
+    fall(body, field.height, { x: -Infinity, wallContact: collide });
     body.steps++;
   }
   return body.joints;
@@ -112,6 +125,9 @@ function fallen(record, age, field) {
 
 // A change in level of detail never changes position or simulates a second battle.
 export function forces(op, cam, groups) {
+  const field = groundFor(op.impacts);
+  field.refresh();
+  const height = field.height;
   const mesh = batch(),
     near = cam.span < 240,
     range = cam.span * (cam.ratio + 0.85) + 110;
@@ -123,7 +139,7 @@ export function forces(op, cam, groups) {
     marks = [],
     lights = [],
     shots = [];
-  const hullPoints = groups.flatMap((c) => c.cars);
+  const hullPoints = [...op.wrecks, ...groups.flatMap((c) => c.cars.filter((p) => !p.absent))];
   const dist = (p) => hypot(p.x - cam.x, p.z - cam.z);
   hullPoints.sort((a, b) => dist(a) - dist(b));
   for (let i = 0; i < 8; i++) {
@@ -131,12 +147,16 @@ export function forces(op, cam, groups) {
     hulls.push(p.x, p.z, cos(p.yaw), -sin(p.yaw));
     decks.push(height(p.x, p.z));
   }
-  const showTroops = cam.span < 450;
+  const showTroops = cam.span < 740;
+  for (const p of op.wrecks) if (dist(p) < range) vehicle(mesh, p, cam.span < 160, p.side, 0, 0, height);
+  const engines = [];
   for (const column of groups) {
     const { g, cars, age, moving } = column;
     if (hypot(cars[0].x - cam.x, cars[0].z - cam.z) > range + 750) continue;
     for (const p of cars) {
-      const d = hypot(p.x - cam.x, p.z - cam.z);
+      if (p.absent) continue;
+      const d = dist(p);
+      if (moving && d < 850) engines.push(p);
       if (moving && d < nearest) {
         closest = p;
         nearest = d;
@@ -148,7 +168,8 @@ export function forces(op, cam, groups) {
         cam.span < 103 && d < range * 0.78,
         g.side,
         smoothstep(0, 0.92, age) * (g.back ? smoothstep(0, 1, g.boarding - op.fraction) : 1),
-        g.position + (moving ? (g.back ? -1 : 1) * op.fraction * 10 : 0),
+        g.position + (moving ? (g.back ? -1 : 1) * op.fraction * travelSpeed(g) : 0),
+        height,
       );
     }
     if (age <= 0 || cam.span > 1100) continue;
@@ -157,7 +178,11 @@ export function forces(op, cam, groups) {
       if (!a) continue;
       const { x, base: y, z, dir, id } = a;
       if (hypot(x - cam.x, z - cam.z) > range) continue;
-      if (near && cam.span < 64 && hypot(x - cam.x, z - cam.z) < cam.span * (cam.ratio * 0.5 + 1.4) + 2) {
+      if (
+        near &&
+        cam.span < 81 + sin(id * 17) * 16 &&
+        hypot(x - cam.x, z - cam.z) < cam.span * (cam.ratio * 0.5 + 1.4) + 2
+      ) {
         drawTrooper(mesh, pose(a, a.shock, time), false, response(a.shock, time), a, id, null, tape(g.side));
       } else if (showTroops) {
         const j = pose(a, a.shock, time),
@@ -180,14 +205,17 @@ export function forces(op, cam, groups) {
           0x232524,
           dir,
         );
-      } else mesh.add("box", x, y + 0.58, z, 0.69, 1.16, 0.65, 0x343934, dir);
+      } else {
+        mesh.add("pad", x, y + 0.8, z, 0.54, 1.12, 0.54, 0x414739, dir);
+        mesh.add("ball", x, y + 1.48, z, 0.44, 0.42, 0.44, tape(g.side));
+      }
     }
   }
   for (const record of op.falls) {
     const { actor: a, at, side } = record;
     if (cam.span > 360 || dist(a) > cam.span * (cam.ratio * 0.5 + 1.2) + 5) continue;
     if (time < at) {
-      const standing = grounded(a);
+      const standing = grounded(a, field);
       drawTrooper(
         mesh,
         pose(standing, a.shock, time),
@@ -198,11 +226,14 @@ export function forces(op, cam, groups) {
         null,
         tape(side),
       );
-    } else if (cam.span < 63 || time - at < 2.5) {
+    } else if (cam.span < 75 + sin(a.id * 17) * 12 || time - at < 2.5) {
       const j = fallen(record, time - at, groundFor(op.impacts));
       drawTrooper(mesh, j, true, 0, null, a.id, null, tape(side));
     } else {
-      mesh.add("pad", a.x, height(a.x, a.z) + 0.15, a.z, 1.63, 0.37, 0.57, 0x443f34, a.dir);
+      const j = fallen(record, time - at, field);
+      mesh.beam(j[0], j[1], 0.48, 0.41, 0x443f34, 0, "pad");
+      mesh.add("ball", ...j[2], 0.37, 0.32, 0.38, 0x454738);
+      for (const k of [3, 6, 9, 12]) mesh.beam(j[k], j[k + 2], 0.175, 0.18, 0x353931, 0, "pad");
     }
   }
   for (const e of op.fire) {
@@ -210,18 +241,14 @@ export function forces(op, cam, groups) {
     const age = time - at;
     if (age < 0 || age > 0.91) continue;
     const point = (t) => from.map((v, i) => v + (to[i] - v) * t);
-    for (let i = 0; i < (e.mg ? 5 : 2); i++) {
-      const t = age - i * 0.113;
-      if (t < 0 || t > 0.37) continue;
-      if (i === 0) shots.push({ pos: from, age: t, at: at + "-" + e.id });
-      if (t < 0.073) {
-        mesh.add("ball", ...from, 0.24, 0.18, 0.21, 0xffbb60, 0, 0, 0, 7);
-        if (lights.length < 16) lights.push(...from, 1.2);
-      }
-      const u = t / 0.285,
-        thick = min(0.14, 0.021 + cam.span * 0.00055);
-      if (u < 1) mesh.beam(point(max(0, u - 0.074)), point(u), thick, thick, 0xffb851, 7);
+    shots.push({ pos: from, age, at: at + "-" + e.id, mg: e.mg, id: e.id });
+    if (age < 0.059) {
+      mesh.add("ball", ...from, 0.176, 0.162, 0.179, 0xffbb60, 0, 0, 0, 7);
+      if (lights.length < 16) lights.push(...from, 1.2);
     }
+    const u = age / e.flight,
+      thick = min(0.14, 0.021 + cam.span * 0.00055);
+    if (u < 1) mesh.beam(point(max(0, u - 0.13)), point(u), thick, thick, 0xffb851, 7);
   }
   if (cam.attacker && cam.exposure && !cam.inbound) {
     const source = convoyPoint(cam.attacker, op.fraction),
@@ -291,6 +318,7 @@ export function forces(op, cam, groups) {
     mesh: mesh.data,
     shots,
     closest,
+    engines: engines.sort((a, b) => dist(a) - dist(b)).slice(0, 4),
     hulls,
     decks,
     marks,

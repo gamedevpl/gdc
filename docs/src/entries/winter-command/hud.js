@@ -1,3 +1,4 @@
+import { intel } from "./intelligence.js";
 import { headings, neighbor, sectors } from "./routes.js";
 import { overview } from "./command-map.js";
 import { icon } from "./symbols.js";
@@ -5,6 +6,7 @@ import { goal, clock } from "./operation.js";
 import { loads, canLoad, fireDelay, dangerClose, pattern } from "./battery.js";
 
 const words = {
+  split: ["Przenieś tylko jeden pluton", "Move one platoon only"],
   "dir-advance": ["Naprzód", "Advance"],
   "dir-fallback": ["Cofnij", "Fall back"],
   "dir-leftFlank": ["Lewa flanka", "Left flank"],
@@ -113,6 +115,7 @@ export function mountHud(host, dispatch) {
  <div class="flight plate">${button("map")}<div class="alt">${icon("drone")}<span></span><i></i><b></b></div>${button("plus") + button("minus")}</div>
 
  <div class="directions" hidden>${
+   button("split", "line", "<b>1</b>") +
    button("dir-defend", "shield") +
    Object.keys(headings)
      .map((id) => button("dir-" + id, id.endsWith("Flank") ? "flank" : id))
@@ -168,6 +171,8 @@ export function mountHud(host, dispatch) {
     const [x, y] = drone.screen(...sectors[k].center);
     ring.style.left = x + "px";
     ring.style.top = y + "px";
+    btn("split").hidden = op.blue.filter((g) => g.to === k && g.strength && g.role === "line" && !g.back).length < 2;
+    pressed(btn("split"), op.split);
     label(btn("dir-defend"), word("dir-defend") + " · " + k);
     for (const id of Object.keys(headings)) {
       const dest = neighbor(k, id),
@@ -216,15 +221,19 @@ export function mountHud(host, dispatch) {
       order = op.orders[selected];
     const stats = op.status(selected);
     compass(state, stats);
-    text(find(".beacons"), op.owned + "/" + goal);
+    text(find(".beacons"), op.owned + "/" + goal + " · D–G " + op.advanced + "/3");
     const total = (role) => op.available.filter((g) => !role || g.role === role).reduce((s, g) => s + g.strength, 0);
     const banner = find(".banner");
     let message = "",
       warn = false;
     if (mode === "normal") {
       text(btn("inspect").querySelector("span"), selected);
-      text(find(".strength b"), stats.line + stats.support);
-      text(find(".strength small"), stats.enemy + stats.incoming);
+      const report = intel(drone, selected);
+      text(
+        find(".strength b"),
+        stats.present + (stats.inbound ? " ↑" + stats.inbound : "") + (stats.departing ? " ↓" + stats.departing : ""),
+      );
+      text(find(".strength small"), report.current ? report.count : report.seen ? "~" + report.count : "?");
       for (const name of ["push", "hold"]) {
         const b = btn(name);
         pressed(b, stats.line > 0 && name === order.stance);
@@ -281,7 +290,15 @@ export function mountHud(host, dispatch) {
     }
     if (drone.inbound && !message) message = word("lost") + " · " + clock(drone.inbound);
     if (op.finished) {
-      message = (op.phase === "won" ? word("won") : word("defeat")) + " · " + op.owned + "/" + goal;
+      message =
+        (op.phase === "won" ? word("won") : word("defeat")) +
+        " · " +
+        op.owned +
+        "/" +
+        goal +
+        " · D–G " +
+        op.advanced +
+        "/3";
       warn = op.phase === "lost";
     }
     banner.hidden = !message;

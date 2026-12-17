@@ -1,4 +1,5 @@
 import { keys, sectors, cellAt, cols, rows, cellWidth, cellHeight, hq, west, routeOf, perimeter } from "./routes.js";
+import { intel } from "./intelligence.js";
 import { destination, clock } from "./operation.js";
 const ink = "#112a35",
   mint = "#87ffe4",
@@ -128,7 +129,10 @@ function paint(c, state, cam) {
   const compact = (cellHeight * cam.height) / cam.span < 55;
   for (const k of keys) {
     const { row: j, col: i, front, center } = sectors[k];
-    const { owner, control } = op.orders[k];
+    const order = op.orders[k],
+      known = order.owner === "blue" || intel(cam, k).current;
+    const owner = known ? order.owner : null,
+      control = known ? order.control : 0;
     const selected = k === op.selected && mode !== "aim",
       over = hovered === k && mode === "normal";
     path(c, [corners[j][i], corners[j][i + 1], corners[j + 1][i + 1], corners[j + 1][i]]);
@@ -175,7 +179,7 @@ function paint(c, state, cam) {
   if (directions) {
     c.save();
     for (const key of keys) {
-      if (op.orders[key].owner !== "red") continue;
+      if (op.orders[key].owner !== "red" || !intel(cam, key).current) continue;
       const [x, z] = sectors[key].at;
       path(
         c,
@@ -194,7 +198,7 @@ function paint(c, state, cam) {
     }
     c.restore();
   }
-  for (const i of [3, 9]) {
+  for (const i of [3, 7, 9]) {
     path(
       c,
       corners.map((r) => r[i]),
@@ -202,7 +206,7 @@ function paint(c, state, cam) {
     c.strokeStyle = "#754317c9";
     c.lineWidth = 2.5;
     c.stroke();
-    c.strokeStyle = gold;
+    c.strokeStyle = i === 7 ? mint : gold;
     c.lineWidth = 1.6;
     c.setLineDash([7, 5]);
     c.stroke();
@@ -214,6 +218,21 @@ export function tactical(c, state, groups, time) {
   const project = (p) => cam.screen(...p);
   const small = (cam.height * cellWidth) / cam.span < 56;
   if (state.mode !== "aim") paint(c, state, cam);
+  for (const [id, r] of cam.reports ?? []) {
+    if (cam.live.has(id)) continue;
+    const [x, y] = project([r.x, r.z]);
+    c.save();
+    c.globalAlpha = 0.88 - (0.55 * (op.time - r.at)) / 50;
+    c.fillStyle = ink;
+    c.beginPath();
+    c.arc(x, y, 10, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = red;
+    c.font = "bold 14px monospace";
+    c.textAlign = "center";
+    c.fillText("?", x, y + 5);
+    c.restore();
+  }
   const totals = new Map();
   for (const { g, cars, moving } of groups) {
     if (!g.to || !g.strength) continue;
@@ -225,7 +244,7 @@ export function tactical(c, state, groups, time) {
         t = { blue: 0, red: 0, here: {} };
         totals.set(k, t);
       }
-      t[g.side] += g.strength;
+      if (g.members && !g.back) t[g.side] += g.strength;
       if (g.members && !g.back) t.here[g.side] = true;
     }
     if (g.side === "blue" && state.mode !== "aim" && (g.transfer || (moving && !g.back))) {
@@ -239,7 +258,7 @@ export function tactical(c, state, groups, time) {
       route(c, shorten(points.map(project), small ? 13 : 19), mint, selected ? 3 : 1.6, time);
       c.globalAlpha = 1;
     }
-    if (!moving || g.wait) continue;
+    if (!moving || g.wait || p.absent) continue;
     c.save();
     c.translate(...cam.screen(p.x, p.z));
     c.rotate(cam.yaw - p.yaw);
@@ -258,8 +277,19 @@ export function tactical(c, state, groups, time) {
     c.restore();
   }
   if (state.mode === "aim") return;
+  for (const g of op.blue) {
+    if (!g.to || !g.strength || !g.back || !g.boarding) continue;
+    let t = totals.get(g.to);
+    if (!t) {
+      t = { blue: 0, red: 0, here: {} };
+      totals.set(g.to, t);
+    }
+    t.blue = op.status(g.to).present;
+    t.here.blue = true;
+  }
   for (const [k, t] of totals) {
     const [x, y] = project(sectors[k].center);
+    if (t.blue) t.blue = op.status(k).present;
     const shift = t.blue && t.red ? (small ? 9 : 13) : 0;
     for (const name of ["blue", "red"])
       if (t[name])

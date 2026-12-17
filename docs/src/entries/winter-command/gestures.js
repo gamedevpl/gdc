@@ -41,6 +41,7 @@ export function gestures(canvas, state, host, dispatch, signal) {
     state.directions = false;
     if (!pt) return;
     const key = cellAt(pt);
+    if (key !== op.selected) op.split = false;
     op.command("select", key);
     if (!overview(drone)) drone.fly(pt, Math.max(14, drone.span * 0.35));
     else if (lastTap?.key === key && performance.now() - lastTap.time < 380) drone.fly(pt, 236);

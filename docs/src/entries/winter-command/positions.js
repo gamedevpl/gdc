@@ -39,7 +39,7 @@ function route(g, i, field, claimed) {
     }
   }
   function to(p, speed, pause = 0) {
-    if (path.length < 4) return step(p, speed, pause);
+    if (path.length < 2) return step(p, speed, pause);
     const from = path.at(-1).p;
     const points = g.to === "F2" ? trenchPath(from, p) : [p];
     for (const goal of points) {
@@ -89,12 +89,35 @@ export function boardingTime(g, now, fraction = 0) {
       Math.max(0, ...g.members.map((m, i) => (g.dead.includes(i) ? 0 : progress(m, now - g.arrived, fraction)))),
   );
 }
-export function recall(g, now, fraction = 0) {
+export function recall(g, now, fraction = 0, impacts = []) {
   g.boarding = boardingTime(g, now, fraction);
   for (const [i, m] of g.members.entries()) {
     if (g.dead.includes(i)) continue;
-    m.turnFrom = locate(g, i, now + fraction)?.dir;
+    const current = locate(g, i, now + fraction);
+    m.turnFrom = current?.dir;
+    m.motion = null;
     m.returnFrom = progress(m, now - g.arrived, fraction);
+    if (current && m.returnFrom > 2.65) {
+      const field = groundFor(impacts),
+        ramp = m.path[1],
+        end = [current.x, current.z];
+      const path = m.path.slice(0, 2);
+      for (const q of g.to === "F2" ? trenchPath(ramp.p, end) : [end]) {
+        for (const p of walkTo(field, path.at(-1).p, q)) {
+          const last = path.at(-1);
+          path.push({ p, end: last.end + distance(last.p, p) / 3.96 });
+        }
+      }
+      if (distance(path.at(-1).p, end) < 0.01) {
+        // Stagger the queue at the rear gate.
+        const last = path.at(-1);
+        const finish = last.end + 0.35 * (i % 8);
+        path.push({ p: end, end: finish });
+        m.returnPath = path;
+        m.returnFrom = finish;
+        g.boarding = Math.max(g.boarding, Math.ceil(finish + fraction + 1));
+      }
+    }
     m.halt = m.yielding = false;
     m.aim = m.watch = null;
   }
@@ -120,14 +143,14 @@ export function advanceTeam(g, now) {
     m.halt = !!m.shock && now < m.shock.start + m.shock.hold;
   }
 }
-export function locate(g, i, time) {
+export function planned(g, i, time) {
   const m = g.members?.[i];
   if (!m || g.dead.includes(i)) return null;
   const now = floor(time),
     f = time - now;
   const t = g.back ? m.returnFrom - (time - g.recall) : progress(m, now - g.arrived, f);
   if (t < 0) return null;
-  const path = m.path;
+  const path = g.back && m.returnPath ? m.returnPath : m.path;
   let k = 1;
   while (k + 1 < path.length && path[k].end < t) k++;
   const {
@@ -141,7 +164,7 @@ export function locate(g, i, time) {
   const u = clamp((t - start) / max(0.001, end - start), 0, 1);
   const x = ax + (bx - ax) * u,
     z = az + (bz - az) * u;
-  const settled = t >= m.walk,
+  const settled = !g.back && t >= m.walk,
     resting = ax === bx && az === bz;
   const moving = !settled && !resting && (!(m.halt || m.yielding) || g.back);
   const look = m.sign > 0 ? PI : 0;
@@ -179,25 +202,73 @@ export function locate(g, i, time) {
   const scan = sin(time * 0.95 + m.id * 37);
   const observe = settled && !m.halt ? smoothstep(0.62, 0.97, scan) : 0;
   const kneel = brace * ((1 - aim) * (0.88 + 0.1 * sin(time * 1.28 + m.id) - 0.55 * observe) + 0.22 * aim);
+  // Alternate which guard scans, relaxes the rifle or leans to look out.
+  const alert = m.watch ? smoothstep(0, 0.27, time - m.watch.at) * (1 - smoothstep(3, 8, time - m.watch.at)) : 0;
+  const rest = stop * (1 - aim * smoothstep(0, 0.19, aimAge)) * (1 - alert) * (1 - observe) * (m.halt ? 0 : 1);
+  const lowReady = rest * smoothstep(-0.7, 0.73, sin(time * (0.39 + 0.074 * sin(m.id * 29)) + m.id * 4.137));
   return {
     id: m.id,
+    lowReady,
+    leanOut: rest * sin(17 * m.id + 0.63 * time) * 0.132,
     x,
     z,
     dir,
     duck,
     pace,
     kneel,
-    scan: (1 - aim) * (0.17 + 0.16 * observe) * sin(m.id * 13 + 1.3 * time),
+    scan: (1 - aim) * (0.17 + 0.16 * observe + 0.35 * rest) * sin(m.id * 13 + 1.3 * time),
     phase: (g.back ? 2 * m.returnFrom - t : t) * 12.7 + i + (settled ? 0.59 * sin(time * 1.75 + i) : 0),
     stride: clamp(((Math.hypot(bx - ax, bz - az) / max(0.001, end - start)) * PI) / 25.4, 0.22, 0.46),
     settled,
-    ready: t > 2.65 && !g.back,
+    ready: t > 2.65,
     shock: m.shock,
+    sight: m.aim && aimAge >= 0.21 && aimAge < 1 ? m.aim.target : null,
     post: m.post,
     ramp: clamp((4.7 - (2.44 + t * 2.15)) / 1.38, 0, 1),
   };
 }
 
+export function locate(g, i, time) {
+  const a = planned(g, i, time),
+    m = g.members?.[i],
+    motion = m?.motion;
+  if (!a || !motion || time < motion.at || time > motion.at + 1) return a;
+  const t = (time - motion.at) * motion.steps,
+    lo = Math.floor(t),
+    u = t - lo;
+  const first = motion.frames[lo],
+    last = motion.frames[Math.ceil(t)];
+  if (first && last) {
+    a.x = first.x + u * (last.x - first.x);
+    a.z = first.z + u * (last.z - first.z);
+    a.dir = first.dir + u * Math.atan2(sin(last.dir - first.dir), cos(last.dir - first.dir));
+  }
+  return a;
+}
+export function cancelReturn(g, now, impacts = []) {
+  const field = groundFor(impacts);
+  for (const [i, m] of g.members.entries()) {
+    const a = locate(g, i, now);
+    const t = m.returnFrom - (now - g.recall);
+    if (m.returnPath) {
+      const target = m.path.at(-1);
+      // The route out may now cross fallen trees or a parked vehicle.
+      m.path = m.returnPath;
+      if (distance(m.path.at(-1).p, target.p) > 0.001) {
+        for (const p of walkTo(field, m.path.at(-1).p, target.p)) {
+          const last = m.path.at(-1);
+          m.path.push({ p, end: last.end + distance(last.p, p) / 3.9 });
+        }
+      }
+      m.approach = m.path.length;
+      m.walk = m.path.at(-1).end;
+      m.returnPath = null;
+    }
+    m.delay = now - g.arrived - m.start - t;
+    m.motion = null;
+    if (a) m.watch = { at: now, from: a.dir, dir: a.dir };
+  }
+}
 // A rear section can move into an abandoned position without replaying the dismount.
 export function relocate(troops, index, now, impacts = []) {
   const field = groundFor(impacts),
@@ -207,7 +278,7 @@ export function relocate(troops, index, now, impacts = []) {
     const lane = ((i % 4) - 1.5) * 2.1;
     const goal =
       index === m.home
-        ? m.path[m.approach - 1].p
+        ? (m.homePoint ?? m.path[m.approach - 1].p)
         : g.to === "F2" && index < 12
           ? trenchSlot(site.sign, index, i % 4)
           : [site.x + sin(site.yaw) * lane + site.sign * (i % 2), site.z + cos(site.yaw) * lane];

@@ -1,4 +1,4 @@
-import { cellAt, convoyPoint, duration } from "./routes.js";
+import { cellAt, convoyPoint, duration, routeOf, travelSpeed } from "./routes.js";
 import { locate } from "./positions.js";
 
 export const fireDelay = 35,
@@ -39,13 +39,47 @@ export function exposed(g, i, now) {
   const { x, z } = actor || convoyPoint(g, 0, Math.floor(i / 8));
   return { actor, x, z };
 }
+export function forecast(g, i, now, dt) {
+  const index = Math.floor(i / 8);
+  if (!g.to) return convoyPoint(g, 0, index);
+  let after = dt;
+  if (g.members && (!g.back || dt < g.boarding)) {
+    const a = locate(g, i, now + dt);
+    if (a) return a;
+    return convoyPoint(g, 0, index);
+  }
+  let leg = g;
+  if (g.back) {
+    after = Math.max(0, dt - g.boarding);
+    if (g.transfer)
+      leg = {
+        ...g,
+        route: g.transfer.route,
+        position: g.transfer.start,
+        start: g.transfer.start,
+        back: false,
+        wait: 0,
+      };
+  }
+  const travel = travelSpeed(leg) * Math.max(0, after - leg.wait);
+  const position = Math.max(0, Math.min(routeOf(leg).length, leg.position + (leg.back ? -travel : travel)));
+  return convoyPoint({ ...leg, position, drive: null, wait: 0 }, 0, index);
+}
 export function dangerClose(op, points) {
   for (const g of op.blue) {
     if (!g.strength) continue;
     for (let i = 0; i < g.seats; i++) {
       if (g.dead.includes(i)) continue;
-      const { x, z } = exposed(g, i, op.time);
-      if (points.some((p) => Math.hypot(p.x - x, p.z - z) < blastRadius + 4)) return true;
+      const a = exposed(g, i, op.time);
+      if (
+        points.some((p, n) => {
+          const dt = (op.shell ? op.shell.at - op.time : fireDelay) + n;
+          if (dt < 0) return false;
+          const b = forecast(g, i, op.time, dt);
+          return Math.min(Math.hypot(p.x - a.x, p.z - a.z), Math.hypot(p.x - b.x, p.z - b.z)) < blastRadius + 4;
+        })
+      )
+        return true;
     }
   }
   return false;

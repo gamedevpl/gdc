@@ -86,7 +86,15 @@ function offset(x, z) {
 export function height(x, z) {
   return baseHeight(x, z) + offset(x, z);
 }
-export function relief() {
+export function relief(sample = height, impacts = []) {
+  const tiles = new Map(patches);
+  for (const { points } of impacts)
+    for (const { x, z } of points)
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++) {
+          const k = tileAt(x + i * stride, z + j * stride);
+          if (!tiles.has(k)) tiles.set(k, new Float32Array(441));
+        }
   const vertices = [],
     indices = [];
   for (let j = 0; j <= rows; j++)
@@ -104,10 +112,10 @@ export function relief() {
         1,
         (height(x, z - stride) - height(x, z + stride)) / 40,
       );
-      if (i < cols && j < rows && !patches.has(tileAt(x, z)))
+      if (i < cols && j < rows && !tiles.has(tileAt(x, z)))
         indices.push(k, k + cols + 1, k + 1, k + 1, k + cols + 1, k + cols + 2);
     }
-  for (const [tile, values] of patches) {
+  for (const [tile, values] of tiles) {
     const x = (tile % cols) * stride,
       z = floor(tile / cols) * stride;
     for (let j = 0; j <= stride; j++)
@@ -115,10 +123,10 @@ export function relief() {
         const k = vertices.length / 6,
           a = x + i,
           b = z + j;
-        const dx = height(a - 1, b) - height(a + 1, b),
-          dz = height(a, b - 1) - height(a, b + 1);
+        const dx = sample(a - 1, b) - sample(a + 1, b),
+          dz = sample(a, b - 1) - sample(a, b + 1);
         const scale = (1 + min(1, Math.abs((scars.get(tile) ?? values)[j * 21 + i]) * 2.4)) / hypot(dx, 2, dz);
-        vertices.push(a, height(a, b), b, dx * scale, 2 * scale, dz * scale);
+        vertices.push(a, sample(a, b), b, dx * scale, 2 * scale, dz * scale);
         if (i < stride && j < stride) indices.push(k, k + 21, k + 1, k + 1, k + 21, k + 22);
       }
   }
@@ -411,7 +419,8 @@ export function worldGeometry() {
         add("box", bx, height(bx, bz) + 1, bz, 7, 4.2, 5, 0x79675c, yaw);
         add("box", bx, height(bx, bz) + 3.3, bz, 7.8, 0.56, 6, 0xb5bdc2, yaw, 0, 0.13);
       }
-      lotsOnMap.push([x, z, w, d]);
+      const building = { x, z, w, d, yaw, first: objects.data.box.length };
+      lotsOnMap.push([x, z, w, d, building]);
       const color = [0x806854, 0x886553, 0x5c6461, 0x867869][i % 4];
       houses.push([x, z, hypot(w, d) * 0.51]);
       for (let j = 0; j < 7; j++) {
@@ -469,10 +478,12 @@ export function worldGeometry() {
       const chimneyX = x + cos(yaw) * w * 0.27,
         chimneyZ = z - sin(yaw) * w * 0.27;
       add("box", chimneyX, y + h + 2, chimneyZ, 1.48, 5, 1.5, 0x5a4f49, yaw);
+      building.end = objects.data.box.length;
       if (i % 11 === 2) smoke.push([chimneyX, y + h + 4, chimneyZ, 6]);
     }
   }
-  earthworks(objects, height);
+  const cover = batch();
+  earthworks(cover, height);
   for (const key of keys) {
     const [cx, cz] = sectors[key].at;
     for (let i = 0; i < 58; i++) {
@@ -495,7 +506,6 @@ export function worldGeometry() {
     if (nearRoad(x, z, 21)) continue;
     dirt.push([x, z, 6 + rng() * 16]);
   }
-  const cover = batch();
   works(cover, trees, craters, height, nearRoad);
   const clear = trees.filter(
     ([x, , z, h]) =>

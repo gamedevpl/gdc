@@ -29,8 +29,8 @@ export const CODEX_ENTRIES = [
       pl: "Które pięć sektorów utrzymasz do 15:00?",
     },
     note: {
-      en: "Hold any five sectors between the yellow lines at 15:00. Tap your sector. The straight arrow advances, the curved arrows move to either flank, the chevrons fall back and the shield defends. Select empty ground and use the lower rail to call reserves.",
-      pl: "O 15:00 utrzymaj pięć sektorów między żółtymi liniami. Kliknij swój sektor. Prosta strzałka prowadzi naprzód, zakrzywione na flanki, podwójna do tyłu. Tarcza oznacza obronę. Na puste pole możesz wysłać odwody z dolnej belki.",
+      en: "Hold five sectors in D–I at 15:00, including three in D–G. The mint line marks G’s edge. Tap your sector. The straight arrow advances, the curved arrows move to either flank, the chevrons fall back and the shield defends. Select empty ground and use the lower rail to call reserves.",
+      pl: "O 15:00 utrzymaj pięć sektorów w kolumnach D–I, w tym trzy w D–G. Miętowa linia wyznacza granicę G. Kliknij swój sektor. Prosta strzałka prowadzi naprzód, zakrzywione na flanki, podwójna do tyłu. Tarcza oznacza obronę. Na puste pole możesz wysłać odwody z dolnej belki.",
     },
     hint: {
       en: "Magnifier to zoom · Drag to fly · Home for map · 1 defend · 2 capture · 3 reserves · F artillery · Mark the target and confirm · 35 s to impact",

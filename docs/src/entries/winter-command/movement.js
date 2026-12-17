@@ -1,0 +1,195 @@
+import { wallContact } from "./trench.js";
+import { planned, locate } from "./positions.js";
+import { walkTo, groundFor } from "./navigation.js";
+import { grounded } from "./sight.js";
+import { pose } from "./rig.js";
+const { hypot, abs, min, max, sin, cos, atan2 } = Math;
+const grid = (x, z) => Math.floor(x) * 8192 + Math.floor(z);
+const limit = (v, d) => max(-d, min(d, v));
+// Integrate turns and shoulder clearance between order ticks. A stopped
+// soldier also occupies space, including during loading and withdrawal.
+export function movement(op) {
+  const now = op.time,
+    field = groundFor(op.impacts);
+  const entries = [],
+    still = new Map();
+  function add(bucket, q) {
+    const k = grid(q.x, q.z);
+    if (!bucket.has(k)) bucket.set(k, []);
+    bucket.get(k).push(q);
+  }
+  for (const g of op.forces) {
+    if (!g.members || !g.to || !g.strength || (g.back && !g.boarding)) continue;
+    for (const [i, m] of g.members.entries()) {
+      if (g.dead.includes(i)) continue;
+      const old = locate(g, i, now);
+      let dest = planned(g, i, now + 0.999);
+      if (
+        !g.back &&
+        old &&
+        dest &&
+        !m.halt &&
+        hypot(old.x - dest.x, old.z - dest.z) > (dest.settled ? 1.35 : 6.25) &&
+        !(now - m.repath < 5)
+      ) {
+        const start = [old.x, old.z],
+          age = now - g.arrived - m.start - m.delay;
+        m.repath = now;
+        const next = m.path.findIndex((v) => v.end > age + 1.5);
+        const goal = m.path[next]?.p ?? m.path.at(-1).p;
+        const busy = g.members
+          .map((_, j) => (j === i ? null : locate(g, j, now)))
+          .filter((a) => a && a.settled && hypot(old.x - a.x, old.z - a.z) < 14);
+        const local =
+          busy.length && g.to !== "F2"
+            ? {
+                height: field.height,
+                blocked: (x, z) => field.blocked(x, z) || busy.some((a) => hypot(a.x - x, a.z - z) < 0.88),
+              }
+            : field;
+        const route = walkTo(local, start, goal);
+        if (hypot(route.at(-1)[0] - goal[0], route.at(-1)[1] - goal[1]) < 1.6) {
+          if (next >= 0) route.push(...m.path.slice(next + 1).map((item) => item.p));
+          let cut = 1;
+          for (let j = 2; j < m.path.length && m.path[j].end < age; j++)
+            if (
+              hypot(m.path[j].p[0] - old.x, m.path[j].p[1] - old.z) <
+              hypot(m.path[cut].p[0] - old.x, m.path[cut].p[1] - old.z)
+            )
+              cut = j;
+          const path = m.path.slice(0, cut + 1),
+            anchor = path[cut];
+          const prefix = walkTo(field, anchor.p, start);
+          prefix.forEach((p, i) => path.push({ p, end: anchor.end + ((age - anchor.end) * (i + 1)) / prefix.length }));
+          if (hypot(path.at(-1).p[0] - old.x, path.at(-1).p[1] - old.z) < 0.1) {
+            for (const p of route) {
+              const prev = path.at(-1);
+              path.push({ p, end: prev.end + hypot(p[0] - prev.p[0], p[1] - prev.p[1]) / 3.87 });
+            }
+            m.homePoint ??= m.path[m.approach - 1].p;
+            m.path = path;
+            m.walk = path.at(-1).end;
+            m.approach = path.length;
+          }
+          dest = planned(g, i, now + 0.999);
+        }
+      }
+      if (!dest && !old) continue;
+      const standing = old && dest && !g.back && (m.halt || m.yielding || (old.x === dest.x && old.z === dest.z));
+      const steps = standing ? 2 : 10;
+      const motion = (m.motion = { at: now, steps, frames: [] });
+      if (standing) add(still, old);
+      const e = { g, i, m, old, standing, motion };
+      entries.push(e);
+    }
+  }
+  for (const { g, i, m, old, standing, motion } of entries) {
+    if (!standing) continue;
+    let dir = old.dir;
+    for (let k = 0; k <= 2; k++) {
+      const a = planned(g, i, now + k * 0.5);
+      if (!a) continue;
+      if (k) dir += limit(atan2(sin(a.dir - dir), cos(a.dir - dir)), 2.65);
+      motion.frames[k] = { x: old.x, z: old.z, dir };
+    }
+  }
+  const walkers = entries.filter((e) => !e.standing);
+  for (let j = 0; j <= 10 && walkers.length; j++) {
+    const moving = new Map();
+    for (const e of walkers) {
+      const { g, i, m, motion } = e,
+        at = now + j * 0.1;
+      const a = j ? planned(g, i, at) : e.old;
+      if (!a) continue;
+      const prev = motion.frames[j - 1];
+      let { x, z, dir } = a;
+      if (prev) {
+        dir = prev.dir + limit(atan2(sin(dir - prev.dir), cos(dir - prev.dir)), 0.51);
+        if (a.ramp === 0) {
+          for (const bucket of [still, moving]) {
+            const k = grid(x, z);
+            for (let dx = -1; dx <= 1; dx++)
+              for (let dz = -1; dz <= 1; dz++) {
+                const items = bucket.get(k + 8192 * dx + dz);
+                if (!items) continue;
+                for (const b of items) {
+                  const u = x - b.x,
+                    v = z - b.z,
+                    d = hypot(u, v);
+                  if (d >= 0.69) continue;
+                  const heading = atan2(v, u),
+                    side = sin(heading + dir) > 0 ? 1 : -1;
+                  for (const turn of [0, side * 0.88, -side * 0.88, side * 1.57, -side * 1.57]) {
+                    const tx = b.x + 0.69 * cos(heading + turn),
+                      tz = b.z + 0.69 * sin(heading + turn);
+                    if (!field.blocked(tx, tz)) {
+                      x = tx;
+                      z = tz;
+                      break;
+                    }
+                  }
+                }
+              }
+          }
+          const pace = min(1, 0.472 / max(0.0001, hypot(x - prev.x, z - prev.z)));
+          x = prev.x + (x - prev.x) * pace;
+          z = prev.z + (z - prev.z) * pace;
+          if (field.blocked(x, z) && !field.blocked(a.x, a.z) && hypot(a.x - prev.x, a.z - prev.z) < 0.474) {
+            x = a.x;
+            z = a.z;
+          }
+        }
+      }
+      if (prev && a.ramp === 0) {
+        const near = [];
+        const k = grid(x, z);
+        for (const bucket of [still, moving])
+          for (let u = -1; u <= 1; u++)
+            for (let v = -1; v <= 1; v++) {
+              const cells = bucket.get(k + u * 8192 + v);
+              if (cells) for (const b of cells) if (hypot(b.x - x, b.z - z) < 1.17) near.push(b);
+            }
+        const unsafe = (u, v) => {
+          if (field.blocked(u, v)) return true;
+          if (g.to !== "F2") return false;
+          const q = [u, 0, v];
+          wallContact(q, [prev.x, 0, prev.z], 0.22);
+          return q[0] !== u && field.impacts.every((hit) => hit.points.every((p) => hypot(p.x - u, p.z - v) > 5));
+        };
+        if (
+          ((!m.halt && !m.yielding) || g.back) &&
+          (unsafe(x, z) || near.some((b) => hypot(b.x - x, b.z - z) < 0.55))
+        ) {
+          let best = Infinity;
+          x = prev.x;
+          z = prev.z;
+          for (let n = 0; n < 17; n++) {
+            const u = prev.x + (n === 16 ? 0 : 0.46 * cos((n * Math.PI) / 8)),
+              v = prev.z + (n === 16 ? 0 : 0.46 * sin((n * Math.PI) / 8));
+            if (unsafe(u, v)) continue;
+            const cost =
+              near.reduce((s, b) => s + max(0, 0.61 - hypot(u - b.x, v - b.z)) * 60, 0) + hypot(a.x - u, a.z - v);
+            if (cost < best) {
+              x = u;
+              z = v;
+              best = cost;
+            }
+          }
+        }
+      }
+      const q = (motion.frames[j] = { x, z, dir });
+      add(moving, q);
+      if (j && prev && a.pace && a.ramp === 0) {
+        const step = Math.floor(a.phase / Math.PI);
+        if (step !== m.step) {
+          m.step = step;
+
+          const actor = grounded({ ...a, ...q }, field);
+          const joints = pose(actor, a.shock, at),
+            foot = joints[step % 2 ? 11 : 5];
+          op.trails.push([foot[0], foot[2], dir, step % 2, at]);
+        }
+      }
+    }
+  }
+}

@@ -18,6 +18,8 @@ import {
   SPECULAR,
   CONTACT,
 } from "./shaders.js";
+import { standingBuildings } from "./damage.js";
+import { groundFor } from "./navigation.js";
 import { damaged } from "./fieldworks.js";
 import { relief, landscape, forestMesh, nearbyRoads, height } from "./landscape.js";
 
@@ -443,7 +445,7 @@ export function aerial(gl) {
         gl.vertexAttribPointer(2 + j, 4, gl.FLOAT, false, 64, j * 16);
         gl.vertexAttribDivisor(2 + j, 1);
       }
-      return { vao, stream, n: shape.n, count: 0 };
+      return { vao, stream, shape, count: 0 };
     }
     return {
       upload(data, usage = gl.STREAM_DRAW) {
@@ -459,7 +461,7 @@ export function aerial(gl) {
         for (const e of Object.values(streams))
           if (e.count) {
             gl.bindVertexArray(e.vao);
-            gl.drawElementsInstanced(gl.TRIANGLES, e.n, gl.UNSIGNED_INT, 0, e.count);
+            gl.drawElementsInstanced(gl.TRIANGLES, e.shape.n, gl.UNSIGNED_INT, 0, e.count);
           }
       },
     };
@@ -467,6 +469,7 @@ export function aerial(gl) {
   const ground = instances(),
     world = instances(),
     forts = instances(),
+    ruins = instances(),
     moving = instances(),
     forest = instances(),
     timber = instances(),
@@ -525,13 +528,27 @@ export function aerial(gl) {
       range = Math.max(26, Math.hypot(...view.half) * 1.24);
     const event = dynamic.impacts.at(-1) || null;
     if (lastImpact !== event) {
+      const field = groundFor(dynamic.impacts);
+      field.refresh();
+      if (event || lastImpact) {
+        const geo = relief(field.height, dynamic.impacts),
+          b = shapes.ground;
+        gl.bindVertexArray(null);
+        gl.bindBuffer(gl.ARRAY_BUFFER, b.v);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.vertices), gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.i);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(geo.indices), gl.STATIC_DRAW);
+        b.n = geo.indices.length;
+        world.upload(standingBuildings(land, field.damage), gl.STATIC_DRAW);
+        ruins.upload(field.damage.scraps, gl.STATIC_DRAW);
+      }
       lastImpact = event;
       ({ standing, fallen } = blastDamage(land.trees, dynamic.impacts));
       treeCache = null;
       forest.upload(forestMesh(standing), gl.STATIC_DRAW);
       fallUntil = fallen.length ? Math.max(...fallen.map((f) => f.start + 0.8 * Math.sqrt(f.tree[3]))) : 0;
       timber.upload(topple(fallen, dynamic.clock, height));
-      forts.upload(damaged(land.cover, dynamic.impacts, height), gl.STATIC_DRAW);
+      forts.upload(damaged(land.cover, dynamic.impacts, field.height), gl.STATIC_DRAW);
     }
     if (fallUntil) {
       timber.upload(topple(fallen, dynamic.clock, height));
@@ -595,6 +612,7 @@ export function aerial(gl) {
       }
       world.draw();
       forts.draw();
+      ruins.draw();
       trees.draw();
       timber.draw();
       moving.draw();

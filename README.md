@@ -27,7 +27,7 @@
 
 [![Winter Front](./docs/thumbs/winter-command.jpg)](https://gamedevpl.github.io/gdc/winter-command/)
 
-Send the troops at the crossroads to a flank, bring a reserve platoon up from headquarters and mark targets for the battery. Hold any five sectors between the yellow lines at 15:00.
+Send the troops at the crossroads to a flank, bring a reserve platoon up from headquarters and mark targets for the battery. Hold five sectors in D–I at 15:00, including at least three in D–G.
 
 [Play Winter Front](https://gamedevpl.github.io/gdc/winter-command/) · [Controls and simulation notes](./docs/src/entries/winter-command/)
 
