@@ -1,6 +1,7 @@
 import { tactical, overview } from "./command-map.js";
 import { clock } from "./operation.js";
-import { pattern, blastRadius, dangerClose } from "./battery.js";
+import { supportPattern, delays, flights, patrolTime, patrolRadius } from "./support.js";
+import { blastRadius, dangerClose } from "./battery.js";
 import { locate } from "./positions.js";
 import { height } from "./landscape.js";
 
@@ -41,8 +42,24 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
   const at = op.time + op.fraction;
   for (const p of chimneys) smoke(c, drone, ...p, time);
   for (const { cars, moving } of groups) {
-    if (!moving) continue;
     for (const p of cars) {
+      if (
+        p.damage?.engine &&
+        scale > 0.45 &&
+        Math.hypot(p.x - drone.x, p.z - drone.z) < drone.span * (1 + drone.ratio)
+      ) {
+        smoke(
+          c,
+          drone,
+          p.x,
+          p.damage.disabled ? height(p.x, p.z) + 2.35 : height(p.x, p.z) + 1.8,
+          p.z,
+          p.damage.disabled ? 1.55 : 0.88,
+          at + p.x,
+          true,
+        );
+      }
+      if (!moving) continue;
       for (let j = 0; j < 6; j++) {
         const t = (time * 0.71 + j / 6) % 1;
         const d = 3 + t * (15 + min(42, 8 / scale));
@@ -71,10 +88,39 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
   }
   for (const e of op.fire) {
     const t = at - e.at;
-    if (t < 0 || t > 1.34) continue;
+    if (t < 0 || t > e.flight + 1) continue;
     const [x, y, z] = e.from,
       [a, b] = drone.screen(x, z, y);
-    if (t < 0.1) glow(c, a, b, min(69, max(3, scale * 0.93)), "#ffc465");
+    if (e.vehicle) {
+      const f = min(1, t / e.flight);
+      const screen = (u) => drone.screen(x + (e.to[0] - x) * u, z + (e.to[2] - z) * u, y + (e.to[1] - y) * u);
+      const [u, v] = screen(f);
+      const fade = max(0, 1 - (t - e.flight) * 4);
+      if (fade > 0) {
+        c.save();
+        c.globalAlpha = min(1, fade) * 0.88;
+        c.lineCap = "round";
+        c.lineWidth = e.rocket ? 2.8 : 1.55;
+        c.strokeStyle = e.rocket ? "#ffe8c7" : "#ffdc84";
+        c.shadowBlur = 6;
+        c.shadowColor = "#ff8e37";
+        c.beginPath();
+        c.moveTo(...screen(max(0, f - (e.rocket ? 0.038 : 0.1))));
+        c.lineTo(u, v);
+        c.stroke();
+        if (e.rocket && scale > 0.42) {
+          c.strokeStyle = "#e9e9df96";
+          c.lineWidth = 3.5;
+          c.beginPath();
+          c.moveTo(...screen(max(0, f - 0.35)));
+          c.lineTo(u, v);
+          c.stroke();
+        }
+        if (e.hit) glow(c, u, v, max(6, scale * 1.6), "#ffca69");
+        c.restore();
+      }
+    }
+    if (t < 0.1) glow(c, a, b, min(69, max(e.vehicle ? 9 : 3, scale * (e.vehicle ? 2.2 : 0.93))), "#ffc465");
     if (t < 0.78 && scale > 4) {
       c.globalAlpha = (1 - t / 0.78) * 0.42;
       glow(c, a + t * scale, b - 0.74 * t * scale, (0.26 + t * 0.82) * scale, "#a4a8a1");
@@ -121,17 +167,41 @@ function ring(c, cam, point, r) {
   }
   c.closePath();
 }
-function reticle(c, state) {
-  const { op, drone: cam, mode, rounds, target, hover } = state;
-  const shell = op.shell;
-  if (shell && op.time >= shell.at) return;
-  const mark = shell ? [shell.x, shell.z] : mode === "aim" ? target || hover : null;
+function reticle(c, state, shell, kind) {
+  const { op, drone: cam, rounds, target, hover } = state;
+  const mark = shell ? [shell.x, shell.z] : target || hover;
   if (!mark) return;
   const [x, y] = cam.screen(...mark),
     locked = target || shell;
-  const points = shell ? shell.points : pattern(mark, rounds);
-  const tint = !shell && dangerClose(op, points) ? warm : amber;
+  const points = shell ? shell.points.slice(max(0, op.time - shell.at + 1)) : supportPattern(kind, mark, rounds);
+  const tint = shell?.red
+    ? warm
+    : kind === "scout"
+      ? cold
+      : !shell && dangerClose(op, points, delays[kind])
+        ? warm
+        : amber;
   c.save();
+  if (kind === "scout") {
+    c.strokeStyle = cold;
+    c.fillStyle = cold + "18";
+    c.lineWidth = 1.5;
+    c.setLineDash([6, 5]);
+    ring(c, cam, { x: mark[0], z: mark[1] }, patrolRadius);
+    c.stroke();
+    c.fill();
+    if (shell && op.time >= shell.at) {
+      c.setLineDash([]);
+      const a = (op.time + op.fraction) * 1.5;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(...cam.screen(shell.x + patrolRadius * cos(a), shell.z + patrolRadius * sin(a)));
+      c.stroke();
+      label(c, x, y - 24, clock(shell.at + patrolTime - op.time), cold);
+      c.restore();
+      return;
+    }
+  }
   c.lineWidth = 1.6;
   c.strokeStyle = tint;
   c.fillStyle = tint + "37";
@@ -165,7 +235,17 @@ function reticle(c, state) {
     c.lineWidth = 2;
     c.stroke();
   }
-  if (locked) label(c, 0, -34, shell ? clock(max(0, shell.at - op.time)) : "×" + rounds, tint);
+  if (locked) {
+    const dy = kind === "air" ? 42 : kind === "scout" ? -60 : -34;
+    const caption = shell
+      ? shell.at > op.time
+        ? clock(shell.at - op.time)
+        : "×" + points.length
+      : kind === "scout"
+        ? clock(patrolTime)
+        : "×" + points.length;
+    label(c, 0, dy, caption, tint);
+  }
   c.restore();
 }
 // Mark a team only once. Closer to the ground its armbands take over.
@@ -229,6 +309,38 @@ export function telemetry(c, state, groups, chimneys, time) {
   atmosphere(c, groups, op, cam, chimneys, time);
   if (overview(cam)) tactical(c, state, groups, time);
   else sections(c, op, cam, groups);
-  reticle(c, state);
+  for (const kind of ["shell", "air", "scout"]) if (op[kind]) reticle(c, state, op[kind], kind);
+  if (op.incoming) reticle(c, state, op.incoming, op.incoming.kind);
+  if (state.mode === "aim") reticle(c, state, null, state.weapon);
+  for (const a of flights(op, op.time + op.fraction)) {
+    if (cam.span < 650) continue;
+    c.save();
+    c.translate(...cam.screen(a.x, a.z, height(a.x, a.z) + a.h));
+    c.rotate(cam.yaw - a.yaw);
+    c.fillStyle = a.red ? warm : cold;
+    c.strokeStyle = ink;
+    c.lineWidth = 1.5;
+    c.beginPath();
+    if (a.scout) c.arc(0, 0, 5, 0, PI * 2);
+    else
+      for (const [x, y] of [
+        [12, 0],
+        [1, 3],
+        [-4, 12],
+        [-6, 12],
+        [-4, 2],
+        [-10, 4],
+        [-10, -4],
+        [-4, -2],
+        [-6, -12],
+        [-4, -12],
+        [1, -3],
+      ])
+        c.lineTo(x, y);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    c.restore();
+  }
   c.restore();
 }

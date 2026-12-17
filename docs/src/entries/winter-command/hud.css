@@ -784,3 +784,61 @@
     font-size: 11px;
   }
 }
+
+#winter .recalls {
+  position: absolute;
+  bottom: calc(var(--bottom) + 77px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 6px;
+  max-width: calc(100vw - 12px);
+  border-radius: 6px;
+}
+#winter .recalls button {
+  color: var(--amber);
+  height: 40px;
+  gap: 5px;
+  font-size: 12px;
+  padding: 0 9px;
+}
+#winter .recalls button + button {
+  border-left: 1px solid #ffffff25;
+}
+#winter .recalls [data-cmd="cancel"] {
+  color: var(--ice);
+}
+#winter .recalls svg {
+  width: 23px;
+  height: 23px;
+}
+#winter .recalls svg + b + svg {
+  width: 15px;
+  height: 15px;
+  color: var(--red);
+}
+#winter:has(.recalls:not([hidden])) .banner {
+  bottom: calc(var(--bottom) + 123px);
+}
+@media (max-width: 620px), (max-height: 500px) {
+  #winter .recalls {
+    bottom: calc(var(--bottom) + 63px);
+    padding: 0 1px;
+  }
+  #winter .recalls button {
+    font-size: 10px;
+    gap: 2px;
+    height: 35px;
+    padding: 0 3px;
+  }
+  #winter .recalls svg {
+    width: 18px;
+    height: 18px;
+  }
+  #winter:has(.recalls:not([hidden])) .banner {
+    bottom: calc(var(--bottom) + 102px);
+  }
+  #winter .rail.aim button {
+    width: clamp(35px, 12vw, 53px);
+    min-width: 32px;
+  }
+}

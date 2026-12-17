@@ -169,7 +169,7 @@ export function createWinterAudio(host) {
     voice.source.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.06);
   }
 
-  function airborne(camera, vehicles, height, shots, impactEvent, ground, trails, clock) {
+  function airborne(camera, vehicles, height, shots, impactEvent, ground, trails, clock, aircraft = []) {
     field = ground;
     view = camera;
     if (!enabled) return;
@@ -180,11 +180,14 @@ export function createWinterAudio(host) {
       const point = car ? [car.x, height(car.x, car.z) + 1, car.z] : camera.center;
       bed("diesel", point, car ? 0.19 : 0, 0.89 + i * 0.067, "motor" + i);
     }
+    const jet = aircraft.find((p) => !p.scout);
+    bed("wind", jet ? [jet.x, height(jet.x, jet.z) + jet.h, jet.z] : camera.center, jet ? 1.7 : 0, 2.3, "flyby");
     for (const shot of shots) {
       const prev = rounds.get(shot.id);
       if (shot.age < 0.12 && shot.at !== prev?.at && (!prev || ctx.currentTime - prev.time > (shot.mg ? 0.071 : 0.2))) {
         rounds.set(shot.id, { at: shot.at, time: ctx.currentTime });
-        start("rifle", shot.pos, shot.mg ? 1.64 : 2.1, shot.mg ? 0.81 : 1);
+        if (shot.vehicle) start(shot.rocket ? "shell" : "cannon", shot.pos, 1.14, shot.rocket ? 1.1 : 1.45);
+        else start("rifle", shot.pos, shot.mg ? 1.64 : 2.1, shot.mg ? 0.81 : 1);
       }
     }
     if (samples.size >= clips.length && clock > lastStep + 0.1 && view.half[1] < 36) {

@@ -5,7 +5,9 @@ import { bursts } from "./bursts.js";
 import { locate } from "./positions.js";
 import { release, kick, fall } from "./ragdoll.js";
 import { STEP } from "./simulation.js";
-import { carrier, APC } from "./carrier.js";
+import { flights } from "./support.js";
+import { mountAngle, hullPitch } from "./armour.js";
+import { carrier, patrolCarrier, APC } from "./carrier.js";
 import { batch } from "./primitives.js";
 import { drawTrooper } from "./trooper.js";
 import { pose, response } from "./rig.js";
@@ -24,7 +26,12 @@ export function columns(op) {
       const cars = [];
       for (let i = 0; i < ceil((g.to ? g.seats : g.strength) / 8); i++)
         if (!g.lostCars?.includes(i))
-          cars.push({ ...convoyPoint(g, op.fraction, i), damage: g.driveDamage?.[i], motor: g.side + g.id + "-" + i });
+          cars.push({
+            ...convoyPoint(g, op.fraction, i),
+            bearing: mountAngle(g.mounts?.[i], op.fraction),
+            damage: g.driveDamage?.[i],
+            motor: g.side + g.id + "-" + i,
+          });
       if (!cars.length) cars.push({ ...convoyPoint(g), absent: true });
       groups.push({ g, cars, age, field: groundFor(op.impacts), moving: !!g.strength && !!g.to && !arrived });
     }
@@ -32,35 +39,33 @@ export function columns(op) {
 }
 const tape = (side) => (side === "blue" ? 0x358eb3 : 0xb94f35);
 
-function vehicle(mesh, p, detail, side, ramp, travel, height) {
+function vehicle(mesh, p, pixels, side, ramp, travel, height) {
   const { x, z, yaw } = p,
     c = cos(yaw),
     s = sin(yaw),
     base = height(x, z);
-  const pitch = Math.atan2(height(x + 2 * c, z - 2 * s) - height(x - 2 * c, z + 2 * s), 4);
-  if (!detail) {
-    mesh.add("box", x, base + 1.01, z, 6.45, 1.81, 2.88, 0x414b3f, yaw, pitch);
-    mesh.add("plate", x + c, base + 2.25, z - s, 1.7, 0.77, 1.76, 0x33403b, yaw, pitch);
-    mesh.add("box", x - c, base + 1.97, z + s, 1, 0.12, 2.75, tape(side), yaw, pitch);
-    for (const dir of [-1, 1])
-      mesh.add("box", x + s * 1.35 * dir, base + 0.46, z + c * 1.35 * dir, 5.9, 1, 0.41, 0x1e2929, yaw, pitch);
-    return;
-  }
+  const pitch = hullPitch(p, height);
   const local = batch();
   const wreck = p.at != null;
-  carrier(local, {
-    band: wreck ? 0x3f3530 : tape(side),
-    x: 0,
-    age: wreck ? 3 : -1,
-    offset: 0,
-    travel,
-    ramp: p.damage?.ramp ? 0.57 * ramp : ramp,
-    sections: wreck ? new Set([1, 4, 6]) : empty,
-    lost: wreck || p.damage?.wheels ? new Set(["2.18:1", "-2.26:-1"]) : empty,
-    dents: p.damage ? new Set(["1:1", "3:-1"]) : empty,
-    tilt: wreck ? -0.115 : 0,
-  });
-  local.add("box", -1.72, 2.057, APC[2], 0.54, 0.08, 2.39, tape(side));
+  const model = pixels > 54 ? carrier : patrolCarrier;
+  model(
+    local,
+    {
+      bearing: p.bearing || 0,
+      band: wreck ? 0x3f3530 : tape(side),
+      x: 0,
+      age: wreck ? 3 : -1,
+      offset: 0,
+      travel,
+      ramp: p.damage?.ramp ? 0.57 * ramp : ramp,
+      sections: wreck ? new Set([1, 4, 6]) : empty,
+      lost: wreck || p.damage?.wheels ? new Set(["2.18:1", "-2.26:-1"]) : empty,
+      dents: p.damage ? new Set(["1:1", "3:-1"]) : empty,
+      tilt: wreck ? -0.115 : 0,
+    },
+    pixels,
+  );
+  if (pixels > 54) local.add("box", -1.72, 2.057, APC[2], 0.54, 0.08, 2.39, tape(side));
   const a = cos(pitch),
     b = sin(pitch);
   for (const [name, data] of Object.entries(local.data)) {
@@ -147,7 +152,9 @@ export function forces(op, cam, groups) {
     hulls.push(p.x, p.z, cos(p.yaw), -sin(p.yaw));
     decks.push(height(p.x, p.z));
   }
-  const showTroops = cam.span < 740;
+  const scale = cam.height / cam.span;
+  const pixels = 6.7 * scale;
+  const showTroops = scale > 0.95 || cam.span < 740;
   const view = cam.view;
   const onScreen = (a, y, pad) => {
     const x = a.x - cam.x,
@@ -160,7 +167,7 @@ export function forces(op, cam, groups) {
     );
   };
   const nearHullCount = hullPoints.slice(0, 8).reduce((n, p, i) => (onScreen(p, height(p.x, p.z), 12) ? i + 1 : n), 0);
-  for (const p of op.wrecks) if (dist(p) < range) vehicle(mesh, p, cam.span < 160, p.side, 0, 0, height);
+  for (const p of op.wrecks) if (dist(p) < range) vehicle(mesh, p, pixels, p.side, 0, 0, height);
   const engines = [];
   for (const column of groups) {
     const { g, cars, age, moving } = column;
@@ -177,7 +184,7 @@ export function forces(op, cam, groups) {
       vehicle(
         mesh,
         p,
-        cam.span < 103 && d < range * 0.78,
+        pixels,
         g.side,
         smoothstep(0, 0.92, age) * (g.back ? smoothstep(0, 1, g.boarding - op.fraction) : 1),
         g.position + (moving ? (g.back ? -1 : 1) * op.fraction * travelSpeed(g) : 0),
@@ -190,9 +197,22 @@ export function forces(op, cam, groups) {
       if (!a) continue;
       const { x, base: y, z, dir, id } = a;
       if (hypot(x - cam.x, z - cam.z) > range || !onScreen(a, y, 5)) continue;
+      const at = g.members[i].launch;
+      if (at != null && time - at < 2.1 && !g.back) {
+        const y0 = y + 1.48 - 0.39 * a.kneel;
+        mesh.beam(
+          [x - 0.52 * cos(dir), y0, z + 0.52 * sin(dir)],
+          [x + 0.78 * cos(dir), y0, z - 0.78 * sin(dir)],
+          0.16,
+          0.16,
+          0x626137,
+          2,
+          "round",
+        );
+      }
       if (
         near &&
-        cam.span < 81 + sin(id * 17) * 16 &&
+        (scale > 6.1 + sin(id * 17) * 0.8 || cam.span < 88) &&
         hypot(x - cam.x, z - cam.z) < cam.span * (cam.ratio * 0.5 + 1.4) + 2
       ) {
         drawTrooper(mesh, pose(a, a.shock, time), false, response(a.shock, time), a, id, null, tape(g.side));
@@ -252,15 +272,20 @@ export function forces(op, cam, groups) {
   for (const e of op.fire) {
     const { from, to, at } = e;
     const age = time - at;
-    if (age < 0 || age > 0.91) continue;
+    if (age < 0 || age > e.flight + 0.9) continue;
     const point = (t) => from.map((v, i) => v + (to[i] - v) * t);
-    shots.push({ pos: from, age, at: at + "-" + e.id, mg: e.mg, id: e.id });
+    shots.push({ vehicle: e.vehicle, rocket: e.rocket, pos: from, age, at: at + "-" + e.id, mg: e.mg, id: e.id });
     if (age < 0.059) {
-      mesh.add("ball", ...from, 0.176, 0.162, 0.179, 0xffbb60, 0, 0, 0, 7);
+      const k = e.vehicle ? 0.49 : 0.176;
+      mesh.add("ball", ...from, k, k, k, 0xffbb60, 0, 0, 0, 7);
       if (lights.length < 16) lights.push(...from, 1.2);
     }
     const u = age / e.flight,
-      thick = min(0.14, 0.021 + cam.span * 0.00055);
+      thick = e.vehicle ? min(0.28, 0.071 + cam.span * 0.0008) : min(0.14, 0.021 + cam.span * 0.00055);
+    if (e.vehicle && u >= 1 && age - e.flight < 0.13 && e.hit) {
+      mesh.add("ball", ...to, 0.79, 0.72, 0.79, 0xffc465, 0, 0, 0, 7);
+      if (lights.length < 16) lights.push(...to, 3.8);
+    }
     if (u < 1) mesh.beam(point(max(0, u - 0.13)), point(u), thick, thick, 0xffb851, 7);
   }
   if (cam.attacker && cam.exposure && !cam.inbound) {
@@ -276,6 +301,30 @@ export function forces(op, cam, groups) {
       const interpolate = (t) => a.map((v, i) => v + (target[i] - v) * t);
       mesh.beam(interpolate(max(0, f * 4.7 - 0.09)), interpolate(f * 4.7), 0.046, 0.046, 0xff8630, 7);
       shots.unshift({ pos: a, age: f * 0.2, at: "drone" + Math.floor(cycle) });
+    }
+  }
+  const aircraft = flights(op, time);
+  for (const plane of aircraft) {
+    const { x, z, yaw, scout, red, h } = plane,
+      y = height(x, z) + h;
+    const c = cos(yaw),
+      s = sin(yaw),
+      paint = red ? 0x574b42 : 0x465964;
+    const part = (u, v, w, d, r, offset = 0, col = paint) =>
+      mesh.add("pad", x + c * u + s * v, y + r, z - s * u + c * v, w, scout ? 0.23 : 0.57, d, col, yaw + offset);
+    if (scout) {
+      part(0, 0, 1.8, 0.72, 0);
+      part(0, 0, 0.37, 4.55, 0.18);
+      part(-0.84, 0, 0.3, 1.55, 0.09);
+    } else {
+      part(0, 0, 13, 1.53, 0);
+      part(2.3, 0, 3.8, 1.41, 0.63, 0, 0x243139);
+      for (const side of [-1, 1]) {
+        part(-0.65, 3 * side, 2.88, 6.6, 0, side * -0.42);
+        part(-4.9, 1.47 * side, 1.69, 2.78, 0.41, side * -0.43);
+        part(-3, 0.74 * side, 6.37, 1.08, -0.24, 0, 0x2e373c);
+        part(-6.3, 0.74 * side, 0.52, 0.78, -0.24, 0, 0xd58445);
+      }
     }
   }
   const sprites = bursts(cam, mesh, op.impacts, time, lights);
@@ -324,6 +373,7 @@ export function forces(op, cam, groups) {
   while (plumes.length < 16) plumes.push(0, 0, 0, -1);
   while (lights.length < 16) lights.push(0, 0, 0, 0);
   return {
+    aircraft,
     plumes,
     sprites,
     shadows,

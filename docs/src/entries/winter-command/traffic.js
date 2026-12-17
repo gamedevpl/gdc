@@ -4,6 +4,40 @@ import { groundFor } from "./navigation.js";
 const { abs, min, max, cos, sin, hypot } = Math;
 const clamp = (v, d) => min(d, max(-d, v));
 const cuts = 5;
+const angle = (a) => Math.atan2(sin(a), cos(a));
+
+// Follow the lane with a fixed turning radius. A reversing order can
+// point the waypoint straight behind the rear bumper for several ticks.
+function steer(v, q, limit) {
+  const { p } = v,
+    dx = q.x - p.x,
+    dz = q.z - p.z,
+    dist = hypot(dx, dz);
+  if (dist < 0.015) return p;
+  // Aim down the next stretch instead of chasing a point under the hull.
+  const forward = dx * cos(q.yaw) - dz * sin(q.yaw);
+  const look = max(0, 7 - forward);
+  if (forward < -0.15 && abs(angle(q.yaw - p.yaw)) < 1.28) return p;
+  const bearing = Math.atan2(look * sin(q.yaw) - dz, dx + look * cos(q.yaw));
+  let error = angle(bearing - p.yaw);
+  if (abs(error) > 2.58) {
+    // All vehicles take the same side of a hairpin on the same road.
+    v.turn ||= -1;
+    error = v.turn * abs(error);
+  } else v.turn = 0;
+  const arc = abs(error) > 0.26;
+  const run = min(
+    dist,
+    arc ? 6.4 / cuts : limit,
+    look > 0 && !arc ? max(0.1, forward + abs(dx * sin(q.yaw) + dz * cos(q.yaw)) * 0.09) : limit,
+  );
+  const delta = clamp(error, run / 6.2);
+  const yaw = p.yaw + delta;
+  const mid = p.yaw + delta * 0.5;
+  if (arc || dist > limit + 0.01 || abs(angle(Math.atan2(-dz, dx) - p.yaw)) > 0.33)
+    return { x: p.x + run * cos(mid), z: p.z - run * sin(mid), yaw };
+  return { x: q.x, z: q.z, yaw: p.yaw + clamp(angle(q.yaw - p.yaw), run / 6.2) };
+}
 const id = (g, i) => g.id * 4 + i + (g.side === "red" ? 256 : 0);
 export function releaseRoad(g, fraction = 0) {
   if (!g.to) return;
@@ -31,7 +65,7 @@ export function traffic(op) {
       const path = (frames[i] = [start]);
       const k = id(g, i);
       const end = roadPoint(g, 1, i);
-      moving.push({ g, k, i, path, start, end, p: start });
+      moving.push({ g, k, i, path, start, end, p: start, turn: 0 });
     }
     g.drive = { at: g.position, to: g.to, frames };
     g.departing = null;
@@ -53,16 +87,11 @@ export function traffic(op) {
         continue;
       }
       const q = roadPoint(g, j / cuts, i);
-      const dx = q.x - p.x,
-        dz = q.z - p.z,
-        dist = hypot(dx, dz);
-      const yaw = p.yaw + clamp(Math.atan2(sin(q.yaw - p.yaw), cos(q.yaw - p.yaw)), 0.38);
+      const limit = (g.driveDamage?.[i]?.wheels || g.driveDamage?.[i]?.engine ? 10 : 12) / cuts;
+      const dist = hypot(q.x - p.x, q.z - p.z);
+      let { x, z, yaw } = steer(v, q, limit);
       const c = cos(yaw),
         s = -sin(yaw);
-      const limit = (g.driveDamage?.[i] ? 10 : 12) / cuts;
-      const advance = min(limit, dist) / max(0.001, dist);
-      let x = p.x + advance * dx,
-        z = p.z + advance * dz;
       const clearances = [];
       const local = (u, w) => [c * (u - x) + s * (w - z), c * (w - z) - s * (u - x)];
       function avoid(u, w, length, radius, hard) {
@@ -197,5 +226,80 @@ export function approach(op, g, key, heading, i) {
         plan = via;
       }
     }
+  return plan;
+}
+
+// Keep the first leg clear of a fight even before ownership changes.
+// A platoon can always move away from a threat already inside the cordon.
+export function advancePath(op, g, key, index) {
+  const car = convoyPoint(g),
+    origin = [car.x, car.z],
+    target = sectors[key].at;
+  const field = groundFor(op.impacts);
+  const threats = [];
+  function avoid(x, z, radius) {
+    const point = [x, z];
+    if (distance(point, target) < 95) return;
+    const r = min(radius, distance(origin, point) - 6);
+    if (r > 0) threats.push({ point, r });
+  }
+  for (const enemy of op.red) {
+    if (!enemy.to || !enemy.strength || (enemy.back && !enemy.boarding)) continue;
+    const known =
+      op.orders[enemy.to].owner === "red" ||
+      enemy.to === g.to ||
+      op.blue.some((b) => b.strength && b.members && b.to === enemy.to && !b.back);
+    if (!known || !enemy.members) continue;
+    const [x, z] = sectors[enemy.to].at;
+    avoid(x, z, 155);
+    for (let i = 0; i < Math.ceil(enemy.seats / 8); i++) {
+      if (enemy.lostCars?.includes(i)) continue;
+      const p = convoyPoint(enemy, 0, i);
+      avoid(p.x, p.z, 168);
+    }
+  }
+  for (const e of op.fire) {
+    if (e.vehicle ? e.side !== "red" : e.id < 512) continue;
+    if (hypot(e.from[0] - car.x, e.from[2] - car.z) > 900) continue;
+    avoid(e.from[0], e.from[2], 115);
+    for (const t of [0.33, 0.66, 0.9])
+      avoid(e.from[0] + t * (e.to[0] - e.from[0]), e.from[2] + t * (e.to[2] - e.from[2]), 62);
+  }
+  for (const p of op.shell?.points ?? []) avoid(p.x, p.z, 60);
+  const candidates = [[]];
+  const [x, z] = origin,
+    [tx, tz] = target;
+  const span = tx - x;
+  for (const dir of [-1, 1])
+    for (const radius of [185, 245, 315]) {
+      const offset = dir * (radius + index * 17);
+      candidates.push([
+        [x + 25, z + offset * 0.72],
+        [x + span * 0.27, z + offset],
+        [tx - span * 0.25, tz + offset],
+        [tx - span * 0.09, tz + offset * 0.55],
+      ]);
+    }
+  let best = Infinity,
+    plan = null;
+  for (const via of candidates) {
+    if (via.some(([u, v]) => u < 15 || v < 15 || u > 5985 || v > 3985)) continue;
+    const road = new Road([origin, ...via, target]);
+    let score = road.length;
+    for (let d = 0; d < road.length && score < best; d += 10) {
+      const p = road.at(d);
+      if (threats.some(({ point, r }) => distance(point, p) < r)) {
+        score = Infinity;
+        break;
+      }
+      const [u, v] = p;
+      if (field.near(u, v).some((o) => (o.house || o.type === "tree") && hypot(o.x - u, o.z - v) < (o.house ? 13 : 5)))
+        score += 19;
+    }
+    if (score < best) {
+      best = score;
+      plan = via;
+    }
+  }
   return plan;
 }

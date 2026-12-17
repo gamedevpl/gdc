@@ -1,3 +1,4 @@
+import { scanned } from "./support.js";
 import { sectors, convoyPoint, distance } from "./routes.js";
 import { locate } from "./positions.js";
 import { project } from "./camera.js";
@@ -24,7 +25,7 @@ export function observe(cam, op) {
     const deployed = g.members && (!g.back || g.boarding);
     const car = convoyPoint(g, op.fraction);
     let p = deployed ? sectors[g.to].at : [car.x, car.z];
-    const radio = patrols.some((b) => distance(sectors[b.to].at, p) < 255);
+    const radio = scanned(op, p) || patrols.some((b) => distance(sectors[b.to].at, p) < 255);
     if (!radio) {
       if (!lens) continue;
       let seen = false;

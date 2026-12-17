@@ -5,7 +5,7 @@ import { observe, intel } from "../docs/src/entries/winter-command/intelligence.
 import { obstruction, muzzle, smokeBetween } from "../docs/src/entries/winter-command/sight.js";
 import { artillery, visible } from "../docs/src/entries/winter-command/contact-fire.js";
 import { trenchSlot, wallContact } from "../docs/src/entries/winter-command/trench.js";
-import { cellAt, front, goal, sectors } from "../docs/src/entries/winter-command/routes.js";
+import { Road, cellAt, front, goal, sectors } from "../docs/src/entries/winter-command/routes.js";
 import { blastDamage, topple } from "../docs/src/entries/winter-command/blowdown.js";
 import test from "node:test";
 import { advanceTeam, locate, makeRoom } from "../docs/src/entries/winter-command/positions.js";
@@ -144,9 +144,9 @@ test("the battery accepts only terrain coordinates and spends real rounds", () =
   const aim = { x: 1340, z: 1000, rounds: 6 };
   for (const value of [undefined, { ...aim, x: NaN }, { ...aim, z: -3 }, { ...aim, x: 6010 }, { ...aim, rounds: 2 }])
     assert.equal(op.command("artillery", "F2", value), false);
-  assert.equal(op.ammo, 12);
+  assert.equal(op.ammo, 24);
   assert.ok(op.command("artillery", "G5", aim));
-  assert.equal(op.ammo, 6);
+  assert.equal(op.ammo, 18);
   assert.equal(op.command("artillery", "F2", aim), false);
   aim.x = 0;
   op.advance(fireDelay - 1);
@@ -163,16 +163,16 @@ test("the battery accepts only terrain coordinates and spends real rounds", () =
     0,
   );
   assert.equal(op.shell, null);
-  assert.equal(op.readyAt, 90);
-  op.advance(90);
+  assert.equal(op.readyAt, 36);
+  op.advance(36);
   assert.ok(op.command("artillery", "F2", { ...aim, rounds: 1 }));
-  op.advance(125);
+  op.advance(fireDelay + 35);
   assert.equal(op.command("artillery", "F2", aim), false);
   op.advance(duration - op.time - fireDelay);
   assert.equal(op.command("artillery", "F2", { ...aim, rounds: 3 }), false);
   assert.ok(op.command("artillery", "F2", { ...aim, rounds: 1 }));
   op.advance(fireDelay);
-  assert.equal(op.impacts.length, 8);
+  assert.equal(op.impacts.filter((e) => e.source === "shell").length, 8);
 });
 test("a moving column leaves the mark, and either side can be hit", () => {
   for (const side of ["red", "blue"]) {
@@ -184,13 +184,13 @@ test("a moving column leaves the mark, and either side can be hit", () => {
     const predicted = convoyPoint({ ...g, position: g.position + fireDelay * speed });
     if (side === "blue") assert.ok(dangerClose(op, [predicted]));
     assert.ok(op.command("artillery", "G8", { ...predicted, rounds: 1 }));
-    op.advance(34);
+    op.advance(fireDelay - 1);
     assert.equal(g.strength, 24);
     if (side === "blue") assert.ok(dangerClose(op, op.shell.points));
     op.advance(1);
     assert.ok(g.strength < 24 && g.dead.every((i) => i < 16));
     assert.equal(op.impacts[0][side === "red" ? "hits" : "friendly"], g.dead.length);
-    assert.ok(Math.hypot(before.x - predicted.x, before.z - predicted.z) > 300);
+    assert.ok(Math.hypot(before.x - predicted.x, before.z - predicted.z) > 0.85 * fireDelay * speed);
   }
 });
 test("only the chosen sector advances in bounds, and a hold reverses the path", () => {
@@ -245,7 +245,7 @@ function play(chunk, fire) {
 test("a full battle can be won or lost and chunk size does not affect the result", () => {
   const win = play(60, true);
   assert.equal(win.phase, "won");
-  assert.equal(win.ammo, 0);
+  assert.equal(win.ammo, 12);
   assert.deepEqual(play(0.25, true), win);
   assert.equal(play(5, false).phase, "lost");
   win.advance(30);
@@ -408,6 +408,8 @@ test("suppression stalls a rush, casualties retain their seats and the other car
   const op = new Operation();
   op.command("start");
   op.advance(300);
+  while (op.time < 320 && !op.red[1].members) op.advance(1);
+  assert.ok(op.red[1].members);
   let stopped = false,
     relieved = false;
   for (let i = 0; i < 200; i++) {
@@ -458,7 +460,8 @@ test("withdrawal brings the same people back to the ramp before their APC leaves
   let a = soldier(lead(), 0);
   assert.deepEqual([a.x, a.z], [before.x, before.z]);
   op.advance(1);
-  assert.deepEqual(lead().cars[0], car);
+  const parked = lead().cars[0];
+  assert.deepEqual([parked.x, parked.z, parked.yaw], [car.x, car.z, car.yaw]);
   let ramp = false;
   while (lead().g.boarding) {
     a = soldier(lead(), 0);
@@ -654,7 +657,7 @@ test("crossing a defended position stops a convoy, a drawn detour reaches the ne
     assert.ok(op.command("march", "E6", { from: "G5", via }));
     const unit = op.blue.find((g) => g.transfer);
     const eta = op.status("E6").eta;
-    op.advance(230);
+    op.advance(eta + 4);
     return { op, unit, eta };
   }
   const direct = launch([sectors.F6.at]);
@@ -670,8 +673,11 @@ test("crossing a defended position stops a convoy, a drawn detour reaches the ne
   assert.equal(flank.op.blocked, undefined);
   assert.ok(flank.eta > direct.eta);
   assert.equal(flank.unit.to, "E6");
-  // A carrier may need extra time to steer around the last obstacle.
-  assert.ok(flank.unit.arrived >= 345 + flank.eta && flank.unit.arrived <= 345 + flank.eta + 4);
+  // Contact on the final approach can force an earlier dismount.
+  assert.ok(flank.unit.arrived && flank.unit.arrived <= 345 + flank.eta + 4);
+  const p = convoyPoint(flank.unit);
+  assert.ok(distance([p.x, p.z], sectors.E6.at) < 245);
+  assert.ok(flank.unit.members.some((m) => cellAt(m.path.at(-1).p) === "E6"));
 });
 
 test("the entire command area stays above the bottom controls on short screens", () => {
@@ -945,7 +951,7 @@ test("F2 movement, fire and impacts stay aligned during the initial assault", ()
         }
       prev = actors;
     }
-    for (const e of op.fire.filter((e) => e.key === "F2" && Math.floor(e.at) === t)) {
+    for (const e of op.fire.filter((e) => !e.vehicle && e.key === "F2" && Math.floor(e.at) === t)) {
       if (e.lethal) {
         assert.equal(obstruction(e.from, e.to, field), null);
         assert.ok(e.at + e.flight <= t + 1);
@@ -953,11 +959,10 @@ test("F2 movement, fire and impacts stay aligned during the initial assault", ()
       }
       if (e.n !== 0) continue;
       const g = troops.find((g) => g.members.some((m) => m.id === e.id));
-      const a = locate(
-        g,
-        g.members.findIndex((m) => m.id === e.id),
-        e.at,
-      );
+      // A shooter may be killed later in the same simulated second.
+      const seat = g.members.findIndex((m) => m.id === e.id);
+      if (g.dead.includes(seat)) assert.ok(op.falls.some((f) => f.actor.id === e.id && f.at > e.at));
+      const a = locate({ ...g, dead: g.dead.filter((i) => i !== seat) }, seat, e.at);
       const tip = muzzle(a, field, e.at);
       assert.ok(Math.hypot(...tip.map((v, k) => v - e.from[k])) < 0.5);
       shots++;
@@ -1075,4 +1080,178 @@ test("camera projection cache tracks position, rotation, lens and shell craters"
   const field = new Ground([{ time: 2, points: [{ x: drone.x, z: drone.z }] }]);
   drone.floor = field.height;
   assert.ok(drone.view.center[1] < height(drone.x, drone.z) - 1);
+});
+
+test("advance goes around live G5 fire even if the sector is friendly", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  assert.equal(op.orders.G5.owner, "blue");
+  assert.ok(op.command("direction", "G5", "advance"));
+  let closest = Infinity;
+  op.advance(220, () => {
+    const groups = columns(op);
+    for (const a of groups.filter((c) => [2, 3].includes(c.g.id) && c.g.side === "blue"))
+      for (const b of groups.filter((c) => c.g.to === "G5" && c.g.side === "red"))
+        for (const v of a.cars) for (const e of b.cars) closest = Math.min(closest, Math.hypot(v.x - e.x, v.z - e.z));
+  });
+  assert.ok(closest > 160);
+  assert.ok(op.blue.slice(2, 4).every((g) => g.to === "F5" && g.arrived));
+  assert.equal(op.pendingOrder("F5"), undefined);
+});
+test("cancelling while boarding or en route preserves the platoons and the hull transforms", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  assert.ok(op.command("direction", "G5", "advance"));
+  op.advance(1.25);
+  const g = op.blue[2],
+    m = g.members.findIndex((_, i) => locate(g, i, 346.25));
+  const before = locate(g, m, 346.25);
+  assert.ok(op.command("cancel", "G5"));
+  assert.equal(op.status("F5").inbound, 0);
+  assert.equal(g.back, false);
+  const after = locate(g, m, 346.25);
+  assert.ok(Math.hypot(before.x - after.x, before.z - after.z) < 0.001);
+  assert.equal(op.command("cancel", "G5"), false);
+  assert.ok(op.command("direction", "G5", "advance"));
+  op.advance(82);
+  const p = convoyPoint(g, op.fraction);
+  assert.ok(op.command("cancel", "F5"));
+  assert.equal(op.selected, "G5");
+  assert.equal(g.to, "G5");
+  assert.deepEqual(convoyPoint(g, op.fraction), p);
+  op.advance(130);
+  assert.ok(g.arrived);
+  assert.equal(g.to, "G5");
+});
+test("U-turns follow an arc with forward travel and separated hulls", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(110);
+  const g = op.blue[2],
+    yaw = convoyPoint(g).yaw;
+  op.command("withdraw", "G5");
+  op.advance(5, () => {
+    for (const path of g.drive.frames)
+      for (let i = 1; i < path.length; i++) {
+        const p = path[i - 1],
+          q = path[i],
+          a = (q.yaw + p.yaw) / 2;
+        const run = Math.hypot(q.x - p.x, q.z - p.z);
+        assert.ok(Math.abs(q.yaw - p.yaw) <= run / 6 + 0.001);
+        assert.ok((q.x - p.x) * Math.cos(a) - (q.z - p.z) * Math.sin(a) > run * 0.93);
+      }
+    const a = convoyPoint(g),
+      b = convoyPoint(g, 0, 1);
+    assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 12);
+  });
+  assert.ok(Math.cos(convoyPoint(g).yaw - yaw) < -0.85);
+});
+test("both sides engage from turrets, launchers damage armour and medium detail retains the vehicles", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(260);
+  const shots = new Set();
+  op.advance(100, () => {
+    for (const e of op.fire) if (e.vehicle && e.at <= op.time) shots.add(e);
+  });
+  for (const side of ["blue", "red"]) assert.ok([...shots].some((e) => e.side === side && !e.rocket && e.hit));
+  assert.ok([...shots].some((e) => e.rocket && e.hit));
+  assert.ok(op.forces.some((g) => Object.values(g.driveDamage ?? {}).some((d) => d.disabled && d.engine)));
+  const cam = new Drone({});
+  cam.fly([3330, 1990], 165);
+  cam.step(2, 0);
+  const { mesh } = forces(op, cam, columns(op));
+  assert.ok(mesh.plate.length && mesh.round.length > 16 * 8);
+  assert.equal(mesh.nut, undefined);
+});
+test("barrage, air support and reconnaissance can be called and aborted independently", () => {
+  const op = new Operation();
+  op.command("start");
+  const mark = { x: 2120, z: 1650, rounds: 6 };
+  assert.ok(op.command("artillery", "F5", mark));
+  assert.ok(op.command("air", "F5", mark));
+  assert.ok(op.command("scout", "F5", mark));
+  assert.ok(!op.command("air", "F5", mark));
+  assert.ok(op.command("abort", "F5", "shell"));
+  assert.equal(op.ammo, 24);
+  assert.ok(!op.command("abort", "F5", "shell"));
+  assert.ok(op.command("abort", "F5", "air"));
+  assert.ok(!op.command("air", "F5", { x: 10, z: 30 }));
+  assert.ok(op.command("air", "F5", mark));
+  assert.ok(op.command("artillery", "F5", mark));
+  op.advance(fireDelay + 1);
+  assert.equal(op.impacts.filter((e) => e.source === "air").length, 4);
+  assert.equal(op.impacts.filter((e) => e.source === "shell").length, 2);
+  assert.ok(op.command("abort", "F5", "shell"));
+  assert.equal(op.readyAt, 36);
+  assert.equal(op.ammo, 22);
+  assert.ok(op.scout);
+  assert.ok(op.command("abort", "F5", "scout"));
+  op.advance(30);
+  assert.equal(op.impacts.length, 6);
+  assert.ok(!op.command("scout", "F5", mark));
+});
+test("recon reports a distant column on the tactical map and enemy strikes are announced first", () => {
+  const op = new Operation(),
+    cam = new Drone({});
+  op.command("start");
+  op.advance(80);
+  const g = op.red[0],
+    p = convoyPoint(g);
+  observe(cam, op);
+  assert.ok(!cam.live.has(g.id));
+  assert.ok(op.command("scout", "G5", p));
+  op.advance(7);
+  observe(cam, op);
+  assert.ok(cam.live.has(g.id));
+  op.advance(283);
+  assert.equal(op.scout, null);
+  assert.ok(op.incoming?.red);
+  const job = op.incoming;
+  op.advance(job.at - op.time - 1);
+  assert.equal(op.impacts.length, 0);
+  op.advance(1);
+  assert.equal(op.impacts.at(-1).source, "enemy");
+  assert.deepEqual(op.impacts.at(-1).points[0], job.points[0]);
+});
+
+test("head-on columns exchange fire, brake together and deploy without crossing on unclaimed ground", () => {
+  const op = new Operation(),
+    b = op.blue[0],
+    r = op.red[0];
+  op.blue = [b];
+  op.red = [r];
+  for (const g of [b, r]) {
+    g.to = g === b ? "G5" : "K5";
+    g.route = new Road(
+      g === b
+        ? [
+            [5150, 2045],
+            [4100, 2045],
+          ]
+        : [
+            [4740, 2045],
+            [5620, 2045],
+          ],
+    );
+    g.slot = g.wait = 0;
+    g.position = 106;
+  }
+  op.command("start");
+  op.advance(2);
+  assert.ok(!b.members && !r.members);
+  const shots = op.fire.filter((e) => e.vehicle && e.at <= op.time);
+  assert.deepEqual(new Set(shots.map((e) => e.side)), new Set(["blue", "red"]));
+  op.advance(2);
+  assert.equal(b.arrived, r.arrived);
+  assert.ok(b.members && r.members);
+  assert.equal(b.to, r.to);
+  const a = convoyPoint(b),
+    e = convoyPoint(r);
+  assert.ok(a.x - e.x > 95);
+  op.advance(3);
+  assert.deepEqual(convoyPoint(b), a);
+  assert.deepEqual(convoyPoint(r), e);
 });

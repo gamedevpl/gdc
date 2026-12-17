@@ -232,6 +232,6 @@ export function roadPoint(g, fraction = 0, index = 0) {
   return {
     x: x - cos(yaw) * back + sin(yaw) * lane,
     z: z + sin(yaw) * back + cos(yaw) * lane,
-    yaw: yaw + turn * Math.PI + 0.23 * park * cos(seed * 1.41),
+    yaw: yaw + (returning ? Math.PI : 0) + 0.23 * park * cos(seed * 1.41),
   };
 }

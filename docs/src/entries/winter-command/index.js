@@ -7,6 +7,7 @@ import { observe } from "./intelligence.js";
 import { groundFor } from "./navigation.js";
 import { telemetry } from "./recon.js";
 import { gestures } from "./gestures.js";
+import { ready } from "./support.js";
 import { canLoad, loads } from "./battery.js";
 import { mountHud } from "./hud.js";
 import { createWinterAudio } from "./audio.js";
@@ -35,6 +36,7 @@ export function createEntry(gl, host) {
     }
     time = lastBlast = 0;
     state.rounds = 3;
+    state.weapon = "shell";
   }
   reset(true);
   function action(id, value) {
@@ -42,6 +44,11 @@ export function createEntry(gl, host) {
     const k = op.selected;
     state.directions = false;
     if (id === "close") return close();
+    if (id === "undo") {
+      if (state.mode !== "normal" || state.help || state.directions) return close();
+      if (op.pendingOrder()) action("cancel");
+      return;
+    }
     if (id === "help") {
       state.help = !state.help;
       return;
@@ -86,18 +93,31 @@ export function createEntry(gl, host) {
       host.requestHudRefresh();
       return;
     }
-    if (id === "gun" && op.canFire) {
+    if (id === "cancel" || id.startsWith("abort-")) {
+      if (id === "cancel") op.command("cancel", k);
+      else op.command("abort", k, id.slice(6));
+      close();
+      host.requestHudRefresh();
+      return;
+    }
+    if (id === "gun" && ["shell", "air", "scout"].some((kind) => ready(op, kind))) {
       if (state.mode === "aim") return close();
       close();
       state.mode = "aim";
+      state.weapon = ["shell", "air", "scout"].find((kind) => ready(op, kind));
       if (!canLoad(op, state.rounds)) state.rounds = 1;
       return;
     }
     if (state.mode === "aim") {
-      if (id.startsWith("load") && canLoad(op, Number(id.slice(4)))) state.rounds = Number(id.slice(4));
+      if (id.startsWith("load") && canLoad(op, Number(id.slice(4)))) {
+        state.rounds = Number(id.slice(4));
+        state.weapon = "shell";
+      }
+      if ((id === "air" || id === "scout") && ready(op, id)) state.weapon = id;
       if (id === "send" && state.target) {
         const [x, z] = state.target;
-        if (op.command("artillery", k, { x, z, rounds: state.rounds })) close();
+        if (op.command(state.weapon === "shell" ? "artillery" : state.weapon, k, { x, z, rounds: state.rounds }))
+          close();
       }
       return;
     }
@@ -128,7 +148,7 @@ export function createEntry(gl, host) {
       sound.reset();
       state.hover = null;
     }
-    if (op.finished || (state.mode === "aim" && !op.canFire)) close();
+    if (op.finished || (state.mode === "aim" && !ready(op, state.weapon))) close();
     if (state.mode === "aim" && !canLoad(op, state.rounds)) state.rounds = 1;
   }
   function render(w, h, cam, c, width, heightCss, lang) {
@@ -157,6 +177,7 @@ export function createEntry(gl, host) {
       field,
       op.trails,
       frame.clock,
+      frame.aircraft,
     );
 
     lastBlast = op.impacts.length;
@@ -200,6 +221,14 @@ export function createEntry(gl, host) {
       rate,
       ammo,
       shell,
+      weapon: state.weapon,
+      air: op.air,
+      scout: op.scout,
+      incoming: op.incoming,
+      order: op.pendingOrder(),
+      shots: op.fire
+        .filter((e) => e.vehicle && e.at <= time + fraction)
+        .map((e) => ({ side: e.side, rocket: e.rocket, hit: e.hit })),
       owned,
       goal,
       advanced: op.advanced,
@@ -227,6 +256,7 @@ export function createEntry(gl, host) {
     KeyF: "gun",
     Enter: "send",
     Escape: "close",
+    KeyZ: "undo",
     Home: "map",
     Digit1: "digit1",
     Digit2: "digit2",
@@ -243,7 +273,7 @@ export function createEntry(gl, host) {
     render,
     getDebugState,
     reset: () => reset(),
-    extraKeys: ["Home", "Equal", "Minus", "Escape"],
+    extraKeys: ["KeyZ", "Home", "Equal", "Minus", "Escape"],
     onAction: action,
     getActions(lang) {
       return ["push", "hold"].map((id, i) => ({

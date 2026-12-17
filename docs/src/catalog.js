@@ -33,8 +33,8 @@ export const CODEX_ENTRIES = [
       pl: "O 15:00 utrzymaj pięć sektorów w kolumnach D–I, w tym trzy w D–G. Miętowa linia wyznacza granicę G. Kliknij swój sektor. Prosta strzałka prowadzi naprzód, zakrzywione na flanki, podwójna do tyłu. Tarcza oznacza obronę. Na puste pole możesz wysłać odwody z dolnej belki.",
     },
     hint: {
-      en: "Magnifier to zoom · Drag to fly · Home for map · 1 defend · 2 capture · 3 reserves · F artillery · Mark the target and confirm · 35 s to impact",
-      pl: "Lupa przybliża · Przeciągnij, żeby lecieć · Home mapa · 1 broń · 2 zajmij · 3 odwody · F artyleria · Wskaż cel i zatwierdź · Dolot 35 s",
+      en: "Magnifier to zoom · Drag to fly · Home for map · 1 defend · 2 capture · 3 reserves · F artillery, airstrike or recon · Z cancel order · × abort support",
+      pl: "Lupa przybliża · Przeciągnij, żeby lecieć · Home mapa · 1 broń · 2 zajmij · 3 odwody · F artyleria, nalot lub zwiad · Z anuluj rozkaz · × odwołaj wsparcie",
     },
   },
   {

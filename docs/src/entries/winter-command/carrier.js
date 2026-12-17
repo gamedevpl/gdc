@@ -34,7 +34,15 @@ export function fittings(add, state) {
   const damage = smoothstep(0.03, 0.31, age);
   const bounce = (age > 0 ? 0.27 * exp(-age * 4) * sin(age * 18) : 0) + (state.jolt || 0);
   const tilt = state.tilt || 0;
+  let turning = false;
   function part(shape, x, y, z, w, h, d, c, ry = 0, rz = 0, rx = 0, kind = 2, bayX = x) {
+    if (turning && state.bearing) {
+      const a = state.bearing,
+        u = x - 0.34;
+      x = 0.34 + u * cos(a) + z * sin(a);
+      z = z * cos(a) - u * sin(a);
+      ry += a;
+    }
     if (sections?.size) {
       const section = bay(bayX, z);
       if (sections.has(section)) return;
@@ -143,6 +151,7 @@ export function fittings(add, state) {
       part("round", x - 0.011 * i, 0.861 + i * 0.048, s * 1.033, 0.177, 0.024, 0.177, trim, 0, 0.19, 0, 10, x);
   }
   function turret() {
+    turning = true;
     part("round", 0.33, 2.13, 0, 1.69, 0.2, 1.69, dark);
     part("plate", 0.34, 2.34, 0, 1.86, 0.42, 1.72, paint);
     part("round", 0.19, 2.554, 0, 0.91, 0.044, 0.91, dark);
@@ -186,6 +195,7 @@ export function fittings(add, state) {
     for (const s of [-1, 1])
       for (let i = 0; i < 3; i++)
         box(2.966 + i * 0.069, 2.551, s * 0.095, 0.038, 0.074, 0.012, 0x13181a, 0, 0.06, 0, 10);
+    turning = false;
   }
   return { part, box, wheel, panel, turret, suspension };
 }
@@ -370,4 +380,40 @@ export function carrier(mesh, state) {
     for (const x of [-0.67, 0.88]) box(x, 2.085, 1.04 * s, 0.042, 0.14, 0.042, dark);
     box(1.84, 1.38, 1.37 * s, 0.86, 0.065, 0.03, trim);
   }
+}
+
+// Keep hull proportions, ramp hinge, turret centre and muzzle identical
+// at drone height. Drop the fasteners and individual tyre treads first.
+export function patrolCarrier(mesh, state, pixels) {
+  const { box, part } = fittings(mesh.add, state);
+  const mid = pixels >= 11;
+  box(0, 1.15, 0, 6.35, 1.16, 2.7, paint);
+  box(-0.47, 1.87, 0, 5.51, 0.61, 2.24, paint);
+  box(2.69, 1.66, 0, 1.38, 0.35, 2.57, paint, 0, -0.52);
+  box(-1.72, 2.19, 0, 0.54, 0.08, 2.34, state.band);
+  if (mid) {
+    for (const s of [-1, 1]) {
+      box(-0.13, 1.34, s * 1.34, 6.28, 0.19, 0.28, trim);
+      box(2.66, 1.85, s * 0.66, 0.53, 0.092, 0.47, 0x243337, 0, -0.5);
+      box(3.21, 1.3, s * 0.92, 0.17, 0.13, 0.21, 0xffe6ba, 0, 0, 0, 3);
+      box(-3.2, 1.37, s * 1.07, 0.08, 0.23, 0.17, 0xab4436);
+      for (const x of [-2.26, -0.81, 0.78, 2.18]) {
+        part("round", x, 0.603, s * 1.14, 1.15, 0.54, 1.15, 0x23292a, 0, 0, PI / 2, 9);
+        part("round", x, 0.603, s * 1.43, 0.68, 0.09, 0.68, paint, 0, 0, PI / 2);
+        box(x, 1.81, s * 1.16, 0.91, 0.39, 0.093, x === 0.78 ? state.band : trim, 0, 0, -s * 0.55);
+      }
+      for (const x of [-2.7, -2.16, -1.15]) box(x, 2.24, s * 0.73, 0.43, 0.13, 0.55, trim);
+    }
+    const a = gate.angle * state.ramp;
+    box(gate.x - 0.76 * sin(a), gate.y + 0.76 * cos(a), 0, 0.14, gate.length, 1.86, paint, 0, a);
+    for (let i = 0; i < 5; i++) box(1.34 + i * 0.19, 2.19, 0.43, 0.105, 0.05, 0.79, dark);
+  } else {
+    for (const s of [-1, 1]) box(0, 0.52, s * 1.15, 5.68, 0.98, 0.46, dark);
+  }
+  if (state.sections.size) return;
+  const a = state.bearing;
+  part("plate", 0.34, 2.34, 0, 1.86, 0.42, 1.72, paint, a);
+  part("round", 0.34, 2.6, 0, 0.86, 0.12, 0.86, trim);
+  box(0.34 + 1.68 * cos(a), 2.49, -1.68 * sin(a), 2.38, 0.17, 0.17, dark, a, 0.06, 0, 10);
+  box(0.34 + 2.7 * cos(a), 2.55, -2.7 * sin(a), 0.34, 0.23, 0.23, trim, a, 0.06, 0, 10);
 }

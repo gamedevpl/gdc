@@ -1,3 +1,4 @@
+import { hitArmour, launch } from "./armour.js";
 import { groundFor } from "./navigation.js";
 import { visible, shielded, blastShield, muzzle, obstruction, smokeBetween } from "./sight.js";
 export { visible } from "./sight.js";
@@ -112,7 +113,8 @@ function land(op, job, field) {
     const angle = atan2(z - e.from[2], x - e.from[0]);
     down(op, t.g, t.i, t.a, [cos(angle), sin(angle)], false, at);
   }
-  for (const g of op[e.id >= 512 ? "blue" : "red"]) {
+  const red = e.vehicle ? e.side === "red" : e.id >= 512;
+  for (const g of op[red ? "blue" : "red"]) {
     if (!g.to || !g.members || (g.back && !g.boarding) || distance(sectors[g.to].at, [x, z]) > 650) continue;
     for (const [i, m] of g.members.entries()) {
       const point = positionAt(g, i, at);
@@ -137,7 +139,9 @@ export function resolveFire(op, until) {
     for (let i = 1; i < op.pending.length; i++) if (op.pending[i].at < op.pending[at].at) at = i;
     if (op.pending[at].at > until + 1e-8) break;
     const [job] = op.pending.splice(at, 1);
-    if (job.impact) land(op, job, field);
+    if (job.armour) hitArmour(op, job);
+    else if (job.launch) launch(op, job, field);
+    else if (job.impact) land(op, job, field);
     else shoot(op, job, field);
   }
 }
@@ -155,7 +159,13 @@ export function artillery(op, key, point) {
         const p = convoyPoint(g, 0, car),
           d = hypot(x - p.x, z - p.z);
         if (d > 10) continue;
-        (g.driveDamage ??= {})[car] = { at: op.time, engine: d < 7, ramp: d < 5, wheels: d < 8 };
+        (g.driveDamage ??= {})[car] = {
+          ...g.driveDamage?.[car],
+          at: op.time,
+          engine: d < 7,
+          ramp: d < 5,
+          wheels: d < 8,
+        };
         if (d >= 4.2 && d < 8) g.maxSpeed = Math.min(g.maxSpeed ?? Infinity, d < 7 ? 5.5 : 7.5);
         if (d < 4.2) {
           (g.lostCars ??= []).push(car);

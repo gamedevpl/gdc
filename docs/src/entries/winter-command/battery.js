@@ -1,7 +1,9 @@
 import { cellAt, convoyPoint, duration, routeOf, travelSpeed } from "./routes.js";
 import { locate } from "./positions.js";
 
-export const fireDelay = 35,
+export const fireDelay = 22,
+  reload = 36,
+  stock = 24,
   blastRadius = 19.2;
 export const loads = [1, 3, 6];
 // Offsets are in map metres. Preview, damage and debris use the same coordinates.
@@ -29,7 +31,7 @@ export function requestFire(op, aim) {
   const at = op.time + fireDelay;
   const key = cellAt([x, z]);
   op.shell = { key, x, z, rounds, at, points: pattern([x, z], rounds) };
-  op.gunsReady = at + rounds - 1 + 90;
+  op.gunsReady = at + rounds - 1 + reload;
   op.ammo -= rounds;
   op.event("called", key, rounds);
   return true;
@@ -65,7 +67,7 @@ export function forecast(g, i, now, dt) {
   const position = Math.max(0, Math.min(routeOf(leg).length, leg.position + (leg.back ? -travel : travel)));
   return convoyPoint({ ...leg, position, drive: null, wait: 0 }, 0, index);
 }
-export function dangerClose(op, points) {
+export function dangerClose(op, points, delay = op.shell ? op.shell.at - op.time : fireDelay) {
   for (const g of op.blue) {
     if (!g.strength) continue;
     for (let i = 0; i < g.seats; i++) {
@@ -73,7 +75,7 @@ export function dangerClose(op, points) {
       const a = exposed(g, i, op.time);
       if (
         points.some((p, n) => {
-          const dt = (op.shell ? op.shell.at - op.time : fireDelay) + n;
+          const dt = delay + n;
           if (dt < 0) return false;
           const b = forecast(g, i, op.time, dt);
           return Math.min(Math.hypot(p.x - a.x, p.z - a.z), Math.hypot(p.x - b.x, p.z - b.z)) < blastRadius + 4;

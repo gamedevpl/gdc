@@ -1,0 +1,123 @@
+import { cellAt, duration, convoyPoint } from "./routes.js";
+import { artillery } from "./contact-fire.js";
+import { onMap, canLoad, fireDelay, pattern, reload } from "./battery.js";
+import { locate } from "./positions.js";
+const { sin, cos, hypot } = Math;
+
+export const delays = { shell: fireDelay, air: 16, scout: 7 };
+export const patrolRadius = 240;
+export const patrolTime = 65;
+export function supportPattern(kind, mark, rounds, red = false) {
+  if (kind === "scout") return [];
+  if (kind === "shell") return pattern(mark, rounds);
+  const dir = red ? 1 : -1;
+  return [-1.5, -0.5, 0.5, 1.5].map((i) => ({ x: mark[0] + i * dir * 39, z: mark[1] + i * dir * 11 }));
+}
+export function ready(op, kind) {
+  if (kind === "shell") return canLoad(op, 1);
+  return (
+    (kind === "scout" || kind === "air") &&
+    op.running &&
+    !op[kind] &&
+    op.time >= op.cooldown[kind] &&
+    op.time + delays[kind] + (kind === "air" ? 3 : 0) <= duration
+  );
+}
+export function requestSupport(op, kind, point) {
+  if (!point || !ready(op, kind) || !onMap([point.x, point.z])) return false;
+  const { x, z } = point,
+    key = cellAt([x, z]),
+    at = op.time + delays[kind];
+  const points = supportPattern(kind, [x, z]);
+  if (points.some((p) => !onMap([p.x, p.z]))) return false;
+  op[kind] = { kind, x, z, key, at, points };
+  op.cooldown[kind] = at + (kind === "air" ? 95 : 86);
+  op.event(kind, key);
+  return true;
+}
+export function abort(op, kind) {
+  if (!Object.hasOwn(delays, kind) || !op[kind] || !op.running) return false;
+  const { key, at, points } = op[kind];
+  const fired = Math.max(0, op.time - at + 1);
+  if (kind === "shell") {
+    op.ammo += points.length - fired;
+    op.gunsReady = fired ? op.time + reload : 0;
+  } else if (!fired) op.cooldown[kind] = 0;
+  op[kind] = null;
+  op.event("abort", key);
+  return true;
+}
+export function scanned(op, p) {
+  const d = op.scout;
+  return !!d && op.time >= d.at && hypot(d.x - p[0], d.z - p[1]) < patrolRadius;
+}
+function enemyMission(op) {
+  // Fire on the last known contact. The mark stays put once announced.
+  const groups = op.blue.filter(
+    (g) =>
+      g.to &&
+      g.strength &&
+      g.members &&
+      !g.back &&
+      op.red.some((e) => e.strength && e.members && e.to === g.to && !e.back),
+  );
+  if (!groups.length) {
+    op.nextStrike = op.time + 14;
+    return;
+  }
+  const cycle = op.strikeNumber++;
+  const g = groups[(cycle * 7 + 1) % groups.length];
+  const kind = cycle % 3 === 1 ? "air" : "shell";
+  const active = g.members.map((_, i) => locate(g, i, op.time)).filter((a) => a?.ready);
+  const p = active[(cycle * 11 + 3) % active.length] ?? convoyPoint(g);
+  const x = p.x + 17 * cos(4.1 * cycle),
+    z = p.z + 14 * sin(2.4 * cycle);
+  const points = supportPattern(kind, [x, z], 3, true).filter((p) => onMap([p.x, p.z]));
+  const key = cellAt([p.x, p.z]);
+  op.incoming = { kind, key, x, z, points, at: op.time + 21, red: true };
+  op.event("incoming", key);
+  op.nextStrike = op.time + 79 + (cycle % 3) * 9;
+}
+export function support(op) {
+  if (op.time >= op.nextStrike && op.time < duration - 25) enemyMission(op);
+  if (op.scout && op.time >= op.scout.at + patrolTime) op.scout = null;
+  for (const name of ["shell", "air", "incoming"]) {
+    const job = op[name];
+    if (!job || op.time < job.at) continue;
+    const i = op.time - job.at;
+    artillery(op, job.key, job.points[i]);
+    op.impacts.at(-1).source = job.red ? "enemy" : name;
+    if (i + 1 === job.points.length) {
+      if (job.kind === "air") op.flyout = job;
+      op[name] = null;
+    }
+  }
+}
+export function flights(op, time) {
+  const list = [];
+  for (const job of [op.air, op.incoming, op.flyout]) {
+    if (job?.kind !== "air") continue;
+    const t = time - job.at;
+    if (t < -12 || t > 13) continue;
+    const dir = job.red ? 1 : -1;
+    list.push({
+      x: job.x + t * 39 * dir,
+      z: job.z + t * 11 * dir,
+      h: 51 + 2 * t,
+      yaw: Math.atan2(-11 * dir, 39 * dir),
+      red: job.red,
+    });
+  }
+  if (op.scout) {
+    const t = time - op.scout.at,
+      a = t * 0.22;
+    list.push({
+      x: op.scout.x + 91 * cos(a) + Math.max(0, -t) * 64,
+      z: op.scout.z + 91 * sin(a),
+      h: 68,
+      yaw: t < 0 ? Math.PI : -a - Math.PI / 2,
+      scout: true,
+    });
+  }
+  return list;
+}
