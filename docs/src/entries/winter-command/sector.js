@@ -148,6 +148,18 @@ export function forces(op, cam, groups) {
     decks.push(height(p.x, p.z));
   }
   const showTroops = cam.span < 740;
+  const view = cam.view;
+  const onScreen = (a, y, pad) => {
+    const x = a.x - cam.x,
+      z = a.z - cam.z,
+      h = y - view.center[1],
+      b = view.basis;
+    return (
+      Math.abs(x * b[0] + z * b[2]) < view.half[0] + pad &&
+      Math.abs(x * b[3] + h * b[4] + z * b[5]) < view.half[1] + pad
+    );
+  };
+  const nearHullCount = hullPoints.slice(0, 8).reduce((n, p, i) => (onScreen(p, height(p.x, p.z), 12) ? i + 1 : n), 0);
   for (const p of op.wrecks) if (dist(p) < range) vehicle(mesh, p, cam.span < 160, p.side, 0, 0, height);
   const engines = [];
   for (const column of groups) {
@@ -161,7 +173,7 @@ export function forces(op, cam, groups) {
         closest = p;
         nearest = d;
       }
-      if (d > range) continue;
+      if (d > range || !onScreen(p, height(p.x, p.z), 12)) continue;
       vehicle(
         mesh,
         p,
@@ -177,7 +189,7 @@ export function forces(op, cam, groups) {
       const a = soldier(column, i);
       if (!a) continue;
       const { x, base: y, z, dir, id } = a;
-      if (hypot(x - cam.x, z - cam.z) > range) continue;
+      if (hypot(x - cam.x, z - cam.z) > range || !onScreen(a, y, 5)) continue;
       if (
         near &&
         cam.span < 81 + sin(id * 17) * 16 &&
@@ -213,7 +225,8 @@ export function forces(op, cam, groups) {
   }
   for (const record of op.falls) {
     const { actor: a, at, side } = record;
-    if (cam.span > 360 || dist(a) > cam.span * (cam.ratio * 0.5 + 1.2) + 5) continue;
+    if (cam.span > 360 || !onScreen(a, height(a.x, a.z), 9) || dist(a) > cam.span * (cam.ratio * 0.5 + 1.2) + 5)
+      continue;
     if (time < at) {
       const standing = grounded(a, field);
       drawTrooper(
@@ -281,7 +294,7 @@ export function forces(op, cam, groups) {
       }
       if (age >= 1.7 && age < 32 && dist(p) < range && plumes.length < 16) plumes.push(x, y, z, age);
 
-      if (dist(p) < range) {
+      if (dist(p) < range && onScreen(p, y, age < 1.5 ? 26 : 9)) {
         for (let j = 0; j < 90; j++) {
           const a = j * 2.39 + x,
             size = 0.045 + 0.38 * ((1 + cos(a * 233)) * 0.5) ** 4;
@@ -319,6 +332,7 @@ export function forces(op, cam, groups) {
     shots,
     closest,
     engines: engines.sort((a, b) => dist(a) - dist(b)).slice(0, 4),
+    hullCount: nearHullCount,
     hulls,
     decks,
     marks,

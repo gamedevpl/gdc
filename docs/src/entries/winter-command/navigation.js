@@ -91,6 +91,7 @@ export class Ground {
     if (this.version === this.impacts.length) return;
     this.version = this.impacts.length;
     this.tiles.clear();
+    this.lastKey = null;
     this.height = surface(this.impacts.flatMap((hit) => hit.points));
     this.damage = debris(this.impacts, this.height);
   }
@@ -128,13 +129,17 @@ export class Ground {
     this.invalidate(hulls);
   }
   invalidate(hulls) {
+    this.lastKey = null;
     for (const { x, z } of hulls)
       for (const dx of [-5, 5]) for (const dz of [-5, 5]) this.tiles.delete(tile(x + dx, z + dz));
   }
   raster(x, z) {
     const k = tile(x, z);
-    this.refresh();
-    if (this.tiles.has(k)) return this.tiles.get(k);
+    if (this.version !== this.impacts.length) this.refresh();
+    if (this.lastKey === k) return this.lastTile;
+    this.lastKey = k;
+    const cached = this.tiles.get(k);
+    if (cached) return (this.lastTile = cached);
     const a = floor(x / size) * size,
       b = floor(z / size) * size;
     const walk = new Uint8Array(n * n),
@@ -172,6 +177,7 @@ export class Ground {
         }
     }
     const field = { walk, tops };
+    this.lastTile = field;
     this.tiles.set(k, field);
     return field;
   }
@@ -279,16 +285,18 @@ export function walkTo(field, start, point, claimed) {
   function visit(x, z, parent, cost) {
     const id = key(x, z);
     if ((best.get(id) ?? Infinity) <= cost) return;
-    const p = [center(x), center(z)];
-    if (field.blocked(...p)) return;
-    const y = field.height(...p);
+    const px = center(x),
+      pz = center(z);
+    if (field.blocked(px, pz)) return;
+    const y = field.height(px, pz);
     if (parent) {
       const rise = abs(y - parent.y);
       if (rise > 0.45) return;
       cost += rise * 0.85;
       if ((best.get(id) ?? Infinity) <= cost) return;
     }
-    const h = distance(p, goal);
+    const p = [px, pz],
+      h = distance(p, goal);
     const node = { x, z, p, y, id, parent, cost, h, rank: cost + 1.18 * h };
     best.set(id, cost);
     enqueue(queue, node);

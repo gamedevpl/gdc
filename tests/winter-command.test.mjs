@@ -1,5 +1,6 @@
 import { Ground, groundFor, walkTo, clear } from "../docs/src/entries/winter-command/navigation.js";
-import { worldGeometry, height } from "../docs/src/entries/winter-command/landscape.js";
+import { resolution } from "../docs/src/entries/winter-command/resolution.js";
+import { worldGeometry, height, relief } from "../docs/src/entries/winter-command/landscape.js";
 import { observe, intel } from "../docs/src/entries/winter-command/intelligence.js";
 import { obstruction, muzzle, smokeBetween } from "../docs/src/entries/winter-command/sight.js";
 import { artillery, visible } from "../docs/src/entries/winter-command/contact-fire.js";
@@ -372,10 +373,18 @@ test("the same simulation supplies the overview, ground fire and artillery scars
   for (const span of [4340, 260, 86, 33]) {
     cam.fly([3220, 2010], span);
     cam.step(2, op.fraction);
-    const models = forces(op, cam, columns(op)).mesh;
-    assert.ok(models.plate.length > 0);
+    const { mesh: models, marks } = forces(op, cam, columns(op));
+    assert.equal(marks.length, 3);
+    if (span >= 260) assert.ok(models.plate.length > 0);
+    else assert.ok(models.helmet.length > 0);
+    if (span === 33) assert.equal(models.tyre, undefined);
     for (const values of Object.values(models)) assert.ok(values.every(Number.isFinite));
   }
+  const car = columns(op).find((c) => c.g.to === "G5" && c.g.side === "blue").cars[0];
+  cam.fly([car.x, car.z], 33);
+  cam.step(2, op.fraction);
+  const close = forces(op, cam, columns(op)).mesh;
+  assert.ok(close.plate.length && close.tyre.length);
   assert.equal(JSON.stringify(op), snapshot);
 });
 
@@ -987,4 +996,83 @@ test("engine damage slows the column and changes the arrival estimate", () => {
   assert.ok(op.status(g.to).eta > eta);
   op.advance(3);
   assert.ok(g.position - before > 0 && g.position - before < 3 * speed);
+});
+
+test("resolution responds to sustained slow frames and never upscales a small viewport", () => {
+  const mode = resolution();
+  assert.equal(mode.scale(900, 600), 1);
+  const first = mode.scale(3274, 1992);
+  assert.ok(first > 0 && first < 1);
+  mode.sample(132);
+  for (let i = 0; i < 23; i++) mode.sample(16.7);
+  assert.equal(mode.scale(3274, 1992), first);
+  for (let i = 0; i < 24; i++) mode.sample(38);
+  const lower = mode.scale(3274, 1992);
+  assert.ok(lower < first);
+  for (let i = 0; i < 1200; i++) mode.sample(16.67);
+  assert.ok(mode.scale(3274, 1992) > lower);
+  assert.equal(mode.scale(720, 420), 1);
+});
+test("terrain uploads only dirty tiles, including at the map edge, and restores them on reset", () => {
+  const mesh = relief(),
+    world = { x: 3000, z: 2000, radius: Infinity },
+    area = { x: 2600, z: 760, radius: 160 };
+  const size = mesh.select(world).length;
+  assert.ok(mesh.select(area).length < size * 0.3);
+  assert.equal(mesh.select(area), null);
+  const field = new Ground(),
+    writes = [];
+  const write = (offset, array) => {
+    assert.ok(offset + array.length <= mesh.capacity);
+    assert.equal(array.length, 21 * 21 * 6);
+    writes.push({ offset, array });
+  };
+  for (const [x, z] of [
+    [2600, 760],
+    [2601, 760],
+    [0, 0],
+    [6020, 4020],
+    [3000, 2240],
+  ]) {
+    field.impacts.push({ points: [{ x, z }], time: 1 });
+    field.refresh();
+    writes.length = 0;
+    mesh.update(field.impacts, field.height, write);
+    assert.ok(writes.length > 0 && writes.length <= 4);
+    let found = false;
+    for (const { array } of writes)
+      for (let i = 0; i < array.length; i += 6) {
+        if (array[i] !== x || array[i + 2] !== z) continue;
+        assert.ok(Math.abs(array[i + 1] - field.height(x, z)) < 0.0001);
+        found = true;
+      }
+    assert.ok(found);
+  }
+  mesh.update(field.impacts, field.height, () => assert.fail("no edits for an unchanged frame"));
+  assert.ok(mesh.select(world).length > size);
+  writes.length = 0;
+  mesh.update([], height, write);
+  assert.equal(mesh.select(world).length, size);
+  assert.ok(writes.length > 0);
+  for (const { array, offset } of writes)
+    assert.deepEqual(array, mesh.vertices.subarray(offset, offset + array.length));
+});
+test("camera projection cache tracks position, rotation, lens and shell craters", () => {
+  const drone = new Drone({});
+  drone.resize(1240, 760);
+  drone.fly([2600, 760], 56);
+  drone.step(2, 0);
+  const frame = drone.view;
+  assert.equal(drone.view, frame);
+  drone.yaw += 0.25;
+  assert.notEqual(drone.view, frame);
+  const afterTurn = drone.view;
+  drone.x += 1;
+  assert.notEqual(afterTurn, drone.view);
+  const beforeZoom = drone.view;
+  drone.span = 26;
+  assert.notDeepEqual(drone.view.half, beforeZoom.half);
+  const field = new Ground([{ time: 2, points: [{ x: drone.x, z: drone.z }] }]);
+  drone.floor = field.height;
+  assert.ok(drone.view.center[1] < height(drone.x, drone.z) - 1);
 });

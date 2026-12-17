@@ -3,7 +3,7 @@ import { visible, shielded, blastShield, muzzle, obstruction, smokeBetween } fro
 export { visible } from "./sight.js";
 import { sectors, distance, convoyPoint } from "./routes.js";
 import { exposed, blastRadius } from "./battery.js";
-import { makeRoom, locate, relocate, post } from "./positions.js";
+import { makeRoom, locate, positionAt, relocate, post } from "./positions.js";
 
 const { abs, cos, sin, atan2, max, min, hypot, floor } = Math;
 function roll(key) {
@@ -115,10 +115,12 @@ function land(op, job, field) {
   for (const g of op[e.id >= 512 ? "blue" : "red"]) {
     if (!g.to || !g.members || (g.back && !g.boarding) || distance(sectors[g.to].at, [x, z]) > 650) continue;
     for (const [i, m] of g.members.entries()) {
+      const point = positionAt(g, i, at);
+      if (!point) continue;
+      const r = hypot(x - point.x, z - point.z);
+      if (r > (e.mg ? 6 : 3.75)) continue;
       const a = locate(g, i, at);
-      if (!a?.ready) continue;
-      const r = hypot(x - a.x, z - a.z);
-      if (r > (e.mg ? 6 : 3.75) || blastShield(a, x, z, field)) continue;
+      if (!a?.ready || blastShield(a, x, z, field)) continue;
       const hold = 0.78 + roll(seed + i) * 1.76;
       const halted = m.halt;
       react(m, at, a, x, z, min(0.94, 1.08 - 0.13 * r), hold);
@@ -262,7 +264,7 @@ function reinforce(key, side, other, now, impacts) {
 export function contact(op, key, blue, red) {
   const now = op.time;
   const field = groundFor(op.impacts);
-  const units = (groups) => groups.flatMap((g) => ready(g, now, op.trails, field));
+  const units = (groups) => groups.flatMap((g) => ready(g, now));
   const left = units(blue),
     right = units(red);
   makeRoom(left, now);

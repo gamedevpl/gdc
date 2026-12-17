@@ -12,7 +12,7 @@ const cold = "#83f4dc",
   white = "#eaf4f5";
 const font = "ui-monospace,Menlo,monospace";
 function glow(c, x, y, r, tint) {
-  if (r < 0.5) return;
+  if (r < 0.5 || x + r < 0 || y + r < 0) return;
   const gradient = c.createRadialGradient(x, y, 0, x, y, r);
   gradient.addColorStop(0, tint);
   gradient.addColorStop(1, tint === "#fff" ? "rgba(255,255,255,0)" : "transparent");
@@ -21,9 +21,9 @@ function glow(c, x, y, r, tint) {
 }
 
 function smoke(c, drone, x, y, z, size, time, heavy = false) {
-  const scale = c.canvas.clientHeight / drone.span;
+  const scale = drone.height / drone.span;
   const [cx, cy] = drone.screen(x, z, y);
-  if (cx < -250 || cy < -250 || cx > c.canvas.clientWidth + 250 || cy > c.canvas.clientHeight + 250) return;
+  if (cx < -250 || cy < -250 || cx > drone.width + 250 || cy > drone.height + 250) return;
   for (let j = 0; j < 12; j++) {
     const u = (time * 0.075 + j / 12) % 1;
     const [px, py] = drone.screen(
@@ -37,7 +37,7 @@ function smoke(c, drone, x, y, z, size, time, heavy = false) {
   c.globalAlpha = 1;
 }
 function atmosphere(c, groups, op, drone, chimneys, time) {
-  const scale = c.canvas.clientHeight / drone.span;
+  const scale = drone.height / drone.span;
   const at = op.time + op.fraction;
   for (const p of chimneys) smoke(c, drone, ...p, time);
   for (const { cars, moving } of groups) {
@@ -89,8 +89,8 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
     c.globalAlpha = 1;
   }
   if (drone.span < 168) {
-    const w = c.canvas.clientWidth,
-      h = c.canvas.clientHeight;
+    const w = drone.width,
+      h = drone.height;
     for (let i = 0; i < 315; i++) {
       const d = (i * 17.1347) % 1;
       const speed = 0.042 + d * d * 0.17;

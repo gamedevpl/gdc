@@ -99,12 +99,29 @@ export class Drone {
     }
   }
   get view() {
-    return {
-      basis: basis(this.yaw, this.pitch),
-      center: [this.x, (this.floor ?? height)(this.x, this.z), this.z],
-      half: [this.ratio * this.span * 0.5, this.span * 0.5],
-      magnification: this.magnification,
+    // All map markers in a frame share the same projection.
+    const { x, z, span, yaw, pitch, ratio, floor, magnification } = this;
+    const before = this.projection;
+    if (
+      before &&
+      before.x === x &&
+      before.z === z &&
+      before.yaw === yaw &&
+      before.pitch === pitch &&
+      before.floor === floor &&
+      before.span === span &&
+      before.ratio === ratio &&
+      before.value.magnification === magnification
+    )
+      return before.value;
+    const value = {
+      basis: basis(yaw, pitch),
+      center: [x, (floor ?? height)(x, z), z],
+      half: [ratio * span * 0.5, span * 0.5],
+      magnification,
     };
+    this.projection = { x, z, yaw, pitch, span, ratio, floor, value };
+    return value;
   }
   screen(x, z, y = (this.floor ?? height)(x, z)) {
     const [u, v] = project(this.view, [x, y, z]);

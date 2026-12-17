@@ -143,15 +143,18 @@ export function advanceTeam(g, now) {
     m.halt = !!m.shock && now < m.shock.start + m.shock.hold;
   }
 }
+export function pathTime(g, m, time) {
+  if (g.back) return m.returnFrom - (time - g.recall);
+  const now = floor(time);
+  return progress(m, now - g.arrived, time - now);
+}
 export function planned(g, i, time) {
   const m = g.members?.[i];
   if (!m || g.dead.includes(i)) return null;
-  const now = floor(time),
-    f = time - now;
-  const t = g.back ? m.returnFrom - (time - g.recall) : progress(m, now - g.arrived, f);
+  const t = pathTime(g, m, time);
   if (t < 0) return null;
   const path = g.back && m.returnPath ? m.returnPath : m.path;
-  let k = 1;
+  let k = t >= m.walk && !g.back && path.at(-2).end < t ? path.length - 1 : 1;
   while (k + 1 < path.length && path[k].end < t) k++;
   const {
       p: [ax, az],
@@ -169,7 +172,7 @@ export function planned(g, i, time) {
   const moving = !settled && !resting && (!(m.halt || m.yielding) || g.back);
   const look = m.sign > 0 ? PI : 0;
   const idle = look + 0.29 * sin(m.id * 4 + time * 0.41) + 0.29 * sin(m.id * 17);
-  const rotate = (a, b, u) => a + atan2(sin(b - a), cos(b - a)) * u;
+  const rotate = (a, b, u) => (u === 0 ? a : a + atan2(sin(b - a), cos(b - a)) * u);
   const tangent = (j) => {
     if (j < 1 || j >= path.length) return idle;
     const p = path[j - 1].p,
@@ -184,7 +187,7 @@ export function planned(g, i, time) {
   const stop = g.back ? 0 : smoothstep(m.walk - 0.27, m.walk, t);
   dir = rotate(dir, idle, stop);
   if (g.back && Number.isFinite(m.turnFrom)) dir = rotate(m.turnFrom, dir, smoothstep(0, 0.41, time - g.recall));
-  if (!moving && m.watch && !g.back) {
+  if (!moving && m.watch && !g.back && time - m.watch.at < 6) {
     const age = time - m.watch.at;
     const watch = rotate(m.watch.from, m.watch.dir, smoothstep(0, 0.68, age));
     dir = rotate(dir, watch, 1 - smoothstep(4, 6, age));
@@ -205,11 +208,13 @@ export function planned(g, i, time) {
   // Alternate which guard scans, relaxes the rifle or leans to look out.
   const alert = m.watch ? smoothstep(0, 0.27, time - m.watch.at) * (1 - smoothstep(3, 8, time - m.watch.at)) : 0;
   const rest = stop * (1 - aim * smoothstep(0, 0.19, aimAge)) * (1 - alert) * (1 - observe) * (m.halt ? 0 : 1);
-  const lowReady = rest * smoothstep(-0.7, 0.73, sin(time * (0.39 + 0.074 * sin(m.id * 29)) + m.id * 4.137));
+  const lowReady = !rest
+    ? 0
+    : rest * smoothstep(-0.7, 0.73, sin(time * (0.39 + 0.074 * sin(m.id * 29)) + m.id * 4.137));
   return {
     id: m.id,
     lowReady,
-    leanOut: rest * sin(17 * m.id + 0.63 * time) * 0.132,
+    leanOut: !rest ? 0 : rest * sin(17 * m.id + 0.63 * time) * 0.132,
     x,
     z,
     dir,
@@ -228,19 +233,30 @@ export function planned(g, i, time) {
   };
 }
 
+// Reuse the resolved motion for proximity queries. A full pose is only
+// necessary for neighbours inside the suppression radius.
+export function positionAt(g, i, time) {
+  const m = g.members?.[i];
+  if (!m || g.dead.includes(i) || pathTime(g, m, time) < 0) return null;
+  return interpolate(m.motion, time, null) ?? planned(g, i, time);
+}
 export function locate(g, i, time) {
-  const a = planned(g, i, time),
-    m = g.members?.[i],
-    motion = m?.motion;
-  if (!a || !motion || time < motion.at || time > motion.at + 1) return a;
+  const a = planned(g, i, time);
+  return a && interpolate(g.members[i].motion, time, a);
+}
+function interpolate(motion, time, a) {
+  if (!motion || time < motion.at || time > motion.at + 1) return a;
   const t = (time - motion.at) * motion.steps,
     lo = Math.floor(t),
     u = t - lo;
   const first = motion.frames[lo],
     last = motion.frames[Math.ceil(t)];
   if (first && last) {
-    a.x = first.x + u * (last.x - first.x);
-    a.z = first.z + u * (last.z - first.z);
+    const x = first.x + u * (last.x - first.x),
+      z = first.z + u * (last.z - first.z);
+    if (!a) return { x, z };
+    a.x = x;
+    a.z = z;
     a.dir = first.dir + u * Math.atan2(sin(last.dir - first.dir), cos(last.dir - first.dir));
   }
   return a;

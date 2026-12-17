@@ -1,7 +1,7 @@
 import { groundFor } from "./navigation.js";
 import { movement } from "./movement.js";
 import { traffic, releaseRoad, parkHere, approach } from "./traffic.js";
-import { dismount, recall, advanceTeam, boardingTime, cancelReturn, locate } from "./positions.js";
+import { dismount, recall, advanceTeam, boardingTime, cancelReturn, pathTime } from "./positions.js";
 import { contact, artillery, resolveFire } from "./contact-fire.js";
 import {
   duration,
@@ -357,7 +357,11 @@ export class Operation {
       arrived = assigned.filter((g) => !arrival(g));
     const leaving = this.blue.filter((g) => g.to === key && g.strength && g.back && g.boarding);
     const onFoot = (g) =>
-      g.members?.reduce((n, m, i) => n + Number(!!locate(g, i, this.time + Math.min(0.999999, this.fraction))), 0) || 0;
+      g.members?.reduce(
+        (n, m, i) =>
+          n + Number(!g.dead.includes(i) && pathTime(g, m, this.time + Math.min(0.999999, this.fraction)) >= 0),
+        0,
+      ) || 0;
     const departing = leaving.reduce((n, g) => n + onFoot(g), 0);
     const hostiles = this.red.filter((g) => active(g, key));
     const inbound = assigned.filter((g) => arrival(g) > 0);

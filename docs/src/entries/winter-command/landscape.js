@@ -86,51 +86,117 @@ function offset(x, z) {
 export function height(x, z) {
   return baseHeight(x, z) + offset(x, z);
 }
-export function relief(sample = height, impacts = []) {
-  const tiles = new Map(patches);
-  for (const { points } of impacts)
-    for (const { x, z } of points)
-      for (let i = -1; i <= 1; i++)
-        for (let j = -1; j <= 1; j++) {
-          const k = tileAt(x + i * stride, z + j * stride);
-          if (!tiles.has(k)) tiles.set(k, new Float32Array(441));
-        }
-  const vertices = [],
-    indices = [];
+// The metre grid stays resident. Each hit replaces only the tiles within
+// reach of its rim and the one-metre stencil used to compute normals.
+export function relief() {
+  const margin = 2000 / stride,
+    base = (cols + 1) * (rows + 1),
+    tileSize = (stride + 1) ** 2;
+  const slots = new Map();
+  const vertices = new Float32Array(6 * (base + tileSize * patches.size));
   for (let j = 0; j <= rows; j++)
     for (let i = 0; i <= cols; i++) {
       const x = i * stride - 2000,
         z = j * stride - 2000,
         k = j * (cols + 1) + i;
-      const vx = i === 0 ? -22000 : i === cols ? 28000 : x;
-      const vz = j === 0 ? -22000 : j === rows ? 26000 : z;
-      vertices.push(
-        vx,
-        samples[k],
-        vz,
-        (height(x - stride, z) - height(x + stride, z)) / 40,
-        1,
-        (height(x, z - stride) - height(x, z + stride)) / 40,
-      );
-      if (i < cols && j < rows && !tiles.has(tileAt(x, z)))
-        indices.push(k, k + cols + 1, k + 1, k + 1, k + cols + 1, k + cols + 2);
+      vertices[k * 6] = i === 0 ? -22000 : i === cols ? 28000 : x;
+      vertices[k * 6 + 1] = samples[k];
+      vertices[k * 6 + 2] = j === 0 ? -22000 : j === rows ? 26000 : z;
+      vertices[k * 6 + 3] = (height(x - stride, z) - height(x + stride, z)) / 40;
+      vertices[k * 6 + 4] = 1;
+      vertices[k * 6 + 5] = (height(x, z - stride) - height(x, z + stride)) / 40;
     }
-  for (const [tile, values] of tiles) {
-    const x = (tile % cols) * stride,
-      z = floor(tile / cols) * stride;
+  function fill(tile, sample, out) {
+    const row = floor((tile + margin) / cols),
+      z = row * stride,
+      x = (tile - row * cols) * stride;
+    const dirt = scars.get(tile) ?? patches.get(tile);
     for (let j = 0; j <= stride; j++)
       for (let i = 0; i <= stride; i++) {
-        const k = vertices.length / 6,
-          a = x + i,
-          b = z + j;
+        const a = x + i,
+          b = z + j,
+          n = j * 21 + i;
         const dx = sample(a - 1, b) - sample(a + 1, b),
           dz = sample(a, b - 1) - sample(a, b + 1);
-        const scale = (1 + min(1, Math.abs((scars.get(tile) ?? values)[j * 21 + i]) * 2.4)) / hypot(dx, 2, dz);
-        vertices.push(a, sample(a, b), b, dx * scale, 2 * scale, dz * scale);
-        if (i < stride && j < stride) indices.push(k, k + 21, k + 1, k + 1, k + 21, k + 22);
+        const scale = (1 + min(1, Math.abs(dirt?.[n] ?? 0) * 2.4)) / hypot(dx, 2, dz);
+        out[6 * n] = a;
+        out[6 * n + 1] = sample(a, b);
+        out[6 * n + 2] = b;
+        out[6 * n + 3] = dx * scale;
+        out[6 * n + 4] = 2 * scale;
+        out[6 * n + 5] = dz * scale;
       }
   }
-  return { vertices, indices };
+  for (const tile of patches.keys()) {
+    const start = base + slots.size * tileSize;
+    slots.set(tile, start);
+    fill(tile, height, vertices.subarray(start * 6, (start + tileSize) * 6));
+  }
+  let previous = null,
+    region,
+    indices;
+  const changed = new Set();
+  function update(impacts, sample, write) {
+    if ((impacts.at(-1) ?? null) === previous) return;
+    const first = previous ? impacts.indexOf(previous) : -1;
+    if (previous && first < 0) {
+      for (const tile of changed) {
+        const start = slots.get(tile);
+        if (patches.has(tile)) write(start * 6, vertices.subarray(start * 6, (start + tileSize) * 6));
+        else slots.delete(tile);
+      }
+      changed.clear();
+      region = null;
+    }
+    const dirty = new Set();
+    for (let k = first + 1; k < impacts.length; k++)
+      for (const p of impacts[k].points) {
+        for (let j = floor((p.z - 7) / stride); j <= floor((p.z + 7) / stride); j++)
+          for (let i = floor((p.x - 7) / stride); i <= floor((p.x + 7) / stride); i++) dirty.add(j * cols + i);
+      }
+    for (const tile of dirty) {
+      if (!slots.has(tile)) {
+        slots.set(tile, base + slots.size * tileSize);
+        region = null;
+      }
+      const data = new Float32Array(tileSize * 6);
+      fill(tile, sample, data);
+      write(slots.get(tile) * 6, data);
+      changed.add(tile);
+    }
+    previous = impacts.at(-1) ?? null;
+  }
+  function select(area) {
+    if (region === area) return null;
+    region = area;
+    const start = (x, n) => clamp(floor((x + 2000) / stride), 0, n - 1);
+    const i0 = start(area.x - area.radius, cols),
+      i1 = start(area.x + area.radius, cols);
+    const j0 = start(area.z - area.radius, rows),
+      j1 = start(area.z + area.radius, rows);
+    const count = 6 * ((i1 - i0 + 1) * (j1 - j0 + 1) + slots.size * stride * stride);
+    if (!indices || indices.length < count) indices = new Uint32Array(count);
+    let pos = 0;
+    function quad(k, width) {
+      indices[pos++] = k;
+      indices[pos++] = k + width;
+      indices[pos++] = k + 1;
+      indices[pos++] = k + 1;
+      indices[pos++] = k + width;
+      indices[pos++] = k + width + 1;
+    }
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const key = (j - margin) * cols + i - margin;
+        const fine = slots.get(key);
+        if (fine === undefined) quad(j * (cols + 1) + i, cols + 1);
+        else for (let v = 0; v < stride; v++) for (let u = 0; u < stride; u++) quad(fine + v * 21 + u, 21);
+      }
+    return indices.subarray(0, pos);
+  }
+  // The battery holds twelve shells. A fourteen-metre footprint can
+  // straddle at most four tiles. Reserve space once, even on a reset.
+  return { vertices, capacity: vertices.length + 12 * 4 * tileSize * 6, update, select };
 }
 
 const segments = roads.flatMap((r) =>

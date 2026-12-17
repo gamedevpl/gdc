@@ -1,5 +1,5 @@
 import { sectors } from "./routes.js";
-import { blastDamage, topple } from "./blowdown.js";
+import { topple } from "./blowdown.js";
 import { plumePass } from "./bursts.js";
 import { snow } from "./snow.js";
 import { pine } from "./geometry.js";
@@ -38,6 +38,7 @@ uniform sampler2D uNoise,uBoots;
 uniform vec2 uOrigin;
 uniform vec4 uHull[8],uFlash[4];
 uniform vec3 uMark[16];
+uniform int uMarkCount,uHullCount;
 uniform vec4 uSmoke[6];
 uniform float uDeck[8],uMetres;
 flat in vec4 vMat;
@@ -120,7 +121,7 @@ void main(){
       albedo*=1.-fade*(sole*(.28+.22*crust)-.18*bank);
       sheen=.048+.12*wheel+.17*smoothstep(.82,.99,powder);
       if(uSpan<425.){
-        for(int i=0;i<8;i++){
+        for(int i=0;i<uHullCount;i++){
           vec2 d=p.xz-uHull[i].xy, r=uHull[i].zw;
           vec2 q=vec2(dot(d,r),dot(d,vec2(-r.y,r.x)));
           vec2 dist=max(abs(q)-vec2(2.84,1.08),vec2(0));
@@ -128,7 +129,7 @@ void main(){
           float lamp=abs(q.y)-.92;
           emit+=vec3(.19,.105,.032)*exp(-.51*(q.x-4.9)*(q.x-4.9)-lamp*lamp/.47);
         }
-        for(int i=0;i<16;i++){
+        for(int i=0;i<uMarkCount;i++){
           vec3 mark=uMark[i];
           float d=distance(p.xz,mark.xy)/max(.001,mark.z)+.49*(grain.r-.5);
           float ejecta=texture(uNoise,p.xz*.19).g;
@@ -232,6 +233,7 @@ vec3 smoke(vec3 rgb,vec2 uv,float jitter){
    vec4 plume=uPlumes[i];
    float age=plume.w;
    if(age<0.)break;
+   if(age<=1.7)continue;
    float t=1.-exp(-age*1.75);
    vec3 drift=vec3(age*.91,1.+5.3*t+age*.9,-age*.21);
    vec3 delta=plume.xyz+drift-center;
@@ -240,13 +242,15 @@ vec3 smoke(vec3 rgb,vec2 uv,float jitter){
    vec3 off=ray*depth-delta;
    if(length(off)>r*1.8)continue;
    float z=(.5-texture(uDepth,uv).r)*24000.;
-   float stepSize=r*.144;
-   for(int j=0;j<22;j++){
-     float along=(float(j)+jitter-11.)*stepSize;
+   // Match the optical depth over the same ray with wider intervals.
+   float stepSize=r*.198;
+   for(int j=0;j<16;j++){
+     float along=(float(j)+jitter-8.)*stepSize;
      if(along+depth<z)continue;
      vec3 q=off+ray*along;
      q.xz-=vec2(.31,-.13)*q.y;
      float falloff=length(q*vec3(1.,.72,1.))/r;
+     if(falloff>1.68)continue;
      vec3 uvw=(q+plume.xyz+vec3(0.,-.46*age,0.))*.053;
      vec2 density=texture(uVolume,uvw).rg;
      float grain=texture(uVolume,uvw*2.46).r;
@@ -256,7 +260,7 @@ vec3 smoke(vec3 rgb,vec2 uv,float jitter){
      vec3 soot=mix(vec3(.146,.125,.11),vec3(.59,.62,.65),.37+.49*(1.-mass))*light;
      soot+=flame*vec3(6.,2.34,.34);
      float opacity=mass*smoothstep(1.7,4.8,age)*(1.-smoothstep(5.,32.,age))*.71;
-     rgb=mix(rgb,soot,opacity);
+     rgb=mix(rgb,soot,1.-pow(1.-opacity,1.375));
    }
  }
  return rgb;
@@ -377,6 +381,33 @@ function details(trees, cam) {
   return group.data;
 }
 
+// A guard band covers oblique views, long shadows and camera motion.
+// Reuse the same buffers as long as that footprint stays inside the window.
+const whole = { x: 3000, z: 2000, radius: Infinity };
+function windowFor(cam, region) {
+  if (cam.span >= 1200) return whole;
+  const need = Math.hypot(cam.span * cam.ratio * 0.5, (cam.span * 0.5 + 185) / Math.sin(cam.pitch)) + 64;
+  if (
+    region &&
+    region !== whole &&
+    region.radius < need * 2.2 &&
+    Math.max(Math.abs(cam.x - region.x), Math.abs(cam.z - region.z)) + need < region.radius
+  )
+    return region;
+  return { x: cam.x, z: cam.z, radius: need * 1.35 };
+}
+function clipped(data, area) {
+  if (area === whole) return data;
+  const out = {};
+  for (const [name, source] of Object.entries(data)) {
+    const a = (out[name] = []);
+    for (let i = 0; i < source.length; i += 16) {
+      if (Math.abs(source[i + 3] - area.x) > area.radius || Math.abs(source[i + 11] - area.z) > area.radius) continue;
+      for (let j = 0; j < 16; j++) a.push(source[i + j]);
+    }
+  }
+  return out;
+}
 export function aerial(gl) {
   const land = landscape(),
     resources = [];
@@ -422,7 +453,15 @@ export function aerial(gl) {
   }
   gl.bindVertexArray(null);
   const shapes = {};
-  for (const [name, geo] of Object.entries(primitives(relief()))) {
+  const terrain = relief();
+  for (const [name, geo] of Object.entries(primitives())) {
+    if (name === "ground") {
+      const v = buffer(gl.ARRAY_BUFFER);
+      gl.bufferData(gl.ARRAY_BUFFER, terrain.capacity * 4, gl.DYNAMIC_DRAW);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, terrain.vertices);
+      shapes.ground = { v, i: buffer(gl.ELEMENT_ARRAY_BUFFER), n: 0 };
+      continue;
+    }
     const v = buffer(gl.ARRAY_BUFFER, new Float32Array(geo.vertices)),
       i = buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(geo.indices));
     shapes[name] = { v, i, n: geo.indices.length };
@@ -477,7 +516,7 @@ export function aerial(gl) {
   const surfaceMesh = batch();
   surfaceMesh.add("ground", 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 21);
   ground.upload(surfaceMesh.data, gl.STATIC_DRAW);
-  world.upload(land.objects, gl.STATIC_DRAW);
+  let area, forestDirty, buildings, defences;
 
   const sunSize = 1536,
     sun = basis(-2.2, 0.77);
@@ -519,37 +558,62 @@ export function aerial(gl) {
   }
   const sunMap = target(sunSize, sunSize, true);
   let frame, treeCache, lastImpact, standing, fallen, fallUntil;
+  let backdrop, cachedView, previousView;
   function render(w, h, cam, dynamic, time) {
     if (frame?.w !== w || frame?.h !== h) {
+      backdrop?.dispose();
+      backdrop = null;
+      cachedView = null;
       frame?.dispose();
       frame = target(w, h);
     }
     const view = cam.view,
       range = Math.max(26, Math.hypot(...view.half) * 1.24);
-    const event = dynamic.impacts.at(-1) || null;
-    if (lastImpact !== event) {
-      const field = groundFor(dynamic.impacts);
-      field.refresh();
-      if (event || lastImpact) {
-        const geo = relief(field.height, dynamic.impacts),
-          b = shapes.ground;
-        gl.bindVertexArray(null);
-        gl.bindBuffer(gl.ARRAY_BUFFER, b.v);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo.vertices), gl.STATIC_DRAW);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.i);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(geo.indices), gl.STATIC_DRAW);
-        b.n = geo.indices.length;
-        world.upload(standingBuildings(land, field.damage), gl.STATIC_DRAW);
-        ruins.upload(field.damage.scraps, gl.STATIC_DRAW);
-      }
+    const event = dynamic.impacts.at(-1) ?? null;
+    const next = windowFor(cam, area);
+    const change = event !== lastImpact;
+    const groundField = groundFor(dynamic.impacts);
+    if (change) {
+      groundField.refresh();
+      gl.bindVertexArray(null);
+      gl.bindBuffer(gl.ARRAY_BUFFER, shapes.ground.v);
+      terrain.update(dynamic.impacts, groundField.height, (start, data) =>
+        gl.bufferSubData(gl.ARRAY_BUFFER, 4 * start, data),
+      );
       lastImpact = event;
-      ({ standing, fallen } = blastDamage(land.trees, dynamic.impacts));
-      treeCache = null;
-      forest.upload(forestMesh(standing), gl.STATIC_DRAW);
+      const forestState = groundField.damage.forest;
+      if (
+        !fallen ||
+        fallen.length !== forestState.fallen.length ||
+        fallen.some((f, i) => f.tree !== forestState.fallen[i].tree)
+      ) {
+        treeCache = null;
+        forestDirty = true;
+      }
+      ({ standing, fallen } = forestState);
       fallUntil = fallen.length ? Math.max(...fallen.map((f) => f.start + 0.8 * Math.sqrt(f.tree[3]))) : 0;
-      timber.upload(topple(fallen, dynamic.clock, height));
-      forts.upload(damaged(land.cover, dynamic.impacts, field.height), gl.STATIC_DRAW);
+      if (!fallUntil) timber.upload({});
+      ruins.upload(groundField.damage.scraps, gl.STATIC_DRAW);
+      buildings = standingBuildings(land, groundField.damage);
+      defences = damaged(land.cover, dynamic.impacts, groundField.height);
     }
+    if (area !== next || change) {
+      area = next;
+      const indices = terrain.select(area);
+      if (indices) {
+        gl.bindVertexArray(null);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, shapes.ground.i);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.DYNAMIC_DRAW);
+        shapes.ground.n = indices.length;
+      }
+      world.upload(clipped(buildings, area), gl.STATIC_DRAW);
+      forts.upload(clipped(defences, area), gl.STATIC_DRAW);
+    }
+    if (forestDirty && cam.span >= 415) {
+      forest.upload(forestMesh(standing), gl.STATIC_DRAW);
+      forestDirty = false;
+    }
+    if (change || fallUntil) cachedView = null;
     if (fallUntil) {
       timber.upload(topple(fallen, dynamic.clock, height));
       if (dynamic.clock >= fallUntil) fallUntil = 0;
@@ -578,11 +642,11 @@ export function aerial(gl) {
     gl.depthMask(true);
     gl.depthFunc(gl.LESS);
     gl.clearDepth(1);
-    function scene(p, dst, axes, half) {
+    function scene(p, dst, axes, half, onlyMoving = false) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
       gl.viewport(0, 0, dst.w, dst.h);
       gl.clearColor(0.65, 0.73, 0.79, 1);
-      gl.clear(gl.DEPTH_BUFFER_BIT | (dst.color ? gl.COLOR_BUFFER_BIT : 0));
+      if (!onlyMoving) gl.clear(gl.DEPTH_BUFFER_BIT | (dst.color ? gl.COLOR_BUFFER_BIT : 0));
       gl.useProgram(p.program);
       gl.uniform3fv(p.uCenter, view.center);
       gl.uniformMatrix3fv(p.uBasis, false, axes);
@@ -600,6 +664,8 @@ export function aerial(gl) {
         gl.uniform4fv(p.uHull, dynamic.hulls);
         gl.uniform1fv(p.uDeck, dynamic.decks);
         gl.uniform3fv(p.uMark, marks);
+        gl.uniform1i(p.uMarkCount, dynamic.marks.length / 3);
+        gl.uniform1i(p.uHullCount, dynamic.hullCount);
         gl.uniform4fv(p.uSmoke, dynamic.shadows);
         gl.uniform4fv(p.uFlash, dynamic.lights);
         bind(2, grain);
@@ -608,17 +674,38 @@ export function aerial(gl) {
         gl.bindTexture(gl.TEXTURE_3D, volume);
         gl.uniform1i(p.uVolume, 3);
         prints.bind(cam, p, dynamic);
-        ground.draw();
+        if (!onlyMoving) ground.draw();
       }
-      world.draw();
-      forts.draw();
-      ruins.draw();
-      trees.draw();
-      timber.draw();
-      moving.draw();
+      if (!onlyMoving) {
+        world.draw();
+        forts.draw();
+        ruins.draw();
+        trees.draw();
+        timber.draw();
+      }
+      if (!cacheMap || onlyMoving) moving.draw();
     }
-    scene(shadow, sunMap, sun, [range, range]);
-    scene(field, frame, view.basis, view.half);
+    // A stationary tactical camera can reuse the static colour and depth.
+    // Vehicles, combat, snow, smoke and the command overlay remain live.
+    const mapView = cam.span >= 1200 ? [cam.x, cam.z, cam.pitch, cam.yaw, cam.span, cam.ratio].join("/") : null;
+    const cacheMap = mapView !== null && mapView === previousView && !fallUntil;
+    previousView = mapView;
+    if (cacheMap) {
+      if (cachedView !== mapView) {
+        backdrop ??= target(w, h);
+        scene(shadow, sunMap, sun, [range, range]);
+        scene(field, backdrop, view.basis, view.half);
+        cachedView = mapView;
+      }
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, backdrop.fbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame.fbo);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      scene(field, frame, view.basis, view.half, true);
+    } else {
+      cachedView = null;
+      scene(shadow, sunMap, sun, [range, range]);
+      scene(field, frame, view.basis, view.half);
+    }
     drawPlumes(view, dynamic.sprites, dynamic.clock);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindVertexArray(null);
@@ -651,6 +738,7 @@ export function aerial(gl) {
     smoke: land.smoke,
     dispose() {
       frame?.dispose();
+      backdrop?.dispose();
       sunMap.dispose();
       prints.dispose();
       resources.forEach((f) => f());

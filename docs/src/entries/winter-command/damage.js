@@ -40,7 +40,8 @@ export function debris(impacts, floor) {
     broken = new Set(),
     scraps = batch(),
     blocks = [];
-  if (!impacts.length) return { broken, blocks, scraps: scraps.data };
+  const forest = impacts.length ? blastDamage(scene.trees, impacts) : { standing: scene.trees, fallen: [] };
+  if (!impacts.length) return { broken, blocks, scraps: scraps.data, forest };
   const points = impacts.flatMap((e) => e.points);
   function ruin(x, z, w, d, yaw, h, color, form = "box") {
     const y = floor(x, z);
@@ -77,7 +78,7 @@ export function debris(impacts, floor) {
   for (const {
     tree: [x, , z, h],
     angle,
-  } of blastDamage(scene.trees, impacts).fallen) {
+  } of forest.fallen) {
     for (let u = 0.6; u < h * 0.86; u += 1.2) {
       const a = x + cos(angle) * u,
         b = z + sin(angle) * u;
@@ -100,7 +101,7 @@ export function debris(impacts, floor) {
       ruin(u, v, 0.28 + 0.1 * (j % 4), 0.35, j, 0.16 + 0.065 * (j % 4), j % 3 ? 0x503b2b : 0x736251, "plate");
     }
   }
-  return { broken, blocks, scraps: scraps.data };
+  return { broken, blocks, scraps: scraps.data, forest };
 }
 export function standingBuildings(scene, damage) {
   if (!damage.broken.size) return scene.objects;

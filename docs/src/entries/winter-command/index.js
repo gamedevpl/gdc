@@ -1,3 +1,4 @@
+import { resolution } from "./resolution.js";
 import { Operation, sectors, keys, limits, goal } from "./operation.js";
 import { Drone } from "./drone.js";
 import { aerial } from "./aerial.js";
@@ -12,6 +13,7 @@ import { createWinterAudio } from "./audio.js";
 
 const next = (values, v) => values[(values.indexOf(v) + 1) % values.length];
 export function createEntry(gl, host) {
+  const quality = resolution();
   const sound = createWinterAudio(host.audio);
   const state = {};
   let world, hud, controller, previous, time, lastBlast, style;
@@ -232,6 +234,8 @@ export function createEntry(gl, host) {
     Space: "pause",
   };
   return {
+    sampleFrame: quality.sample,
+    renderScale: quality.scale,
     defaultCam: { targetX: 0, targetY: 0, targetZ: 0, yaw: 0, pitch: 1, dist: 24 },
     onActivate,
     onDeactivate,
