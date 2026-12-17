@@ -1,6 +1,12 @@
 // Each step has an action, its observable field and optionally an alternate
 // preset when that action is selected already. Labs #48–51 have in-world tasks.
 export const lessons = {
+  "winter-command": {
+    steps: [["push", "pushing", "hold"], ["hold", "pushing", "push"]],
+    task: {en: "Order an advance at the crossroads, then call the infantry back to cover.", pl: "Rozkaż natarcie na skrzyżowaniu, potem ściągnij piechotę za osłony."},
+    result: {en: "Sections advance in turns. A pinned team waits for the fire to ease.", pl: "Sekcje ruszają na zmianę. Przygnieciona ogniem grupa czeka, aż ostrzał osłabnie."},
+    metric: "sim",
+  },
   "sword-control": {
     steps: [["arcade", "arcade", "manual"], ["manual", "arcade", "arcade"]],
     task: {en: "Watch the path of the weapon in both modes.", pl: "Obserwuj tor broni w obu trybach."},

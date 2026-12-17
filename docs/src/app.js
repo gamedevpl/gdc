@@ -1,9 +1,9 @@
 // Game Design Codex (GDC) shared application shell — sibling to FX Lab.
 // Fullscreen WebGL2 + 2D HUD, procedural Web Audio SFX/Music toggles, live keyboard/mouse gameplay, Follow-Cam & Shake!
-import { renderGuide, observe, resetGuide } from "./guide.js?v=35";
-import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=34";
+import { renderGuide, observe, resetGuide } from "./guide.js?v=36";
+import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=35";
 import { clamp, cameraBasisFromOrbit, screenRayToPlaneY } from "./gl-utils.js";
-import { createAudioEngine } from "./audio.js?v=23";
+import { createAudioEngine } from "./audio.js?v=24";
 import { initSiteMenu } from "./site-menu.js";
 
 const $ = (id) => document.getElementById(id);
@@ -668,7 +668,7 @@ async function loadEntry(id, pushHistory = false) {
     if (!inst) {
       const mod = await import(`${meta.module}?v=34`);
       if (seq !== loadSeq) return;
-      inst = mod.createEntry(gl, { requestHudRefresh: renderHud, audio });
+      inst = mod.createEntry(gl, { requestHudRefresh: renderHud, audio, isPaused: () => paused });
       entryCache.set(meta.id, inst);
     }
     if (seq !== loadSeq) return;

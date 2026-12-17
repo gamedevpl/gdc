@@ -482,6 +482,8 @@ export function createAudioEngine() {
   return {
     unlock,
     isUnlocked: () => unlocked,
+    getContext: () => ctx,
+    getSfxBus: () => sfxBus,
     getSfxOn: () => sfxOn,
     getMusicOn: () => musicOn,
     getSampleStats: () => ({

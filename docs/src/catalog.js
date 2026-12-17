@@ -15,6 +15,29 @@ export const CODEX_CATEGORIES = [
 
 export const CODEX_ENTRIES = [
   {
+    id: "winter-command",
+    number: 54,
+    accent: "#79decf",
+    category: "systems",
+    usesDigitKeys: true,
+    thumb: "thumbs/winter-command.jpg",
+    module: "./entries/winter-command/index.js",
+    title: { en: "Winter Front", pl: "Zimowy front" },
+    kicker: { en: "COMMAND · #54", pl: "DOWODZENIE · #54" },
+    question: {
+      en: "Can you hold two sectors until 15:00?",
+      pl: "Utrzymasz dwa sektory do 15:00?",
+    },
+    note: {
+      en: "Hold two sectors at 15:00. Use the shield to hold or the chevrons to advance. Select the gun, pick a salvo, mark the terrain and confirm. Allow 35 seconds. Watch for friendly fire.",
+      pl: "Utrzymaj dwa sektory do 15:00. Tarcza oznacza obronę, strzałki natarcie. Wybierz działo, siłę salwy, wskaż teren i zatwierdź. Pociski lecą 35 sekund. Uważaj na swoich.",
+    },
+    hint: {
+      en: "Drag to fly · Wheel to zoom · Q/E to turn · Home for map · 1–3 sectors · F artillery · Esc cancel",
+      pl: "Przeciągnij, żeby lecieć · Kółko przybliża · Q/E obrót · Home mapa · 1–3 sektory · F artyleria · Esc anuluj",
+    },
+  },
+  {
     id: "sword-control",
     number: 53,
     accent: "#48e4e0",

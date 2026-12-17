@@ -4,7 +4,7 @@
 
 **Compare response and correction at the same ping.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/rollback-netcode/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/rollback-netcode/?lang=pl) · [All 53 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/rollback-netcode/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/rollback-netcode/?lang=pl) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

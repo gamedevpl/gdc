@@ -1,0 +1,284 @@
+import { icon } from "./symbols.js";
+import { keys, sectors, clock } from "./operation.js";
+import { loads, canLoad, fireDelay, dangerClose, pattern } from "./battery.js";
+
+const words = {
+  A: ["Okopy", "Trenches"],
+  B: ["Szosa", "Crossroads"],
+  C: ["Osada", "Settlement"],
+  catalog: ["Katalog GDC", "GDC catalog"],
+  lang: ["English", "Polski"],
+  pause: ["Pauza / wznów · P", "Pause / resume · P"],
+  reset: ["Od początku · R", "Restart · R"],
+  rate: ["Tempo symulacji", "Simulation speed"],
+  sound: ["Dźwięk · M", "Sound · M"],
+  help: ["Jak grać", "Field guide"],
+  plus: ["Przybliż", "Zoom in"],
+  minus: ["Oddal", "Zoom out"],
+  map: ["Cały front · Home", "Entire front · Home"],
+  push: ["Nacieraj", "Advance"],
+  hold: ["Broń pozycji", "Hold ground"],
+  gun: ["Artyleria · F", "Artillery · F"],
+  units: ["Odwody i warunki odwrotu", "Reserves and fallback orders"],
+  line: ["Wyślij piechotę", "Send infantry"],
+  support: ["Wyślij wsparcie KM", "Send machine guns"],
+  offLine: ["Wycofaj pluton", "Recall infantry"],
+  offSupport: ["Wycofaj KM", "Recall machine guns"],
+  until: ["Utrzymaj do", "Hold until"],
+  threshold: ["Odwrót po stratach", "Withdraw at losses of"],
+  withdraw: ["Wycofaj cały sektor", "Withdraw all forces"],
+  close: ["Anuluj · Esc", "Cancel · Esc"],
+  send: ["Ognia · Enter", "Fire · Enter"],
+  aim: ["Wskaż cel w terenie", "Mark a target"],
+  danger: ["Uwaga, swoi w zasięgu", "Friendly troops in range"],
+  lost: ["Dolot", "En route"],
+  won: ["Utrzymano front", "Front held"],
+  defeat: ["Front przełamany", "Front lost"],
+};
+const text = (el, v) => {
+  if (el.textContent !== String(v)) el.textContent = v;
+};
+const pressed = (el, on) => {
+  if (el.getAttribute("aria-pressed") !== String(on)) el.setAttribute("aria-pressed", on);
+};
+const label = (el, v) => {
+  if (el.ariaLabel !== v) el.setAttribute("aria-label", v);
+};
+function picture(el, name) {
+  if (el.dataset.symbol === name) return;
+  el.dataset.symbol = name;
+  el.innerHTML = icon(name);
+}
+
+export function mountHud(host, dispatch) {
+  const root = document.createElement("section");
+  root.id = "winter";
+  document.querySelector("main").append(root);
+  document.body.classList.add("winter-session");
+  let lang, mode, tip, hover, delay;
+  const word = (id) => words[id]?.[lang === "pl" ? 0 : 1] || id;
+  const find = (selector) => root.querySelector(selector);
+  const btn = (id) => find(`[data-cmd="${id}"]`);
+  function button(id, name = id, extra = "", cls = "") {
+    return `<button type="button" class="${cls}" data-cmd="${id}" aria-label="${word(id)}">${name ? icon(name) : ""}${extra}</button>`;
+  }
+  function rail(mode) {
+    const plate = (html) => `<div class="plate">${html}</div>`;
+    const close = button("close");
+    if (mode === "aim")
+      return plate(
+        loads.map((n) => button("load" + n, "salvo" + n, `<b>×${n}</b>`)).join("") +
+          "<hr>" +
+          button("send", "fire", `<b>${fireDelay}s</b>`) +
+          close,
+      );
+    if (mode === "units")
+      return plate(
+        ["line", "support"]
+          .map(
+            (role) =>
+              button(role === "line" ? "offLine" : "offSupport", "minus", "", "small") +
+              button(role, role, "<b></b>", "unit") +
+              button("add" + role, "plus", "", "small") +
+              "<hr>",
+          )
+          .join("") +
+          button("until", "timer", "<b></b>") +
+          button("threshold", "loss", "<b></b>") +
+          button("withdraw", "retreat") +
+          close,
+      );
+    return (
+      plate(keys.map((k) => button(k, k, `<span>${k}<i></i><b></b></span>`, "sector")).join("")) +
+      plate(button("hold", "shield") + button("push") + "<hr>" + button("units", "truck", "<b></b>", "reserves")) +
+      plate(button("gun", "gun", '<b></b><i class="meter"></i>', "gun"))
+    );
+  }
+  function build() {
+    root.innerHTML = `<div class="top">
+ <div class="plate">${document.getElementById("catalogBtn") ? button("catalog", "grid") : ""}
+ <div class="watch">${icon("timer")}<span class="time"><b></b><small> / 15:00</small></span></div>
+ ${button("rate", "speed", "<b></b>")}<div class="beacons"><i></i><i></i><i></i></div></div>
+ <div class="plate">${button("pause") + button("reset") + button("sound") + button("help") + (document.getElementById("lang") ? button("lang", null, lang === "pl" ? "EN" : "PL") : "")}</div>
+ </div>
+ <div class="flight plate">${button("map")}<div class="alt">${icon("drone")}<span></span><i></i><b></b></div>${button("plus") + button("minus")}</div>
+ ${keys.map((k) => `<div class="pin pin-${k}" hidden>${button("toggle" + k, null, `<b>${k}</b><i></i>`)}<div class="counts"><span></span><span></span></div></div>`).join("")}
+ <div class="rail"></div><div class="banner" role="status" hidden></div><div class="tip" hidden></div>`;
+    tip = find(".tip");
+    mode = null;
+  }
+  function hide() {
+    clearTimeout(delay);
+    hover = null;
+    if (tip) tip.hidden = true;
+  }
+  function show() {
+    if (!hover?.isConnected || hover.disabled || !hover.getClientRects().length) return hide();
+    const b = hover.getBoundingClientRect();
+    text(tip, hover.ariaLabel);
+    tip.hidden = false;
+    const w = tip.offsetWidth / 2 + 8;
+    tip.style.left = Math.max(w, Math.min(innerWidth - w, b.left + b.width / 2)) + "px";
+    tip.style.top = (b.top < 65 ? b.bottom + tip.offsetHeight + 6 : b.top - (find(".banner").hidden ? 8 : 46)) + "px";
+  }
+  function point(e) {
+    const b = e.target.closest("button");
+    if (!b || b === hover || b.matches(":disabled")) return;
+    hide();
+    hover = b;
+    delay = setTimeout(show, e.type === "focusin" ? 50 : 370);
+  }
+  root.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "touch") point(e);
+  });
+  root.addEventListener("pointerout", (e) => {
+    if (!e.relatedTarget || !hover?.contains(e.relatedTarget)) hide();
+  });
+  root.addEventListener("focusin", point);
+  root.addEventListener("focusout", hide);
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    hide();
+    host.audio.unlock();
+    dispatch(b.dataset.cmd);
+  });
+  function update(state, locale) {
+    const { op, drone, mode: panel, rounds, target, help } = state;
+    if (lang !== locale) {
+      hide();
+      lang = locale;
+      build();
+    }
+    if (mode !== panel) {
+      hide();
+      mode = panel;
+      find(".rail").className = "rail " + mode;
+      find(".rail").innerHTML = rail(mode);
+    }
+    document.body.classList.toggle("winter-help", help);
+    pressed(btn("help"), help);
+    const paused = host.isPaused();
+    picture(btn("pause"), paused ? "play" : "pause");
+    pressed(btn("pause"), paused);
+    picture(btn("sound"), host.audio.getSfxOn() ? "sound" : "mute");
+    text(find(".time b"), clock(op.time));
+    text(btn("rate").querySelector("b"), op.rate + "×");
+    const alt = find(".alt");
+    alt.classList.toggle("risk", !!drone.attacker);
+    const lens = alt.querySelector("b");
+    lens.hidden = drone.magnification < 1.1 && !drone.inbound;
+    text(lens, drone.inbound ? "#" + drone.serial : drone.magnification.toFixed(1) + "×");
+    for (const id of ["map", "plus", "minus"]) btn(id).disabled = !!drone.inbound;
+    alt.style.setProperty("--charge", 100 * drone.signal + "%");
+    text(find(".alt span"), Math.round(drone.altitude) + "m");
+    const selected = op.selected,
+      order = op.orders[selected];
+    const push = (k) => op.orders[k].stance === "push";
+    const stats = keys.map((k) => op.status(k));
+    const dots = find(".beacons").children;
+    const total = (role) => op.available.filter((g) => !role || g.role === role).reduce((s, g) => s + g.strength, 0);
+    for (const [i, k] of keys.entries()) {
+      const s = stats[i];
+      dots[i].className = s.owner || "";
+      const glyph = push(k) ? "push" : "shield";
+      if (mode === "normal") {
+        const b = btn(k);
+        pressed(b, k === selected);
+        picture(b.querySelector("i"), glyph);
+        text(b.querySelector("b"), s.front || (s.inbound ? "→" : "–"));
+        label(b, `${k} · ${word(k)} · ${s.front} / ${s.enemy}${s.eta ? ` · +${s.next} → ${clock(s.eta)}` : ""}`);
+      }
+      const pin = find(".pin-" + k);
+      const [x, y] = drone.screen(...sectors[k].at);
+      const offset = drone.height < 500 ? 24 : 42;
+      const top = Math.max(drone.height < 500 ? 70 : 83, y - offset);
+      pin.hidden =
+        mode === "aim" ||
+        drone.span < 650 ||
+        x < 43 ||
+        x > drone.width - 45 ||
+        y < 28 ||
+        top > drone.height - (drone.height < 500 ? 91 : 110);
+      if (pin.hidden) continue;
+      pin.style.left = x + "px";
+      pin.style.top = top + "px";
+      const b = pin.querySelector("button");
+      b.disabled = op.finished;
+      label(b, k + " · " + word(k) + " → " + word(push(k) ? "hold" : "push"));
+      pressed(b, push(k));
+      picture(b.querySelector("i"), glyph);
+      const counts = pin.querySelector(".counts").children;
+      text(counts[0], s.front || (s.eta ? "+" + s.next : "0"));
+      text(counts[1], s.enemy || (s.enemyEta ? "+" + s.enemyNext : "0"));
+    }
+    const banner = find(".banner");
+    let message = "",
+      warn = false;
+    if (mode === "normal") {
+      for (const name of ["push", "hold"]) {
+        const b = btn(name);
+        pressed(b, name === order.stance);
+        label(b, selected + " · " + word(name));
+        b.disabled = op.finished;
+      }
+      text(btn("units").querySelector("b"), total());
+      const gun = btn("gun");
+      gun.classList.toggle("cooling", !!op.readyAt);
+      gun.disabled = !op.canFire;
+      text(gun.querySelector("b"), op.readyAt ? op.readyAt + "s" : op.ammo);
+      gun
+        .querySelector(".meter")
+        .style.setProperty("--charge", (op.readyAt ? 100 * (1 - op.readyAt / 130) : (100 * op.ammo) / 12) + "%");
+    } else if (mode === "aim") {
+      for (const n of loads) {
+        const b = btn("load" + n);
+        pressed(b, n === rounds);
+        label(b, `${word("gun")} · ×${n} / ${op.ammo}`);
+        b.disabled = !canLoad(op, n);
+      }
+      btn("send").disabled = !target || !canLoad(op, rounds);
+      warn = !!target && dangerClose(op, pattern(target, rounds));
+      btn("send").classList.toggle("danger", warn);
+      if (!target) message = word("aim");
+      else if (warn) message = word("danger");
+    } else {
+      for (const role of ["line", "support"]) {
+        const b = btn(role),
+          add = btn("add" + role),
+          remove = btn(role === "line" ? "offLine" : "offSupport");
+        const n = stats[keys.indexOf(selected)][role];
+        text(b.querySelector("b"), n + "/" + total(role));
+        label(add, word(role));
+        label(b, word(role));
+        add.disabled = b.disabled = !total(role) || !op.canArrive(selected);
+        remove.disabled = !n;
+      }
+      for (const id of ["until", "threshold"]) {
+        const v = id === "until" ? clock(order[id]) : order[id] * 100 + "%";
+        text(btn(id).querySelector("b"), v);
+        label(btn(id), word(id) + " " + v);
+      }
+      btn("withdraw").disabled = !op.blue.some((g) => g.to === selected && !g.back && g.strength);
+      message = selected + " · " + word(selected) + "   +" + clock(op.status(selected).travel);
+    }
+    if (drone.inbound && !message) message = word("lost") + " · " + clock(drone.inbound);
+    if (op.finished) {
+      message = (op.phase === "won" ? word("won") : word("defeat")) + " · " + op.owned + "/3";
+      warn = op.phase === "lost";
+    }
+    banner.hidden = !message;
+    banner.classList.toggle("warn", warn);
+    banner.classList.toggle("end", op.finished);
+    text(banner, message);
+    if (!tip.hidden) show();
+  }
+  return {
+    update,
+    remove() {
+      hide();
+      root.remove();
+      document.body.classList.remove("winter-session", "winter-help");
+    },
+  };
+}

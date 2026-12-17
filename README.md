@@ -2,19 +2,19 @@
 
 # Game Design Codex (GDC)
 
-**53 playable 3D WebGL2 & WebGPU mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
+**54 playable 3D WebGL2 & WebGPU mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
 
 [**Play Live Codex ↗**](https://gamedevpl.github.io/gdc/) · [gamedev.pl](https://www.gamedev.pl) · [FX Lab](https://github.com/gamedevpl/fx-lab) · [YouTube](https://www.youtube.com/@gamedev_pl)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/gdc?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/gdc?style=flat-square)
-![Entries](https://img.shields.io/badge/playable%20mini--games-53-00e4ac?style=flat-square)
+![Entries](https://img.shields.io/badge/playable%20mini--games-54-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2B_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/">
-  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 53 playable 3D game mechanics in WebGL2 and WebGPU" width="820">
+  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 54 playable 3D game mechanics in WebGL2 and WebGPU" width="820">
 </a>
 
 *Follow the highlighted controls or the on-screen missions. Compare results and inspect the implementation of each experiment.*
@@ -23,7 +23,15 @@
 
 ---
 
-## New in #53 · Knight Arena
+## New in #54 · Winter Front
+
+[![Winter Front](./docs/thumbs/winter-command.jpg)](https://gamedevpl.github.io/gdc/winter-command/)
+
+Can you hold two sectors until 15:00? Fly over the front, signal an advance and mark a barrage on the snow. The first round lands 35 seconds later. A moving column may already be gone.
+
+[Play Winter Front](https://gamedevpl.github.io/gdc/winter-command/) · [Controls and simulation notes](./docs/src/entries/winter-command/)
+
+## #53 · Knight Arena
 
 <p align="center">
   <a href="https://gamedevpl.github.io/gdc/sword-control/">
@@ -88,7 +96,7 @@ Explore a deformable head with about 150,000 tetrahedra on WebGPU or about 20,00
 
 ---
 
-## All 53 playable entries
+## All 54 playable entries
 
 Click any card to play it in your browser — no login, no install — or open **Code & notes** for a plain-English breakdown of the trick and controls.
 
@@ -343,10 +351,16 @@ Click any card to play it in your browser — no login, no install — or open *
   </tr>
 </table>
 
-### World & Systems (2)
+### World & Systems (3)
 
 <table>
   <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/winter-command/"><img src="./docs/thumbs/winter-command.jpg" width="260" alt="Winter Front"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/winter-command/">#54 · Winter Front</a></b><br>
+      <sub>Order an advance at the crossroads, then call the infantry back to cover.</sub><br>
+      <sub><a href="./docs/src/entries/winter-command/">Code &amp; notes</a></sub>
+    </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/chunk-streaming/"><img src="./docs/thumbs/chunk-streaming.jpg" width="260" alt="Chunk Streaming &amp; Hysteresis"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/chunk-streaming/">#46 · Chunk Streaming &amp; Hysteresis</a></b><br>
@@ -509,7 +523,7 @@ Click any card to play it in your browser — no login, no install — or open *
 | **`Space` / Left-Click** | Primary action (jump, attack, fire, nitro, paint walls, smash blocks) |
 | **`T`** | Scene-specific comparison where available. Check the displayed controls. |
 | **`X`** / **`V`** | Scene-specific controls such as overlays or test scenarios |
-| **`[` / `]`** | Previous / next diorama across all 53 |
+| **`[` / `]`** | Previous / next diorama across all 54 |
 | **Right-Drag / Scroll** | Orbit 3D diorama / zoom |
 | **`P`** · **`R`** · **`M`/`B`** | Pause · reset · SFX / ambient audio |
 
