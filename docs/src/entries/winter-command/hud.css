@@ -1334,3 +1334,47 @@
     display: none;
   }
 }
+
+#winter .alt strong {
+  color: var(--ice);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+#winter .alt.risk strong {
+  color: var(--red);
+}
+@media (max-aspect-ratio: 3/4) {
+  #winter .flight .alt strong {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+  }
+}
+
+#winter .flight button.alt {
+  display: grid;
+  height: auto;
+  min-width: 0;
+}
+#winter .flight button.alt.live {
+  box-shadow: inset 2px 0 var(--ice);
+  background: #83f4dc12;
+}
+@media (max-aspect-ratio: 3/4) {
+  #winter .flight button.alt {
+    width: auto;
+  }
+}
+@media (max-width: 530px) and (max-aspect-ratio: 3/4) {
+  #winter .flight {
+    top: calc(env(safe-area-inset-top) + 71px);
+  }
+  #winter .contact {
+    top: calc(var(--edge) + 113px);
+  }
+  #winter .jump {
+    top: calc(var(--edge) + 146px);
+  }
+  #winter .launcher {
+    top: calc(var(--edge) + 179px);
+  }
+}

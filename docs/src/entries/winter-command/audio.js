@@ -219,7 +219,13 @@ export function createWinterAudio(host) {
       const point = car ? [car.x, height(car.x, car.z) + 1, car.z] : camera.center;
       bed("diesel", point, car ? 0.19 : 0, 0.89 + i * 0.067, "motor" + i);
     }
-    const jet = aircraft.find((p) => !p.scout && !p.heli && !p.fpv);
+    const jet = aircraft
+      .filter((p) => !p.scout && !p.heli && !p.fpv)
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - camera.center[0], a.z - camera.center[2]) -
+          Math.hypot(b.x - camera.center[0], b.z - camera.center[2]),
+      )[0];
     // Blade pulses and the higher four-motor buzz follow the 3D emitters.
     for (const type of ["heli", "fpv"]) {
       const vehicle = aircraft
@@ -250,12 +256,18 @@ export function createWinterAudio(host) {
       }
       bed(
         type,
-        vehicle ? [vehicle.x, height(vehicle.x, vehicle.z) + vehicle.h, vehicle.z] : camera.center,
+        vehicle ? [vehicle.x, vehicle.y ?? height(vehicle.x, vehicle.z) + vehicle.h, vehicle.z] : camera.center,
         vehicle ? (fast ? 0.53 : 1.75) : 0,
         fast ? 1 + 0.07 * Math.sin(clock * 4) : 1 + 0.04 * Math.cos(clock * 2),
       );
     }
-    bed("wind", jet ? [jet.x, height(jet.x, jet.z) + jet.h, jet.z] : camera.center, jet ? 1.7 : 0, 2.3, "flyby");
+    bed(
+      "wind",
+      jet ? [jet.x, jet.y ?? height(jet.x, jet.z) + jet.h, jet.z] : camera.center,
+      jet ? 1.7 : 0,
+      2.3,
+      "flyby",
+    );
     const burning = fires[0];
     const flame = burning ? [burning.x, height(burning.x, burning.z) + 2.5, burning.z] : null;
     bed("fire", flame, burning?.at != null ? 0.35 * (1 - smoothstep(39, 77, clock - burning.at)) : 0);

@@ -169,9 +169,27 @@ function bank() {
   }
   return mesh;
 }
+// Root chord centred on the origin, taper and sweep towards local +Z.
+function wing() {
+  const shape = cylinder(4, Math.SQRT1_2);
+  const v = shape.vertices;
+  for (let i = 0; i < v.length; i += 6) {
+    const t = v[i + 2] + 0.5,
+      sx = -0.55 - 0.76 * v[i],
+      sy = -0.65 * v[i + 1];
+    v[i] += sx * t;
+    v[i + 1] += sy * t;
+    v[i + 2] = t;
+    const nx = v[i + 3] / (1 - 0.76 * t),
+      ny = v[i + 4] / (1 - 0.65 * t);
+    v.splice(i + 3, 3, ...norm3(nx, ny, v[i + 5] - sx * nx - sy * ny));
+  }
+  return shape;
+}
 export function primitives(ground) {
   return {
     ground,
+    wing: wing(),
     buckle: buckle(),
     bough: bough(),
     box: cylinder(4, Math.SQRT1_2),

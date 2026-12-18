@@ -6,6 +6,7 @@ import { missions, heavy } from "./ordnance.js";
 import { focus, report } from "./dispatch-view.js";
 import { resolution } from "./resolution.js";
 import { Operation, sectors, keys, limits, goal } from "./operation.js";
+import { linkCamera } from "./observers.js";
 import { Drone } from "./drone.js";
 import { aerial } from "./aerial.js";
 import { columns, forces } from "./sector.js";
@@ -234,6 +235,15 @@ export function createEntry(gl, host) {
       host.requestHudRefresh();
       return;
     }
+    if (id === "quick-scout" && op.scout) {
+      close();
+      op.command("select", op.scout.key);
+      return drone.fly([op.scout.x, op.scout.z], 260);
+    }
+    if (id === "quick-scout" && !ready(op, "scout")) {
+      state.failedUntil = performance.now() + 1400;
+      return;
+    }
     if (id.startsWith("quick-") && ready(op, id.slice(6))) {
       close();
       state.mode = "aim";
@@ -315,8 +325,11 @@ export function createEntry(gl, host) {
     const field = groundFor(op.impacts);
     field.refresh();
     const height = (drone.floor = field.height);
+    linkCamera(drone, op);
     observe(drone, op);
-    const groups = columns(op).filter((c) => c.g.side === "blue" || drone.live.has(c.g.id) || drone.span < 650);
+    const groups = columns(op).filter(
+      (c) => c.g.side === "blue" || drone.live.has(c.g.id) || (!drone.offline && drone.span < 650),
+    );
     sound.sync(state.briefing || host.isPaused() || op.finished);
 
     const frame = forces(op, drone, groups);
@@ -433,6 +446,7 @@ export function createEntry(gl, host) {
     KeyT: "thermal",
     KeyC: "director",
     KeyF: "gun",
+    KeyV: "quick-scout",
     Enter: "send",
     Escape: "close",
     KeyZ: "undo",
@@ -453,7 +467,7 @@ export function createEntry(gl, host) {
     render,
     getDebugState,
     reset: () => reset(),
-    extraKeys: ["KeyP", "KeyT", "KeyC", "KeyZ", "Home", "Equal", "Minus", "Escape"],
+    extraKeys: ["KeyV", "KeyP", "KeyT", "KeyC", "KeyZ", "Home", "Equal", "Minus", "Escape"],
     onAction: action,
     getActions(lang) {
       return ["push", "hold"].map((id, i) => ({

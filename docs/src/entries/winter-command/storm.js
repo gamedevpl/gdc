@@ -86,7 +86,7 @@ export function resolveMission(op, job) {
     }
   }
   if (op.time < lastImpact(job)) return false;
-  exitFlight(op, job);
+  exitFlight(op, job, job.exit ?? op.time);
   return true;
 }
 function sideOf(op, red) {

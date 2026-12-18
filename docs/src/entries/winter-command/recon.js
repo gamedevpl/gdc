@@ -1,6 +1,9 @@
+import { confirmedLock } from "./intelligence.js";
+import { convoyPoint } from "./routes.js";
 import { smoothstep } from "./gl-utils.js";
 import { missions, remaining } from "./ordnance.js";
 import { arc } from "./assault.js";
+import { footprint } from "./camera.js";
 import { tactical, overview } from "./command-map.js";
 import { crossing, farm } from "./crossroads.js";
 import { clock } from "./operation.js";
@@ -50,11 +53,7 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
   }
   for (const { cars, moving } of groups) {
     for (const p of cars) {
-      if (
-        p.damage?.engine &&
-        scale > 0.45 &&
-        Math.hypot(p.x - drone.x, p.z - drone.z) < drone.span * (1 + drone.ratio)
-      ) {
+      if (p.damage?.engine && scale > 0.45 && Math.hypot(p.x - drone.x, p.z - drone.z) < footprint(drone, 185, 18)) {
         smoke(
           c,
           drone,
@@ -226,7 +225,22 @@ function reticle(c, state, shell, kind) {
       c.moveTo(x, y);
       c.lineTo(...cam.screen(shell.x + patrolRadius * cos(a), shell.z + patrolRadius * sin(a)));
       c.stroke();
-      label(c, x, y - 24, clock(shell.at + patrolTime - op.time), cold);
+      if (cam.span >= 150) {
+        for (const contact of cam.scanned ?? []) {
+          const [sx, sy] = cam.screen(contact.x, contact.z);
+          c.strokeStyle = warm;
+          c.lineWidth = 2;
+          c.strokeRect(sx - 6, sy - 6, 12, 12);
+          if (contact.site) label(c, sx, sy + 19, "↯", warm);
+        }
+        label(
+          c,
+          x,
+          y - 24,
+          "V · " + clock(shell.at + patrolTime - op.time) + "  ◇ " + (cam.scanned?.length ?? 0),
+          cold,
+        );
+      }
       c.restore();
       return;
     }
@@ -243,6 +257,20 @@ function reticle(c, state, shell, kind) {
     c.stroke();
   }
   if (kind === "fpv" && !shell) {
+    const fix = confirmedLock(cam, op, mark);
+    if (fix) {
+      const p = fix.site ?? convoyPoint(op.red[fix.group], 0, fix.car);
+      const [u, v] = cam.screen(p.x, p.z);
+      c.save();
+      c.setLineDash([]);
+      c.strokeStyle = cold;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(u, v);
+      c.stroke();
+      c.strokeRect(u - 13, v - 13, 26, 26);
+      c.restore();
+    }
     c.globalAlpha = 0.72;
     ring(c, cam, { x: mark[0], z: mark[1] }, 52);
     c.stroke();
@@ -289,8 +317,7 @@ function sections(c, op, cam, groups) {
   const time = op.time + op.fraction;
   const occupied = [];
   for (const { g, age, cars } of groups) {
-    if (age < 0 || !g.strength || Math.hypot(cars[0].x - cam.x, cars[0].z - cam.z) > cam.span * (cam.ratio + 0.9) + 750)
-      continue;
+    if (age < 0 || !g.strength || Math.hypot(cars[0].x - cam.x, cars[0].z - cam.z) > footprint(cam) + 750) continue;
     const friendly = g.side === "blue";
     for (let i = 0; i < g.seats; i += 4) {
       let n = 0,
@@ -490,7 +517,7 @@ export function telemetry(c, state, groups, chimneys, time) {
   for (const a of flights(op, op.time + op.fraction)) {
     if (cam.span < 650) continue;
     c.save();
-    c.translate(...cam.screen(a.x, a.z, height(a.x, a.z) + a.h));
+    c.translate(...cam.screen(a.x, a.z, a.y ?? height(a.x, a.z) + a.h));
     c.rotate(cam.yaw - a.yaw);
     c.fillStyle = a.red ? warm : cold;
     c.strokeStyle = ink;

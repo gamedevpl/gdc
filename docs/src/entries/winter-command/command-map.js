@@ -1,3 +1,4 @@
+import { feedPins } from "./observers.js";
 import { keys, sectors, cellAt, cols, rows, cellWidth, cellHeight, hq, west, routeOf, perimeter } from "./routes.js";
 import { liftAt } from "./assault.js";
 import { intel } from "./intelligence.js";
@@ -176,6 +177,35 @@ function paint(c, state, cam) {
       c.fillStyle = control > 0 ? mint : red;
       c.fillRect(a - 13, b + 13, (26 * Math.abs(control)) / 40, 3);
     }
+  }
+  for (const { x, y, wait } of feedPins(cam, op)) {
+    c.save();
+    c.translate(x, y);
+    c.fillStyle = ink;
+    c.strokeStyle = wait ? gold : mint;
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.arc(0, 0, 10.5, 0, 2 * PI);
+    c.fill();
+    c.stroke();
+    if (wait) {
+      c.font = "bold 10px monospace";
+      c.textAlign = "center";
+      c.fillStyle = gold;
+      c.fillText(wait, 0, 3);
+    } else {
+      c.beginPath();
+      for (const i of [-1, 1]) {
+        c.moveTo(-4, i * 4);
+        c.lineTo(4, -i * 4);
+        for (const j of [-1, 1]) {
+          c.moveTo(4 * j + 2, i * 4);
+          c.arc(4 * j, i * 4, 2, 0, PI * 2);
+        }
+      }
+      c.stroke();
+    }
+    c.restore();
   }
   // Allow for the narrow margin on a rotated portrait map.
   c.save();

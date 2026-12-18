@@ -23,8 +23,9 @@ export function fieldEffects(op, cam, mesh, time, height, onScreen, trails, fire
         v,
         r * 0.84,
         Math.min(0.86, r * 0.16),
-        i + p.z + 0.07 * time,
-        0.74,
+        i * 151 + p.z,
+        0.84,
+        4,
       ]);
     }
   }

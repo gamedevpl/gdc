@@ -1,4 +1,5 @@
 // The reticle, impact clock and infantry use this same schedule.
+export const fallTime = 2.85;
 export const heavy = ["rockets", "heli", "fpv"];
 export const basic = ["shell", "air", "scout"];
 const all = [...basic, ...heavy];
@@ -53,7 +54,7 @@ export function departure(job, time) {
   const start = gunship(job, job.exit - job.at);
   const elapsed = Math.max(0, time - job.exit);
   const accel = Math.min(7, elapsed);
-  const travel = 16 * elapsed + 5 * accel * (elapsed - accel / 2);
+  const travel = 27 * elapsed + 3.5 * accel * (elapsed - accel / 2);
   return {
     ...start,
     t: time - job.at,
@@ -61,6 +62,7 @@ export function departure(job, time) {
     z: start.z - Math.sin(start.yaw) * travel,
     h: start.h + 71 * (1 - Math.exp(-elapsed * 0.09)),
     bank: start.bank * Math.exp(-elapsed * 1.6),
+    pitch: 0.13 + (start.pitch - 0.13) * Math.exp(-elapsed * 1.6),
   };
 }
 // Preserve the entry tangent when a patrol is recalled mid-turn.
@@ -69,13 +71,22 @@ export function fixedWing(job, time) {
   const t = time - job.at;
   if (job.kind === "air") {
     const sign = job.red ? 1 : -1;
-    const climb = Math.max(0, t - (job.exit == null ? 4 : Math.min(4, job.exit - job.at)));
-    const leg = t + climb * climb * 0.087;
+    const climb = Math.max(0, t - Math.min(0, job.exit == null ? 0 : job.exit - job.at));
+    // The four impact points are centred around t=1.5. After release
+    // climb into a bank, blending continuously into the departure leg.
+    const u = 1 - Math.exp(-climb * 0.63);
+    const leg = t - 1.5 + climb * climb * 0.059;
+    const turn = 18 * (climb - u / 0.63);
+    const speed = 1 + 0.118 * climb;
+    const vx = (39 * speed - (11 / 40.52) * 18 * u) * sign;
+    const vz = (11 * speed + (39 / 40.52) * 18 * u) * sign;
     return {
-      x: job.x + 39 * sign * leg,
-      z: job.z + 11 * sign * leg,
-      h: Math.max(28, 51 + t * 2) + climb * 3,
-      yaw: Math.atan2(-11 * sign, 39 * sign),
+      x: job.x + sign * (39 * leg - (11 / 40.52) * turn),
+      z: job.z + sign * (11 * leg + (39 / 40.52) * turn),
+      h: 43 + 11 * (climb - u / 0.63),
+      yaw: Math.atan2(-vz, vx),
+      pitch: Math.atan2(11 * u, Math.hypot(vx, vz)),
+      bank: 1.04 * u * Math.exp(-climb * 0.23),
       red: job.red,
     };
   }
@@ -101,19 +112,24 @@ export function airborne(job, time) {
 }
 export function gunship(job, t) {
   const dir = job.red ? 1 : -1;
-  // Brake into the first run, cross the mark, then hook back in from the other side.
-  const a = Math.max(0, Math.min(1, (t - 1) / 5)),
-    turn = a * a * (3 - 2 * a);
-  const x = job.x + dir * (t < 1 ? -62 + 18 * (t - 1) : t < 6 ? -62 + 124 * turn : 62 - (t - 6) * 14);
-  const z = job.z + 23 - 69 * Math.sin(Math.PI * a) + (t < 1 ? (1 - t) * 1.1 : t > 6 ? (t - 6) * 7 : 0);
-  const yaw =
-    (job.red ? 0 : Math.PI) + Math.PI * turn + dir * Math.atan(0.5) * Math.max(0, Math.min(1, (t - 5.3) / 1.4));
+  // Two level runs connected by a constant-speed semicircle. The end
+  // tangent matches both the returning run and a possible early recall.
+  const speed = 27,
+    radius = 21,
+    start = 3.68,
+    end = start + (Math.PI * radius) / speed;
+  const phase = Math.max(0, Math.min(Math.PI, ((t - start) * speed) / radius));
+  const lead = Math.min(0, t - start) - Math.max(0, t - end);
+  const x = job.x + dir * (57 + radius * Math.sin(phase) + lead * speed);
+  const z = job.z - 5 + radius * Math.cos(phase);
+  const roll = Math.max(0, Math.min(1, (t - start + 0.63) / 1.18, (end + 0.63 - t) / 1.18));
   return {
     x,
     z,
-    yaw,
-    h: 23 + 4 * Math.sin(t * 0.36) + 12 * Math.sin(a * Math.PI),
-    bank: dir * 0.63 * Math.sin(Math.PI * a),
+    yaw: dir * phase + (dir < 0 ? Math.PI : 0),
+    h: 19 + 2.2 * Math.sin(0.63 * t) + 8 * Math.sin(phase) ** 2,
+    bank: -dir * 0.71 * roll * roll * (3 - 2 * roll),
+    pitch: -0.078 + 0.106 * Math.sin(phase * 2) + 0.026 * Math.cos(t * 0.98),
     heli: true,
     red: !!job.red,
     t,

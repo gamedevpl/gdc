@@ -24,7 +24,7 @@ for (let j = 0; j <= rows; j++)
     const hill = mass + ridge * (10 + 14 * smoothstep(0, 2300, Math.abs(z - 2000)));
     samples[j * (cols + 1) + i] = valley * hill;
   }
-function baseHeight(x, z) {
+export function baseHeight(x, z) {
   const a = clamp((x + 2000) / stride, 0, cols - 0.001),
     b = clamp((z + 2000) / stride, 0, rows - 0.001);
   const u = floor(a),

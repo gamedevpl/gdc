@@ -1,0 +1,82 @@
+import { cellAt, sectors, keys } from "./routes.js";
+import { scanned } from "./support.js";
+
+// The observer network belongs to the player. Switching cameras must never
+// consume a simulation action or change a replay's outcome.
+export function localFeed(op, key) {
+  return (
+    !!key &&
+    (op.orders[key]?.owner === "blue" || op.blue.some((g) => g.to === key && g.strength && g.members && !g.back))
+  );
+}
+
+export function linkCamera(cam, op) {
+  if (!op.combined || cam.inbound) return;
+  if (cam.flight && cam.channel) {
+    // Do not sample intermediate sectors during the animated handover.
+    cam.attacker = null;
+    return;
+  }
+  const point = [cam.x, cam.z],
+    key = cellAt(point);
+  const channel = cam.span >= 650 ? "MAP" : scanned(op, point) ? "ISR" : localFeed(op, key) ? key : "HQ";
+  const feeds = (cam.feeds ??= new Map());
+  if (channel === key) {
+    cam.views ??= new Map();
+    cam.views.set(key, {
+      point,
+      span: cam.span,
+      yaw: cam.yaw,
+      pitch: cam.basePitch,
+      lift: cam.lift,
+      trim: cam.trim ?? 0,
+    });
+  }
+  if (channel !== cam.channel) {
+    if (cam.channel && !cam.offline && cam.channel !== "IN")
+      feeds.set(cam.channel, { at: op.time, exposure: cam.exposure });
+    cam.channel = channel;
+    const prev = feeds.get(channel);
+    const elapsed = prev ? Math.max(0, op.time - prev.at) : 0;
+    cam.exposure = prev ? Math.max(0, prev.exposure - 3 * elapsed) : 0;
+    cam.attacker = null;
+    // Keep the current framing until the next simulated climb or descent.
+    cam.previousEscape = cam.escape = cam.lift;
+  }
+  cam.offline = Math.max(0, (feeds.get(channel)?.until ?? 0) - op.time);
+  if (cam.offline || channel === "ISR") {
+    cam.exposure = 0;
+    cam.attacker = null;
+    cam.previousEscape = cam.escape = cam.lift = 1;
+  }
+}
+
+export function downlink(cam, op) {
+  if (!cam.feeds) return;
+  cam.feeds.set(cam.channel, { at: op.time, exposure: 0, until: op.time + cam.inbound });
+  cam.channel = "IN";
+  cam.offline = 0;
+}
+
+// Draw and hit-test the exact same projected locations at all map rotations.
+export function feedPins(cam, op) {
+  if (!op.combined || cam.span < 650) return [];
+  const pins = [];
+  const compact = (cam.height * 440) / cam.span < 65;
+  for (const key of keys) {
+    if (!localFeed(op, key) || (compact && key !== op.selected)) continue;
+    const [u, v] = sectors[key].center;
+    const [x, y] = cam.screen(u + 157, v - 148);
+    const wait = Math.max(0, (cam.feeds?.get(key)?.until ?? 0) - op.time);
+    pins.push({ key, x, y, wait });
+  }
+  return pins;
+}
+export function tune(cam, key) {
+  const view = cam.views?.get(key);
+  cam.fly(view?.point ?? sectors[key].at, view?.span ?? 118);
+  if (view && cam.flight) {
+    cam.flight.initialLift = cam.lift;
+    cam.flight.restore = view;
+  }
+}

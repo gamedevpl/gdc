@@ -192,10 +192,12 @@ layout(location=2) in vec2 seedStage;
 out vec2 vCoord;
 flat out vec4 vProp;
 flat out vec2 vSeedStage;
+flat out float vRadius;
 ${view("12000.")}
 void main(){
   vec2 p=vec2((gl_VertexID&1)*2-1,(gl_VertexID>>1)*2-1);
   vCoord=p;
+  vRadius=posRad.w;
   vProp=prop;
   vSeedStage=seedStage;
   gl_Position=project(posRad.xyz+uBasis*vec3(p*posRad.w,0.));
@@ -206,6 +208,8 @@ precision highp float;
 in vec2 vCoord;
 flat in vec4 vProp;
 flat in vec2 vSeedStage;
+flat in float vRadius;
+uniform highp sampler2D uOpaque;
 uniform sampler2D uNoise;
 uniform float uTime;
 uniform mat3 uBasis;
@@ -217,6 +221,12 @@ void main(){
   float kind=vProp.x, opacity=vProp.y, heat=vProp.z, a=vProp.w;
   float r=length(vCoord);
   if(r>1.) discard;
+  // In orthographic space depth differences are linear metres. Integrate
+  // only the part of a cloud in front of the solid geometry on this ray.
+  float solid=texelFetch(uOpaque,ivec2(gl_FragCoord.xy),0).r;
+  float limit=(gl_FragCoord.z-solid)*24000./vRadius;
+  float span=sqrt(max(0.,1.-r*r));
+  if(limit>=span) discard;
   vec3 rgb;
   if(kind==0.){
     opacity*=exp(-4.3*r*r)*(1.-smoothstep(.6,1.,r));
@@ -225,30 +235,62 @@ void main(){
     rgb=vec3(4.,1.44,.24)+vec3(1.,.82,.35)*(1.-r);
     opacity*=1.-smoothstep(.13,1.,r);
 
+  } else if(kind==4.){
+    vec3 seed=fract(vSeedStage.x*vec3(.417,.763,.317));
+    float age=a;
+    float stepLen=(span-max(limit,-span))/12.;
+    vec3 sum=vec3(0.);
+    float trans=1.;
+    vec3 sun=vec3(-.82,.43,-.37);
+    for(int i=0;i<12;i++){
+      vec3 p=uBasis*vec3(vCoord,span-(float(i)+.5)*stepLen);
+      // Curl the rim into the shear layer. Noise moves relative to the
+      // growing envelope while the sample coordinates stay world-aligned.
+      vec3 q=p;
+      q.xz-=vec2(.38,.17)*p.y;
+      q.y+=.105*cos(q.x*4.+age*.69)*sin(q.z*5.-age*.53);
+      vec3 uvw=seed+q*.53+vec3(-.019,-.048,-.011)*age;
+      vec2 n=textureLod(uVolume,uvw,0.).rg;
+      float detail=textureLod(uVolume,uvw*2.83+n.g*.21+vec3(0.,-.062*age,0.),0.).r;
+      float d=.64-dot(q,q)+1.79*(n.x-.51)+.81*(detail-.52);
+      float rho=smoothstep(.04,.69,d)*(1.-smoothstep(.64,1.,dot(p,p)));
+      if(rho<.004)continue;
+      float shade=textureLod(uVolume,uvw+sun*.114,0.).r;
+      float rim=clamp(.24+dot(p,sun)*.48+.92*(n.g-.5)+.73*(n.x-shade)+.4*(detail-.5),0.,1.);
+      float light=.95*rim+.17*(1.-rho);
+      vec3 soot=mix(vec3(.092,.082,.08),vec3(.722,.672,.631),light);
+      soot=mix(soot,vec3(.42,.46,.54)+.58*light,heat);
+      float scatter=1.-exp(-stepLen*rho*3.35);
+      sum+=trans*scatter*soot;
+      trans*=1.-scatter;
+      if(trans<.02)break;
+    }
+    rgb=sum/max(.001,1.-trans);
+    opacity*=1.-trans;
   } else if(kind==1.){
     // Integrate extinction and hot emission along the view ray inside
     // each expanding sphere. Sample in world space, including during orbit.
-    float span=sqrt(max(0.,1.-r*r));
+    float stepLen=(span-max(limit,-span))/7.;
     vec3 seed=fract(vSeedStage.x*vec3(.431,.762,.143));
     seed+=vec3(.019,-.062,.007)*uTime;
     vec3 sum=vec3(0.);
     float trans=1.;
     for(int i=0;i<7;i++){
-      vec3 p=uBasis*vec3(vCoord,span*(1.-(float(i)+.5)*2./7.));
+      vec3 p=uBasis*vec3(vCoord,span-(float(i)+.5)*stepLen);
       vec2 n=textureLod(uVolume,seed+p*.49,0.).rg;
       float f=textureLod(uVolume,seed*1.67+p*1.13+vec3(0.,-.046*uTime,0.),0.).r;
       float billow=.74*n.r+.26*f;
       float rho=smoothstep(.06,.48,.81-dot(p,p)+1.89*(billow-.5));
-      float alpha=1.-exp(-(.32+.45*heat)*rho*span);
+      float alpha=1.-exp(-(1.47+1.5*heat)*rho*stepLen);
       float sun=dot(p,vec3(-.82,.43,-.37));
       float light=sun+1.16*(n.g-.5)+.77*(billow-.5);
       float rim=smoothstep(.12,.79,sun+1.28*(n.g-.5)+.52*(f-.5));
       vec3 soot=mix(vec3(.106,.098,.098),vec3(.53,.49,.445),smoothstep(-.36,.91,light));
       soot+=rim*vec3(.29,.27,.25)*(.55+.8*f);
       soot+=vec3(.41,.14,.037)*heat*(1.-smoothstep(-.65,.23,p.y));
-      float t=heat*.926+(billow-.51)*1.19+.04*(1.-r);
-      vec3 flame=mix(vec3(.61,.066,.007),vec3(1.92,.403,.019),smoothstep(.48,.88,t));
-      flame+=vec3(1.4,1.38,.54)*smoothstep(.87,1.36,t);
+      float t=heat*.863+(billow-.51)*1.39+.19*(1.-r)-.13*p.y;
+      vec3 flame=mix(vec3(.38,.045,.009),vec3(1.75,.39,.042),smoothstep(.48,.88,t));
+      flame+=vec3(1.63,1.51,.92)*smoothstep(.77,1.24,t);
       sum+=trans*alpha*mix(soot,flame,smoothstep(.48,.708,t)*smoothstep(.04,.31,heat));
       trans*=1.-alpha;
     }
@@ -269,9 +311,10 @@ void main(){
     vec3 soot=mix(vec3(.068,.063,.078),vec3(.56,.537,.515),smoothstep(-.5,.94,light));
     rgb=mix(soot,vec3(.95,.954,.98)+.46*light,heat);
     if(vSeedStage.y==6.){
-      rgb=mix(vec3(.105,.078,.062),vec3(.87,.726,.55),smoothstep(-.45,.75,light+.29*billow));
+      rgb=mix(vec3(.068,.056,.046),vec3(.51,.413,.321),smoothstep(-.45,.75,light+.29*billow));
       rgb*=.52+.81*billow;
     }
   }
+  if(kind!=4. && kind!=1.)opacity*=smoothstep(-.21,.43,-limit);
   outColor=vec4(rgb,opacity);
 }`;

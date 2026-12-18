@@ -1,3 +1,7 @@
+import { linkCamera, feedPins, tune, downlink } from "../docs/src/entries/winter-command/observers.js";
+import { footprint, visible as inFrame } from "../docs/src/entries/winter-command/camera.js";
+import { gunship, fixedWing, fallTime } from "../docs/src/entries/winter-command/ordnance.js";
+import { airbornePose, hardpoint, fallingBomb, rack } from "../docs/src/entries/winter-command/flight-path.js";
 import { playTo, simulate, checkpoint, restore } from "../docs/src/entries/winter-command/replay.js";
 import { canOrder, fieldTick, winch } from "../docs/src/entries/winter-command/theatre.js";
 import { arrivalPlanner, predict } from "../docs/src/entries/winter-command/arrival-planner.js";
@@ -11,7 +15,7 @@ import { report, focus, spottedColumn } from "../docs/src/entries/winter-command
 import { Ground, groundFor, walkTo, clear } from "../docs/src/entries/winter-command/navigation.js";
 import { resolution } from "../docs/src/entries/winter-command/resolution.js";
 import { worldGeometry, height, relief } from "../docs/src/entries/winter-command/landscape.js";
-import { observe, intel } from "../docs/src/entries/winter-command/intelligence.js";
+import { observe, intel, confirmedLock } from "../docs/src/entries/winter-command/intelligence.js";
 import { obstruction, muzzle, smokeBetween, shielded } from "../docs/src/entries/winter-command/sight.js";
 import { artillery, visible } from "../docs/src/entries/winter-command/contact-fire.js";
 import { rally } from "../docs/src/entries/winter-command/posts.js";
@@ -627,14 +631,17 @@ test("blast sprites share a paused clock, cool, cast a shadow and leave persiste
     kinds.add(blast.sprites[i + 4]);
     if (i) assert.ok(blast.sprites[i + 10] >= blast.sprites[i - 1]);
   }
-  assert.deepEqual(kinds, new Set([0, 1, 2, 3]));
+  assert.ok(frame(0.05).sprites.some((n, i) => i % 11 === 4 && n === 0));
+  assert.deepEqual(kinds, new Set([1, 2, 3, 4]));
   assert.ok(blast.lights[3] > 0);
   const smoke = frame(3.5);
   assert.ok(smoke.shadows[3] > 0);
   assert.ok(smoke.sprites.length > 0);
   assert.equal(smoke.lights[3], 0);
   const late = frame(12);
-  assert.equal(late.sprites.length, 0);
+  assert.ok(late.sprites.length);
+  for (let i = 4; i < late.sprites.length; i += 11) assert.equal(late.sprites[i], 4);
+  assert.equal(frame(25).sprites.length, 0);
   assert.equal(late.shadows[3], 0);
   assert.deepEqual(late.marks, blast.marks);
 });
@@ -2156,4 +2163,174 @@ test("combined arms: live worker routes and replay agree through a full battle",
   assert.deepEqual(r.wrecks, op.wrecks);
   assert.equal(r.phase, op.phase);
   assert.equal(op.phase, "won");
+});
+
+test("Q/E and tilt rotate the gimbal at a stationary aircraft above sloping ground", () => {
+  for (const escape of [0, 1]) {
+    const cam = new Drone({});
+    cam.fly([3050, 2000], 52);
+    cam.step(2, 0);
+    cam.floor = (x, z) => 0.16 * (x - 3000) + 0.07 * (z - 2000);
+    cam.escape = cam.lift = cam.previousEscape = escape;
+    const eye = cam.aircraft,
+      level = cam.view.center[1] + cam.altitude,
+      x = cam.x;
+    cam.key({ code: "KeyE" });
+    for (let i = 0; i < 30; i++) cam.step(1 / 60, 0);
+    cam.clear();
+    assert.ok(cam.x > x && cam.x - x < cam.span * 0.5);
+    cam.drag(15, 24, 1200, 800, true);
+    assert.ok(distance(cam.aircraft, eye) < 0.001);
+    assert.ok(Math.abs(level - cam.view.center[1] - cam.altitude) < 0.001);
+    cam.home(true);
+    cam.drag(-100, 0, 1200, 800, true);
+    assert.deepEqual([cam.x, cam.z], [3000, 2000]);
+  }
+});
+
+test("oblique footprint contains the far corner and elevated objects in portrait and landscape", () => {
+  const cam = new Drone({});
+  for (const width of [400, 1260, 2250]) {
+    cam.resize(width, 900);
+    cam.fly([3000, 2000], 405);
+    cam.step(2, 0);
+    cam.basePitch = 0.42;
+    cam.lift = 1;
+    for (const yaw of [-1.6, 0.38, 1.91]) {
+      cam.yaw = yaw;
+      for (const dy of [-165, 0, 175]) {
+        const along = (cam.span * 0.499 + dy * Math.cos(cam.pitch)) / Math.sin(cam.pitch);
+        const side = cam.span * cam.ratio * 0.499;
+        const x = cam.x + side * Math.cos(yaw) + along * Math.sin(yaw);
+        const z = cam.z - side * Math.sin(yaw) + along * Math.cos(yaw);
+        assert.ok(inFrame(cam.view, { x, z }, cam.view.center[1] + dy));
+        assert.ok(Math.hypot(x - cam.x, z - cam.z) < footprint(cam));
+      }
+    }
+  }
+});
+
+test("a lost sector feed can be left for the staff map and another live camera without skipping replacement time", () => {
+  const op = new Operation({ combined: true }),
+    cam = new Drone({});
+  op.command("start");
+  op.orders.F2.owner = op.orders.G5.owner = "blue";
+  cam.fly(sectors.F2.at, 44);
+  cam.step(2, 0);
+  linkCamera(cam, op);
+  assert.equal(cam.channel, "F2");
+  const first = [cam.x, cam.z];
+  cam.replace();
+  downlink(cam, op);
+  const wait = cam.inbound;
+  cam.home(true);
+  linkCamera(cam, op);
+  assert.equal(cam.channel, "MAP");
+  assert.equal(cam.inbound, 0);
+  assert.equal(feedPins(cam, op).find((p) => p.key === "F2").wait, wait);
+  tune(cam, "G5");
+  cam.step(2, 0);
+  linkCamera(cam, op);
+  assert.equal(cam.channel, "G5");
+  assert.equal(cam.offline, 0);
+  op.time += 3;
+  tune(cam, "F2");
+  cam.step(2, 0);
+  linkCamera(cam, op);
+  assert.deepEqual([cam.x, cam.z], first);
+  assert.equal(cam.span, 44);
+  assert.equal(cam.offline, wait - 3);
+  op.time += wait - 3;
+  linkCamera(cam, op);
+  assert.equal(cam.offline, 0);
+  assert.equal(cam.signal, 1);
+});
+
+test("scout supplies a separate live feed and detects a silent launcher only in its patrol circle", () => {
+  const op = new Operation({ combined: true }),
+    cam = new Drone({});
+  op.command("start");
+  const [x, z] = sectors.G5.at;
+  op.storm.sites = [
+    { x, z, destroyed: null },
+    { x: x + 260, z, destroyed: null },
+  ];
+  cam.fly([x, z], 80);
+  cam.step(2, 0);
+  assert.ok(op.command("scout", "G5", { x, z }));
+  const read = () => {
+    linkCamera(cam, op);
+    observe(cam, op);
+    return cam.scanned.filter((c) => c.site).length;
+  };
+  assert.equal(read(), 0);
+  assert.equal(cam.channel, "HQ");
+  cam.home(true);
+  assert.equal(confirmedLock(cam, op, [x, z]), undefined);
+  op.advance(7);
+  assert.equal(read(), 1);
+  assert.ok(confirmedLock(cam, op, [x, z])?.site);
+  cam.fly([x, z], 80);
+  cam.step(2, 0);
+  linkCamera(cam, op);
+  assert.equal(cam.channel, "ISR");
+  assert.equal(op.command("abort", "G5", "scout"), true);
+  assert.equal(read(), 0);
+  assert.equal(cam.channel, "HQ");
+});
+
+test("gunship velocity follows its nose throughout both runs and the bank", () => {
+  for (const red of [true, false]) {
+    const job = { x: 1700, z: 2400, red };
+    for (let t = -8; t < 10; t += 0.037) {
+      const p = gunship(job, t),
+        q = gunship(job, t + 0.001);
+      const forward = ((q.x - p.x) * Math.cos(p.yaw) - (q.z - p.z) * Math.sin(p.yaw)) / 0.001;
+      assert.ok(Math.abs(forward - 27) < 0.001);
+    }
+  }
+});
+
+test("bombs fall from the moving racks to scheduled hits and recall leaves released stores live", () => {
+  const op = new Operation({ combined: true });
+  op.command("start");
+  assert.ok(op.command("air", "F2", { x: 2600, z: 778 }));
+  const job = op.air;
+  for (const [i, p] of job.points.entries()) {
+    const end = job.at + i,
+      start = end - fallTime,
+      pose = airbornePose(job, fixedWing(job, start));
+    assert.deepEqual(fallingBomb(job, i, start, height).pos, hardpoint(pose)(...rack(i)));
+    const [x, y, z] = fallingBomb(job, i, end, height).pos;
+    assert.ok(Math.hypot(x - p.x, z - p.z, y - height(x, z) - 0.15) < 1e-6);
+  }
+  op.advance(14.55);
+  assert.ok(op.command("abort", "F2", "air"));
+  assert.equal(op.air.points.length, 2);
+  op.advance(6);
+  assert.equal(op.impacts.filter((e) => e.source === "air").length, 2);
+  assert.equal(op.air, null);
+});
+
+test("all visible impacts retain drifting smoke across a camera cell change", () => {
+  const op = new Operation(),
+    cam = new Drone({});
+  cam.fly([2600, 780], 140);
+  cam.step(2, 0);
+  op.impacts = Array.from({ length: 9 }, (_, i) => ({
+    time: i * 0.15,
+    key: "F2",
+    points: [{ x: 2550 + i * 10, z: 776 }],
+  }));
+  op.time = 8;
+  const clouds = () => {
+    const s = forces(op, cam, columns(op)).sprites,
+      ids = new Set();
+    for (let i = 0; i < s.length; i += 11) if (s[i + 4] === 4) ids.add(s[i + 8]);
+    return ids;
+  };
+  const before = clouds();
+  assert.equal(before.size, 27);
+  cam.x += 23;
+  assert.deepEqual(clouds(), before);
 });
