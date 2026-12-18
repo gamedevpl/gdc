@@ -4,7 +4,7 @@
 
 **Compare the recovery phase.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/animation-cancel/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/animation-cancel/?lang=pl) · [All 53 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/animation-cancel/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/animation-cancel/?lang=pl) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

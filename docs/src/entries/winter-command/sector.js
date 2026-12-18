@@ -1,0 +1,515 @@
+import { drawBattery } from "./launchers.js";
+import { airCombat } from "./air-cavalry.js";
+import { arc } from "./assault.js";
+import { flyingParts } from "./wreckage.js";
+import { grounded } from "./sight.js";
+import { groundFor } from "./navigation.js";
+import { wallContact } from "./trench.js";
+import { bursts } from "./bursts.js";
+import { locate } from "./positions.js";
+import { release, kick, fall } from "./ragdoll.js";
+import { STEP } from "./simulation.js";
+import { flights } from "./support.js";
+import { mountAngle, hullPitch } from "./armour.js";
+import { carrier, patrolCarrier, APC } from "./carrier.js";
+import { batch } from "./primitives.js";
+import { drawTrooper } from "./trooper.js";
+import { pose, response } from "./rig.js";
+import { convoyPoint, travelSpeed } from "./routes.js";
+
+import { smoothstep } from "./gl-utils.js";
+const { sin, cos, hypot, ceil, min, max } = Math;
+const empty = new Set();
+
+export function columns(op) {
+  const groups = [];
+  for (const g of op.forces)
+    if (g.strength || (g.arrived != null && g.to)) {
+      const arrived = g.to && (!g.back || g.boarding) && g.arrived != null;
+      const age = arrived ? op.time + op.fraction - g.arrived : -1;
+      const cars = [];
+      for (let i = 0; i < ceil((g.to ? g.seats : g.strength) / 8); i++)
+        if (!g.lostCars?.includes(i))
+          cars.push({
+            ...convoyPoint(g, op.fraction, i),
+            bearing: mountAngle(g.mounts?.[i], op.fraction),
+            damage: g.driveDamage?.[i],
+            motor: g.side + g.id + "-" + i,
+          });
+      if (!cars.length) cars.push({ ...convoyPoint(g), absent: true });
+      groups.push({ g, cars, age, field: groundFor(op.impacts), moving: !!g.strength && !!g.to && !arrived });
+    }
+  return groups;
+}
+const tape = (side) => (side === "blue" ? 0x299ed8 : 0xe44c32);
+
+function vehicle(mesh, p, pixels, side, ramp, travel, height) {
+  const { x, z, yaw } = p,
+    c = cos(yaw),
+    s = sin(yaw),
+    base = height(x, z);
+  const pitch = hullPitch(p, height);
+  const local = batch();
+  const wreck = p.at != null;
+  const model = pixels > 54 ? carrier : patrolCarrier;
+  model(
+    local,
+    {
+      bearing: p.bearing || 0,
+      band: wreck ? 0x3f3530 : tape(side),
+      x: 0,
+      age: wreck ? 3 : -1,
+      offset: 0,
+      travel,
+      ramp: p.damage?.ramp ? 0.57 * ramp : ramp,
+      sections: wreck ? new Set([1, 4, 6]) : empty,
+      lost: wreck || p.damage?.wheels ? new Set(["2.18:1", "-2.26:-1"]) : empty,
+      dents: p.damage ? new Set(["1:1", "3:-1"]) : empty,
+      tilt: wreck ? -0.115 : 0,
+    },
+    pixels,
+  );
+  if (pixels > 54) local.add("box", -1.72, 2.057, APC[2], 0.54, 0.08, 2.39, tape(side));
+  const a = cos(pitch),
+    b = sin(pitch);
+  for (const [name, data] of Object.entries(local.data)) {
+    const out = (mesh.data[name] ??= []);
+    for (let i = 0; i < data.length; i += 16) {
+      const u = data[i + 3],
+        v = data[i + 7],
+        w = data[i + 11] - APC[2];
+      const t = a * u - b * v;
+      const pos = [x + c * t + s * w, base + b * u + a * v, z - s * t + c * w];
+      for (let k = 0; k < 3; k++) {
+        const j = i + k * 4,
+          dx = data[j],
+          dy = data[j + 1],
+          dz = data[j + 2],
+          h = a * dx - b * dy;
+        out.push(c * h + s * dz, b * dx + a * dy, -s * h + c * dz, pos[k]);
+      }
+      const tint = wreck ? 0.32 : p.damage ? 0.8 : 1;
+      out.push(data[i + 12] * tint, data[i + 13] * tint, data[i + 14] * tint, data[i + 15]);
+    }
+  }
+}
+
+export function soldier(column, i) {
+  const { age, g } = column;
+  if (age < 0) return null;
+  const a = locate(g, i, g.arrived + age);
+  return a && grounded(a, column.field ?? groundFor([]));
+}
+// Only integrate a casualty once, even if the drone leaves and returns.
+const bodies = new WeakMap();
+function fallen(record, age, field) {
+  let body = bodies.get(record);
+  const a = grounded(record.actor, field);
+  if (!body) {
+    body = release(pose(a, a.shock, record.at), [a.pace * cos(a.dir), 0, -a.pace * sin(a.dir)]);
+    kick(body, ...record.axis, record.blast ? 0.67 : 0.16, sin(a.id) * 1.3);
+    body.steps = 0;
+    bodies.set(record, body);
+  }
+  // A casualty can land across a low wall or slide against its side.
+  function collide(p, prev, r) {
+    const top = field.top(p[0], p[2]);
+    if (!top || p[1] - r >= top) return;
+    if (prev[1] >= top - 0.06) {
+      p[1] = top + r;
+      prev[1] = p[1];
+      return;
+    }
+    if (field.top(prev[0], prev[2]) < p[1] - r) {
+      p[0] = prev[0];
+      p[2] = prev[2];
+    } else wallContact(p, prev, r);
+  }
+  while (body.awake > 0 && body.steps * STEP < age) {
+    fall(body, field.height, { x: -Infinity, wallContact: collide });
+    body.steps++;
+  }
+  return body.joints;
+}
+
+// A change in level of detail never changes position or simulates a second battle.
+export function forces(op, cam, groups) {
+  const field = groundFor(op.impacts);
+  field.refresh();
+  const height = field.height;
+  const mesh = batch(),
+    near = cam.span < 240,
+    range = cam.span * (cam.ratio + 0.85) + 110;
+  const time = op.time + op.fraction;
+  let closest,
+    nearest = Infinity;
+  const hulls = [],
+    decks = [],
+    marks = [],
+    lights = [],
+    shots = [];
+  const hullPoints = [...op.wrecks, ...groups.flatMap((c) => c.cars.filter((p) => !p.absent))];
+  const dist = (p) => hypot(p.x - cam.x, p.z - cam.z);
+  hullPoints.sort((a, b) => dist(a) - dist(b));
+  for (let i = 0; i < 8; i++) {
+    const p = hullPoints[i] || { x: -9000, z: -9000, yaw: 0 };
+    hulls.push(p.x, p.z, cos(p.yaw), -sin(p.yaw));
+    decks.push(height(p.x, p.z));
+  }
+  const scale = cam.height / cam.span;
+  const pixels = 6.7 * scale;
+  const showTroops = scale > 0.95 || cam.span < 740;
+  const view = cam.view;
+  const onScreen = (a, y, pad) => {
+    const x = a.x - cam.x,
+      z = a.z - cam.z,
+      h = y - view.center[1],
+      b = view.basis;
+    return (
+      Math.abs(x * b[0] + z * b[2]) < view.half[0] + pad &&
+      Math.abs(x * b[3] + h * b[4] + z * b[5]) < view.half[1] + pad
+    );
+  };
+  const nearHullCount = hullPoints.slice(0, 8).reduce((n, p, i) => (onScreen(p, height(p.x, p.z), 12) ? i + 1 : n), 0);
+  const fires = [],
+    flashes = [];
+  for (const p of op.wrecks)
+    if (dist(p) < range && onScreen(p, height(p.x, p.z), 26)) {
+      vehicle(mesh, p, pixels, p.side, 0, 0, height);
+      if (pixels > 16) flyingParts(mesh, p, time - p.at, height);
+      if (time - p.at < 77) fires.push({ ...p, wreck: true });
+    }
+  const engines = [];
+  for (const column of groups) {
+    const { g, cars, age, moving } = column;
+    if (hypot(cars[0].x - cam.x, cars[0].z - cam.z) > range + 750) continue;
+    for (const p of cars) {
+      if (p.absent) continue;
+      const d = dist(p);
+      if (moving && d < 850) engines.push(p);
+      if (moving && d < nearest) {
+        closest = p;
+        nearest = d;
+      }
+      if (d > range || !onScreen(p, height(p.x, p.z), 12)) continue;
+      if (p.damage?.disabled && time - p.damage.burnAt < 77) fires.push({ ...p, at: p.damage.burnAt });
+      if (!moving && age >= 0 && age < 0.7)
+        shots.push({
+          pos: [p.x, height(p.x, p.z) + 1, p.z],
+          age: age - 0.5,
+          id: "ramp" + p.motor,
+          at: g.arrived,
+          sample: "ramp",
+        });
+      vehicle(
+        mesh,
+        p,
+        pixels,
+        g.side,
+        smoothstep(0, 0.92, age) * (g.back ? smoothstep(0, 1, g.boarding - op.fraction) : 1),
+        g.position + (moving ? (g.back ? -1 : 1) * op.fraction * travelSpeed(g) : 0),
+        height,
+      );
+    }
+    if (age <= 0 || cam.span > 1100) continue;
+    for (let i = 0; i < g.seats; i++) {
+      const a = soldier(column, i);
+      if (!a) continue;
+      const { x, base: y, z, dir, id } = a;
+      if (hypot(x - cam.x, z - cam.z) > range || !onScreen(a, y, 5)) continue;
+      const m = g.members[i];
+      const at = m.launch;
+      if (at != null && time - at < 2.1 && !g.back) {
+        const y0 = y + 1.48 - 0.39 * a.kneel;
+        mesh.beam(
+          [x - 0.52 * cos(dir), y0, z + 0.52 * sin(dir)],
+          [x + 0.78 * cos(dir), y0, z - 0.78 * sin(dir)],
+          0.16,
+          0.16,
+          0x626137,
+          2,
+          "round",
+        );
+      }
+      if (
+        near &&
+        (scale > 6.1 + sin(id * 17) * 0.8 || cam.span < 88) &&
+        hypot(x - cam.x, z - cam.z) < cam.span * (cam.ratio * 0.5 + 1.4) + 2
+      ) {
+        drawTrooper(mesh, pose(a, a.shock, time), false, response(a.shock, time), a, id, null, tape(g.side));
+      } else if (showTroops) {
+        const j = pose(a, a.shock, time),
+          cloth = g.side === "blue" ? 0x485240 : 0x746451;
+        mesh.beam(j[0], j[1], 0.46, 0.52, cloth);
+        for (const n of [3, 6, 9, 12]) {
+          mesh.beam(j[n], j[n + 1], 0.205, 0.2, cloth);
+          mesh.beam(j[n + 1], j[n + 2], 0.155, 0.17, 0x34362f);
+        }
+        mesh.add("ball", ...j[2], 0.42, 0.4, 0.42, 0x554f43);
+        mesh.add("round", j[2][0], j[2][1] + 0.06, j[2][2], 0.43, 0.135, 0.43, tape(g.side), 0, 0, 0, 15);
+        mesh.add(
+          "box",
+          j[1][0] + 0.48 * cos(dir),
+          j[1][1] - 0.08,
+          j[1][2] - 0.48 * sin(dir),
+          1.13,
+          0.14,
+          0.117,
+          0x232524,
+          dir,
+        );
+      } else {
+        mesh.add("pad", x, y + 0.8, z, 0.54, 1.12, 0.54, 0x414739, dir);
+        mesh.add("ball", x, y + 1.48, z, 0.44, 0.42, 0.44, tape(g.side));
+      }
+    }
+  }
+  for (const record of op.falls) {
+    const { actor: a, at, side } = record;
+    if (cam.span > 360 || !onScreen(a, height(a.x, a.z), 9) || dist(a) > cam.span * (cam.ratio * 0.5 + 1.2) + 5)
+      continue;
+    if (time < at) {
+      const standing = grounded(a, field);
+      drawTrooper(
+        mesh,
+        pose(standing, a.shock, time),
+        false,
+        response(a.shock, time),
+        standing,
+        a.id,
+        null,
+        tape(side),
+      );
+    } else if (cam.span < 75 + sin(a.id * 17) * 12 || time - at < 2.5) {
+      const j = fallen(record, time - at, groundFor(op.impacts));
+      drawTrooper(mesh, j, true, 0, null, a.id, null, tape(side));
+    } else {
+      const j = fallen(record, time - at, field);
+      mesh.beam(j[0], j[1], 0.48, 0.41, 0x443f34, 0, "pad");
+      mesh.add("ball", ...j[2], 0.37, 0.32, 0.38, 0x454738);
+      for (const k of [3, 6, 9, 12]) mesh.beam(j[k], j[k + 2], 0.175, 0.18, 0x353931, 0, "pad");
+    }
+  }
+  for (const b of op.grenades) {
+    const t = time - b.at;
+    if (t < 0) continue;
+    if (t < b.flight) {
+      const u = t / b.flight;
+      mesh.add("ball", ...arc(b, u), 0.16, 0.19, 0.16, 0x353825, u * 14, 0, u * 9);
+      mesh.beam(arc(b, max(0, u - 0.04)), arc(b, u), 0.032, 0.032, 0xf6dca5, 8);
+    } else {
+      const [x, y, z] = b.to;
+      flashes.push({ time: b.at + b.flight, size: 0.89, y, points: [{ x, z }] });
+      shots.push({ pos: b.to, age: t - b.flight, at: b.at, id: "grenade" + b.side + b.key, sample: "cannon" });
+    }
+  }
+  const trails = [];
+  for (const e of op.fire) {
+    const { from, to, at } = e;
+    const age = time - at;
+    if (age < 0 || age > e.flight + (e.breach || e.rocket ? 2.45 : 0.9)) continue;
+    const point = (t) => from.map((v, i) => v + (to[i] - v) * t);
+    shots.push({ vehicle: e.vehicle, rocket: e.rocket, pos: from, age, at: at + "-" + e.id, mg: e.mg, id: e.id });
+    if (age < (e.close ? 0.081 : 0.059)) {
+      const k = e.vehicle ? 0.49 : e.close ? 0.24 : 0.176;
+      mesh.add("ball", ...from, k, k, k, 0xffbb60, 0, 0, 0, 7);
+      if (lights.length < 16) lights.push(...from, 1.2);
+    }
+    const dustAge = age - e.flight;
+    if (
+      !e.vehicle &&
+      !e.lethal &&
+      dustAge >= 0 &&
+      dustAge < 0.71 &&
+      cam.span < 213 &&
+      onScreen({ x: to[0], z: to[2] }, to[1], 3)
+    ) {
+      const snow = to[1] - height(to[0], to[2]) < 0.29;
+      const dir = Math.atan2(to[2] - from[2], to[0] - from[0]);
+      const seed = Math.floor(at * 571) + (Number(e.id) || 0) * 29;
+      for (let j = 0; j < 10; j++) {
+        const a = dir + sin(j * 26.7 + seed) * (snow ? 1.52 : 3.1);
+        const t = dustAge,
+          speed = 0.62 + 0.38 * cos(seed + j * 5.61);
+        const dist = t * (1.9 + speed) * speed;
+        const h = t * (0.96 + speed * (e.mg ? 4.71 : 3.42) - t * 4.86);
+        if (h < -0.08) continue;
+        const pos = [to[0] + dist * cos(a), to[1] + h, to[2] + dist * sin(a)];
+        const f = 1 - smoothstep(0.12, 0.7, t);
+        trails.push([...pos, (0.078 + 0.29 * t) * (0.68 + speed), f * 0.81, j + seed, snow ? 0.9 : 0.25]);
+        if (j < 5 && t < 0.39)
+          mesh.add("plate", ...pos, 0.041, 0.067, 0.039, snow ? 0x827260 : 0x9f8052, j, t * 12, seed, 8);
+      }
+    }
+    const u = age / e.flight,
+      thick = e.vehicle ? min(0.28, 0.071 + cam.span * 0.0008) : min(0.14, 0.021 + cam.span * 0.00055);
+    if (e.vehicle && e.hit && u >= 1) {
+      const [x, y, z] = to;
+      if (e.rocket || e.breach)
+        flashes.push({ time: at + e.flight, size: e.breach ? 1.5 : 0.85, y, points: [{ x, z }] });
+      shots.push({ pos: to, age: age - e.flight, at, id: "armour" + e.id, sample: e.breach ? "hull" : "metal" });
+    }
+    if (e.vehicle && u >= 1 && age - e.flight < 0.13 && e.hit) {
+      mesh.add("ball", ...to, 0.79, 0.72, 0.79, 0xffc465, 0, 0, 0, 7);
+      if (lights.length < 16) lights.push(...to, 3.8);
+    }
+    // Keep a brief streak and a puff at the strike, even at low frame rates.
+    if (e.close && age < e.flight + 0.115) {
+      const tip = min(1, u),
+        fade = 1 - max(0, age - e.flight) / 0.115;
+      mesh.beam(point(max(0, tip - 0.45 * fade)), point(tip), thick * fade, thick * fade, 0xffd385, 7);
+    } else if (u < 1) mesh.beam(point(max(0, u - 0.13)), point(u), thick, thick, 0xffb851, 7);
+  }
+  if (cam.attacker && cam.exposure && !cam.inbound) {
+    const source = convoyPoint(cam.attacker, op.fraction),
+      view = cam.view;
+    const cycle = time * 0.86,
+      f = cycle - Math.floor(cycle);
+    if (f < 0.21 && sin(Math.floor(cycle) * 71.43) > -0.4) {
+      const a = [source.x + cos(source.yaw) * 1.1, height(source.x, source.z) + 2.72, source.z - sin(source.yaw) * 1.1];
+      const target = view.center.map(
+        (v, i) => v + view.basis[6 + i] * cam.range + view.basis[i] * cam.span * 0.1 * sin(time * 1.35),
+      );
+      const interpolate = (t) => a.map((v, i) => v + (target[i] - v) * t);
+      mesh.beam(interpolate(max(0, f * 4.7 - 0.09)), interpolate(f * 4.7), 0.046, 0.046, 0xff8630, 7);
+      shots.unshift({ pos: a, age: f * 0.2, at: "drone" + Math.floor(cycle) });
+    }
+  }
+  const aircraft = flights(op, time);
+  if (op.storm) {
+    for (const site of op.storm.sites) {
+      if (!onScreen(site, height(site.x, site.z), 55)) continue;
+      drawBattery(site, op.incoming, mesh, height, time, trails, shots);
+      if (site.destroyed != null && time - site.destroyed < 77)
+        fires.push({ ...site, at: site.destroyed, wreck: true });
+    }
+    airCombat(op, mesh, aircraft, height, time, shots, trails, onScreen);
+    for (const e of op.blasts) {
+      const p = e.points[0];
+      flashes.push(e);
+      shots.push({
+        id: e.source + p.x,
+        at: e.time,
+        pos: [p.x, height(p.x, p.z) + 0.68, p.z],
+        age: time - e.time,
+        sample: e.source === "mortar" ? "cannon" : "hull",
+      });
+    }
+  }
+  for (const plane of aircraft) {
+    if (plane.heli || plane.fpv) continue;
+    const { x, z, yaw, scout, red, h } = plane,
+      y = height(x, z) + h;
+    const c = cos(yaw),
+      s = sin(yaw),
+      paint = red ? 0x574b42 : 0x465964;
+    const part = (u, v, w, d, r, offset = 0, col = paint) =>
+      mesh.add("pad", x + c * u + s * v, y + r, z - s * u + c * v, w, scout ? 0.23 : 0.57, d, col, yaw + offset);
+    if (scout) {
+      part(0, 0, 1.8, 0.72, 0);
+      part(0, 0, 0.37, 4.55, 0.18);
+      part(-0.84, 0, 0.3, 1.55, 0.09);
+    } else {
+      part(0, 0, 13, 1.53, 0);
+      part(2.3, 0, 3.8, 1.41, 0.63, 0, 0x243139);
+      for (const side of [-1, 1]) {
+        part(-0.65, 3 * side, 2.88, 6.6, 0, side * -0.42);
+        part(-4.9, 1.47 * side, 1.69, 2.78, 0.41, side * -0.43);
+        part(-3, 0.74 * side, 6.37, 1.08, -0.24, 0, 0x2e373c);
+        part(-6.3, 0.74 * side, 0.52, 0.78, -0.24, 0, 0xd58445);
+      }
+    }
+  }
+  for (const job of [op.incoming, op.shell, op.air]) {
+    if (!job || job.kind === "heli" || job.kind === "rockets") continue;
+    for (const [i, p] of job.points.entries()) {
+      const dt = job.at + i - time;
+      if (dt <= 0 || dt > 1.3 || dist(p) > range) continue;
+      const sign = job.red ? -1 : 1;
+      const point = (t) => [p.x + sign * 21 * t, height(p.x, p.z) + 77 * t, p.z - 14 * t];
+      if (dt < 0.74) mesh.beam(point(dt), point(dt + 0.053), 0.092, 0.092, 0xffd084, 7);
+      shots.push({ pos: point(0), age: 1.26 - dt, id: "incoming" + job.key + i, at: job.at + i, sample: "incoming" });
+    }
+  }
+  const sprites = bursts(
+    cam,
+    mesh,
+    flashes.length ? [...op.impacts, ...flashes] : op.impacts,
+    time,
+    lights,
+    fires,
+    height,
+    trails,
+  );
+  const plumes = [],
+    shadows = [];
+  // The fragment shader can shade sixteen scars. Preserve the ones
+  // nearest the lens even after another sector takes a rolling barrage.
+  const scars = op.impacts.flatMap((e) => e.points).filter((p) => dist(p) < 425);
+  scars.sort((a, b) => dist(a) - dist(b));
+  for (const p of scars.slice(0, 16)) marks.push(p.x, p.z, 3.42 + 0.45 * sin(p.x * 17));
+  for (let k = op.impacts.length - 1; k >= 0; k--) {
+    const e = op.impacts[k];
+    for (const [i, p] of e.points.entries()) {
+      if (dist(p) > Math.max(range, 425)) continue;
+      const { x, z } = p,
+        y = height(x, z),
+        age = time - e.time - i * 0.28;
+      if (age < 0) continue;
+      if (age > 0.15 && age < 9 && dist(p) < range && shadows.length < 24) {
+        const opacity = 0.73 * smoothstep(0.15, 1.1, age) * (1 - smoothstep(3, 9, age));
+        shadows.push(x + age * 2.85, z + age * 1.35, 5 + age * 2.3, opacity);
+      }
+      if (age >= 1.7 && age < 32 && dist(p) < range && plumes.length < 16) plumes.push(x, y, z, age);
+
+      if (dist(p) < range && onScreen(p, y, age < 1.5 ? 26 : 9)) {
+        for (let j = 0; j < (scale < 0.9 ? 10 : age > 3 && scale < 5 ? 21 : 82); j++) {
+          const a = j * 2.39 + x,
+            size = 0.045 + 0.38 * ((1 + cos(a * 233)) * 0.5) ** 4;
+          const radius = 2.86 + sin(a * 128) * 1.28 + ((1 + cos(a * 13.7281)) * 0.5) ** 1.68 * 10.56;
+          const t = min(1, age / (0.56 + 0.86 * (0.5 + 0.5 * cos(a * 71))));
+          const u = x + cos(a) * radius * t,
+            v = z + sin(a) * radius * t;
+          const lift = t * (1 - t) * (9 + 21 * (1 + sin(a * 53)));
+          mesh.add(
+            j % 3 ? "plate" : "box",
+            u,
+            height(u, v) + lift + 0.04 * size,
+            v,
+            size * 1.41,
+            size * 0.88,
+            size,
+            j % 3 ? 0x4e3f36 : 0x735b45,
+            a + 0.73 * t,
+            sin(a * 17 + t * 8),
+            cos(a * 11 + t * 4),
+          );
+        }
+      }
+    }
+  }
+  while (shadows.length < 24) shadows.push(0, 0, 1, 0);
+  while (plumes.length < 16) plumes.push(0, 0, 0, -1);
+  while (lights.length < 16) lights.push(0, 0, 0, 0);
+  return {
+    aircraft,
+    fires: fires.sort((a, b) => dist(a) - dist(b)),
+    plumes,
+    sprites,
+    shadows,
+    clock: time,
+    mesh: mesh.data,
+    shots,
+    closest,
+    engines: engines.sort((a, b) => dist(a) - dist(b)).slice(0, 4),
+    hullCount: nearHullCount,
+    hulls,
+    decks,
+    marks,
+    lights,
+    trails: op.trails,
+    scuffs: op.scuffs,
+    tick: op.time,
+    impacts: op.impacts,
+  };
+}

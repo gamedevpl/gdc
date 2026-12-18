@@ -15,6 +15,29 @@ export const CODEX_CATEGORIES = [
 
 export const CODEX_ENTRIES = [
   {
+    id: "winter-command",
+    number: 54,
+    accent: "#79decf",
+    category: "systems",
+    usesDigitKeys: true,
+    thumb: "thumbs/winter-command.jpg",
+    module: "./entries/winter-command/index.js",
+    title: { en: "Winter Command", pl: "Winter Command" },
+    kicker: { en: "COMMAND · #54", pl: "DOWODZENIE · #54" },
+    question: {
+      en: "Which five sectors will you hold at 15:00?",
+      pl: "Które pięć sektorów utrzymasz do 15:00?",
+    },
+    note: {
+      en: "Hold five sectors in D–I at 15:00, including three in D–G. Pause at F2. Press F, pick twelve rockets and mark the left trench beside the road. Press Enter, then 2. Infantry moves after the last wave. Tap the launcher alert to aim an available FPV. Confirm with Enter. On the map, defend (1) or assault (2) sends a platoon to empty ground.",
+      pl: "O 15:00 utrzymaj pięć sektorów od D do I, w tym trzy od D do G. Na pauzie w F2 wciśnij F, wybierz 12 rakiet i wskaż lewy okop przy drodze. Wciśnij Enter, potem 2. Piechota ruszy po salwie. Kliknij alarm o wyrzutni, by wycelować dostępnego drona FPV. Potwierdź Enterem. Na pustym polu obrona (1) lub szturm (2) wzywa pluton.",
+    },
+    hint: {
+      en: "C follow action · Home map · 1 defend · 2 assault · 3 reserves · F fire support and recon · Z cancel order · × abort support",
+      pl: "C śledź akcję · Home mapa · 1 broń · 2 szturm · 3 odwody · F wsparcie i zwiad · Z anuluj rozkaz · × odwołaj wsparcie",
+    },
+  },
+  {
     id: "sword-control",
     number: 53,
     accent: "#48e4e0",

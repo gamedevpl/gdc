@@ -4,7 +4,7 @@
 
 **Freeze a pose and compare foot positions.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/ik-foot-placement/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/ik-foot-placement/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/zf_NC2MWcvc) · [All 53 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/ik-foot-placement/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/ik-foot-placement/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/zf_NC2MWcvc) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

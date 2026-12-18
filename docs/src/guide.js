@@ -1,4 +1,4 @@
-import { lessons } from "./lessons.js?v=35";
+import { lessons } from "./lessons.js?v=36";
 
 // Keep progress with cached scenes. Only a user action changing the required
 // state can advance a step. Repaints, autoplay and opening a panel never do.

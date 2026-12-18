@@ -1,0 +1,279 @@
+import { obstruction } from "./sight.js";
+import { clamp, smoothstep } from "./gl-utils.js";
+const clips = ["wind", "diesel", "rifle", "cannon", "shell", "snow", "hull", "metal", "fire", "ramp", "incoming"];
+// An orthographic projection has no eye position. Put the listener just
+// behind the focal plane, along its normal, and back away on zoom-out.
+export function position(view, point) {
+  if (!view || !point) return { pan: 0, gain: 1, distance: 0, cutoff: 20000, send: 0, delay: 0 };
+  const { basis, center, half } = view;
+  const x = point[0] - center[0],
+    y = point[1] - center[1],
+    z = point[2] - center[2];
+  // Mix the optical feed with the airborne microphone. A zoomed-in
+  // target retains more local detail than a pass at map scale.
+  const eye = 0.42 + 0.85 * half[1] * Math.sqrt(view.magnification ?? 1);
+  const lateral = x * basis[0] + y * basis[1] + z * basis[2];
+  const distance = Math.hypot(x - eye * basis[6], y - eye * basis[7], z - eye * basis[8]);
+  const pan = clamp((1.34 * lateral) / Math.hypot(1.5, distance), -0.94, 0.94);
+  const gain = 1.18 / (1 + (distance / 5.3) ** 2) ** 0.53;
+  const cutoff = 1150 + 17200 / (1 + (distance / 11) ** 1.76);
+  const send = 0.045 + 0.34 * smoothstep(1.4, 15, distance);
+  return { pan, gain, distance, cutoff, send, delay: Math.min(0.085, distance / 343) };
+}
+
+export function createWinterAudio(host) {
+  let ctx,
+    view,
+    enabled = false,
+    field,
+    lastStep = -Infinity;
+  const rounds = new Map();
+  const samples = new Map(),
+    pending = new Map(),
+    active = new Set(),
+    beds = new Map(),
+    played = {};
+  // One pair of short, dark returns for the field. No feedback loop.
+  let reflections;
+  function returns() {
+    if (reflections) return reflections.input;
+    const input = ctx.createBiquadFilter(),
+      nodes = [input];
+    input.type = "lowpass";
+    input.frequency.value = 2650;
+    input.Q.value = -3;
+    for (const [seconds, pan] of [
+      [0.031, -0.83],
+      [0.071, 0.79],
+    ]) {
+      const delay = ctx.createDelay(0.1),
+        side = ctx.createStereoPanner();
+      delay.delayTime.value = seconds;
+      side.pan.value = pan;
+      input.connect(delay).connect(side).connect(host.getSfxBus());
+      nodes.push(delay, side);
+    }
+    reflections = { input, nodes };
+    return input;
+  }
+  function reset() {
+    rounds.clear();
+    lastStep = -Infinity;
+    beds.clear();
+    for (const voice of active) stop(voice);
+    for (const node of reflections?.nodes || []) node.disconnect();
+    reflections = null;
+  }
+  function stop(voice) {
+    const t = ctx.currentTime;
+    voice.gain.gain.setTargetAtTime(0, t, 0.008);
+    voice.send?.gain.setTargetAtTime(0, t, 0.008);
+    voice.source.stop(t + 0.04);
+    active.delete(voice);
+  }
+  function load(name, decoder) {
+    if (pending.has(name) || samples.has(name)) return;
+    const url = new URL("./audio/" + name + ".mp3", import.meta.url);
+    const task = fetch(url)
+      .then(async (response) => {
+        if (!response.ok) throw new Error(response.status);
+        const buffer = await decoder.decodeAudioData(await response.arrayBuffer());
+        samples.set(name, buffer);
+      })
+      .catch(() => {})
+      .finally(() => pending.delete(name));
+    pending.set(name, task);
+  }
+
+  function sync(paused) {
+    const on = host.getSfxOn() && host.isUnlocked() && !paused && !document.hidden;
+    if (enabled && !on) reset();
+    enabled = on;
+    if (!enabled) return;
+    ctx = host.getContext();
+    if (!pending.size && !samples.size) for (const name of clips) load(name, ctx);
+  }
+  // Follow camera moves even during the tail of an impact. Transients
+  // stay at their emission point while continuous engines move with the hull.
+  function place(voice, initial = false) {
+    const { gain, stereo, tone, send, point, level } = voice;
+    const pos = position(view, point),
+      t = ctx.currentTime;
+    function set(param, value) {
+      if (initial) param.value = value;
+      else param.setTargetAtTime(value, t, 0.032);
+    }
+    if (field && point && pos.distance < 180) {
+      const eye = view.center.map(
+        (v, k) => v + view.basis[k + 6] * Math.min(180, view.half[1] * 0.85 * Math.sqrt(view.magnification ?? 1)),
+      );
+      if (obstruction(point, eye, field, 0.55)) {
+        pos.gain *= 0.46;
+        pos.cutoff *= 0.38;
+      }
+    }
+    const amplitude = level * pos.gain;
+    set(gain.gain, amplitude);
+    set(stereo.pan, pos.pan);
+    if (tone) {
+      set(tone.frequency, Math.min(ctx.sampleRate * 0.46, pos.cutoff));
+      set(send.gain, amplitude * pos.send);
+    }
+    return pos.delay;
+  }
+  function start(name, point, level, rate = 1, loop = false) {
+    const buffer = samples.get(name);
+    if (!buffer || active.size >= 32) return;
+    const source = ctx.createBufferSource(),
+      gain = ctx.createGain(),
+      stereo = ctx.createStereoPanner();
+    source.buffer = buffer;
+    source.loop = loop;
+    source.playbackRate.value = rate;
+    const voice = { source, gain, stereo, point: point?.slice(), level: loop ? 0 : level };
+    if (point) {
+      // A point source has one position. Leave the wind in native stereo.
+      const tone = (voice.tone = ctx.createBiquadFilter()),
+        send = (voice.send = ctx.createGain());
+      tone.type = "lowpass";
+      tone.channelCount = 1;
+      tone.channelCountMode = "explicit";
+      tone.Q.value = -3;
+      source.connect(tone).connect(stereo);
+      tone.connect(send).connect(returns());
+    } else source.connect(stereo);
+    stereo.connect(gain).connect(host.getSfxBus());
+    const delay = place(voice, true);
+    active.add(voice);
+    source.onended = () => {
+      active.delete(voice);
+      for (const node of [source, voice.tone, voice.send, stereo, gain]) node?.disconnect();
+    };
+    source.start(ctx.currentTime + (loop ? 0 : delay));
+    played[name] = (played[name] || 0) + 1;
+    return voice;
+  }
+  function bed(name, point, level, rate = 1, slot = name) {
+    let voice = beds.get(slot);
+    if (level <= 0) {
+      if (voice) stop(voice);
+      beds.delete(slot);
+      return;
+    }
+    if (!voice) {
+      voice = start(name, point, level, rate, true);
+      if (!voice) return;
+      beds.set(slot, voice);
+    }
+    voice.point = point;
+    voice.level = level;
+    place(voice);
+    voice.source.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.06);
+  }
+
+  function airborne(camera, vehicles, height, shots, impactEvent, ground, trails, clock, aircraft = [], fires = []) {
+    field = ground;
+    view = camera;
+    if (!enabled) return;
+    for (const voice of active) if (!voice.source.loop) place(voice);
+    bed("wind", null, 0.076);
+    for (let i = 0; i < 4; i++) {
+      const car = vehicles[i];
+      const point = car ? [car.x, height(car.x, car.z) + 1, car.z] : camera.center;
+      bed("diesel", point, car ? 0.19 : 0, 0.89 + i * 0.067, "motor" + i);
+    }
+    const jet = aircraft.find((p) => !p.scout && !p.heli && !p.fpv);
+    // Blade pulses and the higher four-motor buzz follow the 3D emitters.
+    for (const type of ["heli", "fpv"]) {
+      const vehicle = aircraft
+        .filter((p) => p[type])
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x - camera.center[0], a.z - camera.center[2]) -
+            Math.hypot(b.x - camera.center[0], b.z - camera.center[2]),
+        )[0];
+      const fast = type === "fpv";
+      if (vehicle && !samples.has(type)) {
+        const buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate),
+          data = buf.getChannelData(0);
+        let air = 0;
+        for (let i = 0; i < data.length; i++) {
+          const t = (i / ctx.sampleRate) * Math.PI * 2;
+          air = air * 0.72 + (Math.random() - 0.5) * 0.49;
+          const pulse = (0.5 + 0.5 * Math.cos(t * 18)) ** 4;
+          data[i] = fast
+            ? 0.13 * Math.sin(t * 198 + Math.sin(t * 7)) +
+              0.13 * Math.sin(t * 213) +
+              0.07 * Math.sin(t * 403) +
+              0.22 * air
+            : (0.19 + 0.8 * pulse) * (0.46 * Math.sin(t * 74) + 0.26 * Math.sin(t * 112) + air * 0.7) +
+              0.13 * Math.sin(t * 35);
+        }
+        samples.set(type, buf);
+      }
+      bed(
+        type,
+        vehicle ? [vehicle.x, height(vehicle.x, vehicle.z) + vehicle.h, vehicle.z] : camera.center,
+        vehicle ? (fast ? 0.53 : 1.75) : 0,
+        fast ? 1 + 0.07 * Math.sin(clock * 4) : 1 + 0.04 * Math.cos(clock * 2),
+      );
+    }
+    bed("wind", jet ? [jet.x, height(jet.x, jet.z) + jet.h, jet.z] : camera.center, jet ? 1.7 : 0, 2.3, "flyby");
+    const burning = fires[0];
+    const flame = burning ? [burning.x, height(burning.x, burning.z) + 2.5, burning.z] : null;
+    bed("fire", flame, burning?.at != null ? 0.35 * (1 - smoothstep(39, 77, clock - burning.at)) : 0);
+    // Distant rifles must not exhaust the voices needed by the local fight.
+    const distanceTo = (point) => Math.hypot(point[0] - view.center[0], point[2] - view.center[2]);
+    for (const shot of shots) {
+      if (shot.age < 0 || distanceTo(shot.pos) > (shot.vehicle || shot.sample ? 540 : 265)) continue;
+      const prev = rounds.get(shot.id);
+      if (shot.age < 0.12 && shot.at !== prev?.at && (!prev || ctx.currentTime - prev.time > (shot.mg ? 0.071 : 0.2))) {
+        rounds.set(shot.id, { at: shot.at, time: ctx.currentTime });
+        if (shot.sample)
+          start(shot.sample, shot.pos, shot.sample === "incoming" ? 0.19 : 0.73, shot.sample === "metal" ? 1.22 : 1);
+        else if (shot.vehicle) start(shot.rocket ? "shell" : "cannon", shot.pos, 1.14, shot.rocket ? 1.1 : 1.45);
+        else start("rifle", shot.pos, shot.mg ? 1.64 : 2.1, shot.mg ? 0.81 : 1);
+      }
+    }
+    if (samples.size >= clips.length && clock > lastStep + 0.1 && view.half[1] < 36) {
+      for (let i = trails.length - 1; i >= 0; i--) {
+        const [x, z, , , at] = trails[i];
+        if (at < clock - 0.12) break;
+        if (at > clock || Math.hypot(x - camera.center[0], z - camera.center[2]) > 12) continue;
+        if (!samples.has("step")) {
+          const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.145), ctx.sampleRate),
+            data = b.getChannelData(0);
+          let grit = 0;
+          for (let j = 0; j < data.length; j++) {
+            const t = j / ctx.sampleRate;
+            grit = 0.76 * grit + (Math.random() - 0.5) * 0.49;
+            data[j] = grit * Math.sin(135 * t) ** 2 * Math.exp(-t * 27) + 0.14 * Math.sin(490 * t) * Math.exp(-t * 48);
+          }
+          samples.set("step", b);
+        }
+        start("step", [x, height(x, z) + 0.34, z], 0.41, 1 + 0.11 * Math.sin(at * 53));
+        lastStep = clock;
+        break;
+      }
+    }
+    if (impactEvent) {
+      const { point, serial } = impactEvent;
+      const pitch = 0.88 + 0.045 * ((serial * 3) % 5);
+      const blast = ["hull", "shell", "cannon"][serial % 3];
+      start(blast, point, blast === "hull" ? 0.9 : 0.78, pitch);
+      start("snow", point, 0.21, pitch);
+    }
+  }
+  return {
+    airborne,
+    reset,
+    sync,
+    debug: () => ({
+      enabled,
+      loaded: clips.filter((k) => samples.has(k)).length,
+      active: active.size,
+      loops: [...new Set([...beds.keys()].map((k) => (k.startsWith("motor") ? "diesel" : k)))],
+      played: { ...played },
+    }),
+  };
+}

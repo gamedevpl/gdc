@@ -4,7 +4,7 @@
 
 **Compare expanded tiles.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/astar/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/astar/?lang=pl) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7712035543835479335) · [All 53 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/astar/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/astar/?lang=pl) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7712035543835479335) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

@@ -1,9 +1,9 @@
 // Game Design Codex (GDC) shared application shell — sibling to FX Lab.
 // Fullscreen WebGL2 + 2D HUD, procedural Web Audio SFX/Music toggles, live keyboard/mouse gameplay, Follow-Cam & Shake!
-import { renderGuide, observe, resetGuide } from "./guide.js?v=35";
-import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=34";
+import { renderGuide, observe, resetGuide } from "./guide.js?v=36";
+import { CODEX_CATEGORIES, CODEX_ENTRIES, getEntryMeta } from "./catalog.js?v=35";
 import { clamp, cameraBasisFromOrbit, screenRayToPlaneY } from "./gl-utils.js";
-import { createAudioEngine } from "./audio.js?v=23";
+import { createAudioEngine } from "./audio.js?v=24";
 import { initSiteMenu } from "./site-menu.js";
 
 const $ = (id) => document.getElementById(id);
@@ -81,13 +81,20 @@ function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   const pw = Math.max(1, Math.round(cssW * dpr));
   const ph = Math.max(1, Math.round(cssH * dpr));
-  if (canvas.width !== pw || canvas.height !== ph) {
-    canvas.width = pw;
-    canvas.height = ph;
-  }
+  sizeScene(pw, ph);
   if (overlay.width !== pw || overlay.height !== ph) {
     overlay.width = pw;
     overlay.height = ph;
+  }
+}
+// Entries can scale the 3D surface independently of the overlay.
+function sizeScene(pw, ph) {
+  const scale = activeEntry?.renderScale?.(pw, ph) ?? 1;
+  const w = Math.max(1, Math.round(pw * scale));
+  const h = Math.max(1, Math.round(ph * scale));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
   }
 }
 window.addEventListener("resize", resize);
@@ -668,13 +675,14 @@ async function loadEntry(id, pushHistory = false) {
     if (!inst) {
       const mod = await import(`${meta.module}?v=34`);
       if (seq !== loadSeq) return;
-      inst = mod.createEntry(gl, { requestHudRefresh: renderHud, audio });
+      inst = mod.createEntry(gl, { requestHudRefresh: renderHud, audio, isPaused: () => paused });
       entryCache.set(meta.id, inst);
     }
     if (seq !== loadSeq) return;
 
     if (activeEntry && activeEntry !== inst) activeEntry.onDeactivate?.();
     activeEntry = inst;
+    sizeScene(overlay.width, overlay.height);
     document.querySelector(".card").scrollTop = 0;
     activeEntry.onActivate?.();
     applyEntryCam(inst.defaultCam);
@@ -919,7 +927,8 @@ loadEntry(initialId, false).then(() => {
     prev = now;
     if (activeEntry) {
       if (!paused) activeEntry.update(dt, keys, pointer);
-      if (overlay.width !== canvas.width || overlay.height !== canvas.height) {
+      if (activeEntry.renderScale) sizeScene(overlay.width, overlay.height);
+      else if (overlay.width !== canvas.width || overlay.height !== canvas.height) {
         overlay.width = canvas.width;
         overlay.height = canvas.height;
       }
