@@ -35,7 +35,16 @@ export function fittings(add, state) {
   const bounce = (age > 0 ? 0.27 * exp(-age * 4) * sin(age * 18) : 0) + (state.jolt || 0);
   const tilt = state.tilt || 0;
   let turning = false;
+  let hub = null;
   function part(shape, x, y, z, w, h, d, c, ry = 0, rz = 0, rx = 0, kind = 2, bayX = x) {
+    if (hub) {
+      const dx = x - hub.x,
+        dz = z - hub.z;
+      x = hub.x + dx * cos(hub.yaw) + dz * sin(hub.yaw);
+      z = hub.z - dx * sin(hub.yaw) + dz * cos(hub.yaw);
+      y += hub.lift;
+      ry += hub.yaw;
+    }
     if (turning && state.bearing) {
       const a = state.bearing,
         u = x - 0.34;
@@ -197,7 +206,19 @@ export function fittings(add, state) {
         box(2.966 + i * 0.069, 2.551, s * 0.095, 0.038, 0.074, 0.012, 0x13181a, 0, 0.06, 0, 10);
     turning = false;
   }
-  return { part, box, wheel, panel, turret, suspension };
+  function gear(x, s) {
+    if (state.hubs)
+      hub = {
+        x,
+        z: s * 1.14,
+        lift: state.hubs[x + ":" + s] ?? 0,
+        yaw: x > 0 ? (state.steer || 0) * (x > 1 ? 1 : 0.54) : 0,
+      };
+    suspension(x, s);
+    wheel(x, s);
+    hub = null;
+  }
+  return { part, box, wheel, panel, turret, suspension, gear };
 }
 
 // An eight-wheel carrier. Local +X is the nose, +Z the near side.
@@ -205,7 +226,7 @@ export function carrier(mesh, state) {
   const { age, ramp, sections } = state;
   const cut = sections?.size || 0;
   if (cut === BAY_COUNT) return;
-  const { part, box, wheel, panel, turret, suspension } = fittings(mesh.add, state);
+  const { part, box, panel, turret, gear } = fittings(mesh.add, state);
   if (cut) {
     // Torn deck, a hollow troop compartment, broken ribs and exposed gearbox.
     for (let i = 0; i < 4; i++)
@@ -313,8 +334,7 @@ export function carrier(mesh, state) {
         part("round", x, 0.65, s * 1.14, 0.42, 0.49, 0.42, 0x35312d, 0, 0, PI / 2);
         continue;
       }
-      suspension(x, s);
-      wheel(x, s);
+      gear(x, s);
     }
     if (!cut) box(-0.09, 1.225, s * 1.29, 6.26, 0.105, 0.36, trim);
     for (let i = 0; i < 7; i++) {

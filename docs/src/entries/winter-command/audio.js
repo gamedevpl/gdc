@@ -21,6 +21,20 @@ export function position(view, point) {
   return { pan, gain, distance, cutoff, send, delay: Math.min(0.085, distance / 343) };
 }
 
+// Closest point along a shot, measured in the plane under the drone.
+export function flyPast(shot, view) {
+  if (!shot.to || !shot.flight || view.half[1] > 40) return;
+  const [x, y, z] = shot.pos,
+    dx = shot.to[0] - x,
+    dz = shot.to[2] - z;
+  const d = dx * dx + dz * dz;
+  if (d < 36) return;
+  const u = ((view.center[0] - x) * dx + (view.center[2] - z) * dz) / d;
+  const age = shot.age - u * shot.flight;
+  if (u < 0.08 || u > 0.95 || age < 0 || age > 0.1) return;
+  const p = [x + u * dx, y + (shot.to[1] - y) * u, z + u * dz];
+  if (Math.hypot(view.center[0] - p[0], view.center[2] - p[2]) < 4.8) return p;
+}
 export function createWinterAudio(host) {
   let ctx,
     view,
@@ -171,12 +185,35 @@ export function createWinterAudio(host) {
     voice.source.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.06);
   }
 
+  function cue(name, point, rate) {
+    if (!samples.has(name)) {
+      const radio = name === "radio";
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * (radio ? 0.19 : 0.115)), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const t = i / ctx.sampleRate,
+          u = i / data.length;
+        const phase = 2 * Math.PI * t;
+        const hiss = Math.sin(i * 17.98) * Math.sin(i * 0.71061) * Math.sin(i * 0.395);
+        data[i] = radio
+          ? Math.sin(Math.PI * ((u * 2) % 1)) * (0.16 * Math.sin(phase * (u < 0.5 ? 730 : 1050)) + 0.07 * hiss)
+          : 0.36 * Math.sin(phase * (1940 - 850 * u)) * Math.sin(Math.PI * u) ** 2 + 0.84 * hiss * Math.exp(-52 * t);
+      }
+      samples.set(name, buf);
+    }
+    start(name, point, name === "radio" ? 0.33 : 1.04, rate);
+  }
   function airborne(camera, vehicles, height, shots, impactEvent, ground, trails, clock, aircraft = [], fires = []) {
     field = ground;
     view = camera;
     if (!enabled) return;
     for (const voice of active) if (!voice.source.loop) place(voice);
-    bed("wind", null, 0.076);
+    bed("wind", null, 0.076 + 0.067 * (ground?.combined?.snow || 0));
+    const call = ground?.combined?.log?.at(-1);
+    if (call && clock - call.time < 0.38 && call !== rounds.get("radio")) {
+      rounds.set("radio", call);
+      cue("radio", null, ["lostSector", "regroup", "denied"].includes(call.type) ? 0.74 : 1);
+    }
     for (let i = 0; i < 4; i++) {
       const car = vehicles[i];
       const point = car ? [car.x, height(car.x, car.z) + 1, car.z] : camera.center;
@@ -226,6 +263,14 @@ export function createWinterAudio(host) {
     const distanceTo = (point) => Math.hypot(point[0] - view.center[0], point[2] - view.center[2]);
     for (const shot of shots) {
       if (shot.age < 0 || distanceTo(shot.pos) > (shot.vehicle || shot.sample ? 540 : 265)) continue;
+      if (ground?.combined) {
+        const pass = flyPast(shot, view),
+          last = rounds.get("pass");
+        if (pass && shot.at !== last?.at && (!last || ctx.currentTime - last.time > 0.14)) {
+          rounds.set("pass", { at: shot.at, time: ctx.currentTime });
+          cue("pass", pass, shot.vehicle ? 0.69 : 1.03);
+        }
+      }
       const prev = rounds.get(shot.id);
       if (shot.age < 0.12 && shot.at !== prev?.at && (!prev || ctx.currentTime - prev.time > (shot.mg ? 0.071 : 0.2))) {
         rounds.set(shot.id, { at: shot.at, time: ctx.currentTime });

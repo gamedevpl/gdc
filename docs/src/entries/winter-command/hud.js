@@ -1,3 +1,4 @@
+import { canOrder, fieldOrders } from "./theatre.js";
 import { missions, heavy, symbols, remaining } from "./ordnance.js";
 import { report, spottedColumn } from "./dispatch-view.js";
 import { intel } from "./intelligence.js";
@@ -9,6 +10,43 @@ import { ready, delays, supportPattern, patrolTime } from "./support.js";
 import { loads, canLoad, fireDelay, dangerClose, onMap, stock, reload } from "./battery.js";
 
 const words = {
+  bridge: ["Zerwana przeprawa · opóźnienie do 36 s", "Bridge down · up to 36 s delay"],
+  bailout: ["Awaryjne opuszczenie pojazdów", "Emergency dismount"],
+  breakthrough: ["Operacja Przełamanie", "Operation Breakthrough"],
+  thermal: ["Termowizja drona · T · zbliż widok", "Thermal camera · T · zoom in"],
+  tank: ["Wyślij czołg", "Send a tank"],
+  truck: ["Zaopatrzenie i naprawy · +6 pocisków", "Supply and repair truck · +6 shells"],
+  screen: ["Zasłona dymna · 32 s", "Smoke screen · 32 s"],
+  dig: [
+    "Umocnij pozycję i rozstaw miny · wymaga piechoty w obronie",
+    "Dig in and lay mines · requires infantry holding ground",
+  ],
+  jam: ["Zakłócanie · osłoń obecny oddział na 42 s", "Jamming · protect a deployed unit for 42 s"],
+  kit: [
+    "3 · Czołg, zaopatrzenie, dym, miny i zakłócanie.  T · Termowizja",
+    "3 · Tank, supplies, smoke, mines and jamming.  T · Thermal camera",
+  ],
+  lastMinute: ["Ostatnia minuta", "Last minute"],
+  replay: ["Powtórka", "Replay"],
+  stopReplay: ["Wróć do wyniku", "Return to results"],
+  waitingReplay: ["Odtwarzanie rozkazów…", "Rebuilding battle…"],
+  treated: ["Opatrzeni", "Treated"],
+  regroups: ["Przegrupowania", "Regroups"],
+  regroup: ["Oddział pod ostrzałem · przegrupowanie", "Unit under fire · regrouping"],
+  delivered: ["Dostawa amunicji", "Ammunition delivered"],
+  intercepted: ["Przechwycono atak", "Attack intercepted"],
+  denied: ["Wróg przechwycił wsparcie", "Air support intercepted"],
+  repaired: ["Naprawa pojazdu", "Vehicle repaired"],
+  dug: ["Pozycja umocniona", "Position fortified"],
+  lostSector: ["Utracony sektor", "Sector lost"],
+  wreck: ["Wrak", "Wreck"],
+  disabled: ["Unieruchomiony", "Disabled"],
+  damaged: ["Uszkodzony", "Damaged"],
+  wrecks: ["Wraki", "Wrecks"],
+  hitReport: ["Skutki ostrzału", "Fire report"],
+  needHold: ["Brakuje sektorów w głębi frontu D–G", "Advance farther into D–G"],
+  needMore: ["Brakuje utrzymanych sektorów D–I", "Hold more sectors in D–I"],
+  secureFront: ["Utrzymano obie linie", "Both objectives secured"],
   start: ["Start", "Start"],
   plan: ["Wydaj rozkazy na pauzie", "Plan while paused"],
   storm: ["Operacja Burza", "Operation Storm"],
@@ -195,12 +233,12 @@ export function mountHud(host, dispatch) {
     const step = (symbol, title, key) => `<span>${icon(symbol)}${word(title)}<kbd>${key}</kbd></span>`;
     root.innerHTML = `<div class="briefing" hidden>
       <section aria-labelledby="wc-title">
-        <div class="call-sign">${icon("drone")}${op.storm ? word("storm") + " / " : ""}${word("origin")}</div>
+        <div class="call-sign">${icon("drone")}${op.storm ? word(op.combined ? "breakthrough" : "storm") + " / " : ""}${word("origin")}</div>
         <h1 id="wc-title">Winter Command</h1>
         <p>${word("objectiveShort")}</p>
         ${button("start", "play", "<strong>" + word("start") + "</strong>")}
         <div class="steps">${step("gun", "target", "F")}${step("fire", "fireNow", "Enter")}${step("push", "attackNow", "2")}${step("shield", "holdNow", "1")}</div>
-        <p>${word("tip")}</p>
+        <p>${word("tip")}</p>${op.combined ? "<small>" + word("kit") + "</small>" : ""}
         ${button("plan", "pause", word("plan"))}
       </section>
     </div><div class="top">
@@ -209,7 +247,7 @@ export function mountHud(host, dispatch) {
  ${button("rate", "speed", "<b></b>")}<div class="beacons"></div></div>
  <div class="plate">${button("pause") + button("reset") + button("sound") + button("help") + (document.getElementById("lang") ? button("lang", null, lang === "pl" ? "EN" : "PL") : "")}</div>
  </div>
- <div class="flight plate">${button("map") + button("director")}<div class="alt">${icon("drone")}<span></span><i></i><b></b></div>${button("plus") + button("minus")}</div>
+ <div class="flight plate">${button("map") + button("director") + (op.combined ? button("thermal") : "")}<div class="alt">${icon("drone")}<span></span><i></i><b></b></div>${button("plus") + button("minus")}</div>
 
  ${button("contact", "inspect", "<b></b>", "contact plate")}
  ${button("jump", "target", "<b></b>", "jump plate")}
@@ -227,6 +265,14 @@ export function mountHud(host, dispatch) {
      .map((kind) => button("abort-" + kind, symbols[kind], "<b></b>" + icon("close")))
      .join("")
  }</div>
+ ${
+   op.combined
+     ? `<div class="field-kit plate" hidden>${["tank", "truck", ...fieldOrders].map((k) => button(k, k, "<b></b>")).join("")}</div>
+ <div class="debrief plate" hidden><strong></strong><svg viewBox="0 0 320 60" aria-hidden="true"><path stroke="#52787b" stroke-dasharray="3 3" d="M0 22H320"/><polyline fill="none" stroke="#83f4dc" stroke-width="2"/><polyline fill="none" stroke="#ffca72" stroke-width="2"/></svg><span></span><small></small>
+ <div>${button("replay", "play", word("replay")) + button("lastMinute", "lastMinute", word("lastMinute")) + button("reset", "reset")}</div></div>
+ ${button("stopReplay", "close", word("stopReplay"), "leave-replay plate")}`
+     : ""
+ }
  <div class="rail"></div><div class="banner" role="status" hidden></div><div class="tip" hidden></div>`;
     tip = find(".tip");
     mode = null;
@@ -310,6 +356,48 @@ export function mountHud(host, dispatch) {
       root.classList.toggle("storm", !!op.storm);
     }
     root.classList.toggle("before-start", state.briefing);
+    root.classList.toggle("watching", !!state.replay);
+    if (op.combined) {
+      btn("stopReplay").hidden = !state.replay;
+      pressed(btn("thermal"), !!drone.thermal);
+      const debrief = find(".debrief");
+      debrief.hidden = !op.finished;
+      if (op.finished) {
+        const c = op.combined,
+          stats = c.stats;
+        text(
+          debrief.querySelector("strong"),
+          word(
+            state.pendingReplay
+              ? "waitingReplay"
+              : op.advanced < 3
+                ? "needHold"
+                : op.owned < goal
+                  ? "needMore"
+                  : "secureFront",
+          ),
+        );
+        const graph = debrief.querySelectorAll("polyline");
+        if (debrief.session !== op) {
+          debrief.session = op;
+          for (const [i, name] of ["held", "advanced"].entries())
+            graph[i].setAttribute(
+              "points",
+              c.history.map((p) => (320 * p.t) / op.time + "," + (57 - Math.min(8, p[name]) * 7)).join(" "),
+            );
+        }
+        text(debrief.querySelector("span"), "D–I  " + op.owned + "/5    ·    D–G  " + op.advanced + "/3");
+        text(
+          debrief.querySelector("small"),
+          [
+            word("treated") + " " + stats.treated + "/" + stats.wounded,
+            word("regroups") + " " + stats.regroups,
+            word("wrecks") + " " + op.wrecks.length,
+          ].join("  ·  "),
+        );
+        btn("replay").disabled = btn("lastMinute").disabled = state.pendingReplay;
+      }
+    }
     find(".briefing").hidden = !state.briefing;
     document.body.classList.toggle("winter-help", help);
     pressed(btn("help"), help);
@@ -528,8 +616,39 @@ export function mountHud(host, dispatch) {
         text(btn(id).querySelector("b"), v);
         label(btn(id), word(id) + " " + v);
       }
-      btn("withdraw").disabled = !(stats.line || stats.support);
+      btn("withdraw").disabled = !(stats.line || stats.support || stats.vehicles);
       message = selected + "   + " + clock(stats.travel);
+    }
+    if (op.combined) {
+      const kit = find(".field-kit");
+      kit.hidden = mode !== "units" || op.finished || help;
+      if (!kit.hidden) {
+        for (const role of ["tank", "truck"]) {
+          const b = btn(role);
+          b.disabled = !total(role) || !op.canArrive(selected);
+          text(b.querySelector("b"), total(role));
+        }
+        for (const id of fieldOrders) {
+          const b = btn(id),
+            left = op.combined.next[id] - op.time;
+          b.disabled = !canOrder(op, id, selected);
+          text(b.querySelector("b"), left > 0 ? left + "s" : "");
+        }
+      }
+      if (mode === "normal" && !op.finished && !help) {
+        const recent = op.combined.log?.findLast(
+          (e) => e.time >= op.time - 5 && e.key === selected && words[e.type] && e.type !== "withdraw",
+        );
+        const hit = op.impacts.findLast((e) => e.key === selected && op.time - e.time < 4 && e.armour?.length);
+        if (recent) message = selected + " · " + word(recent.type);
+        if (hit)
+          message =
+            selected +
+            " · " +
+            word("hitReport") +
+            " · " +
+            hit.armour.map((a) => (a.side === "blue" ? "◆ " : "◇ ") + word(a.result)).join(" / ");
+      }
     }
     const withdrawal = order.lastWithdrawal;
     if (mode === "normal" && withdrawal && op.time - withdrawal.time < 7 * Math.sqrt(op.rate)) {
@@ -604,7 +723,7 @@ export function mountHud(host, dispatch) {
         "/3";
       warn = op.phase === "lost";
     }
-    banner.hidden = !message;
+    banner.hidden = !message || !!state.replay;
     banner.classList.toggle("warn", warn);
     banner.classList.toggle("end", op.finished);
     text(banner, message);

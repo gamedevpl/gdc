@@ -1,3 +1,4 @@
+import { locate } from "./positions.js";
 import { missions, lastImpact, gunship } from "./ordnance.js";
 import { focus } from "./dispatch-view.js";
 import { smoothstep } from "./gl-utils.js";
@@ -53,6 +54,12 @@ export function watch(state, wall) {
     } else if (hit) {
       const p = hit.points[0];
       drone.fly([p.x, p.z], 49);
+    } else if (op.combined && contact) {
+      const helper = contact.members.findIndex((m) => m.tending === op.time);
+      const runner = contact.members.findIndex((m) => m.lowUntil > now || m.signalAt === op.time);
+      const a = locate(contact, helper >= 0 ? helper : runner >= 0 ? runner : 0, now);
+      if (a?.ready && (helper >= 0 || runner >= 0)) drone.fly([a.x, a.z], helper >= 0 ? 14 : 22);
+      else focus(op, drone, key, true);
     } else focus(op, drone, key, true);
     if (drone.flight) drone.flight.observe = true;
   }

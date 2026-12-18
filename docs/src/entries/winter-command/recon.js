@@ -2,6 +2,7 @@ import { smoothstep } from "./gl-utils.js";
 import { missions, remaining } from "./ordnance.js";
 import { arc } from "./assault.js";
 import { tactical, overview } from "./command-map.js";
+import { crossing, farm } from "./crossroads.js";
 import { clock } from "./operation.js";
 import { supportPattern, delays, flights, patrolTime, patrolRadius } from "./support.js";
 import { blastRadius, dangerClose } from "./battery.js";
@@ -43,7 +44,10 @@ function smoke(c, drone, x, y, z, size, time, heavy = false, alpha = 1) {
 function atmosphere(c, groups, op, drone, chimneys, time) {
   const scale = drone.height / drone.span;
   const at = op.time + op.fraction;
-  for (const p of chimneys) smoke(c, drone, ...p, time);
+  for (const p of chimneys) {
+    if (op.combined && Math.hypot(p[0] - farm.x, p[2] - farm.z) < 10) continue;
+    smoke(c, drone, ...p, time);
+  }
   for (const { cars, moving } of groups) {
     for (const p of cars) {
       if (
@@ -401,6 +405,54 @@ export function telemetry(c, state, groups, chimneys, time) {
   atmosphere(c, groups, op, cam, chimneys, time);
   if (overview(cam)) tactical(c, state, groups, time);
   else sections(c, op, cam, groups);
+  if (op.combined && cam.span > 107) {
+    const t = op.time + op.fraction,
+      field = op.combined;
+    c.save();
+    c.font = "bold 12px monospace";
+    if (cam.span < 1500 || op.selected === "G5") {
+      const wait = Math.max(0, Math.ceil(field.bridgeUntil - t));
+      const [x, y] = cam.screen(crossing.x, crossing.z);
+      c.save();
+      c.translate(x, y);
+      c.lineWidth = 2;
+      c.strokeStyle = wait ? warm : "#162e37";
+      c.beginPath();
+      for (const s of [-1, 1]) {
+        c.moveTo(-10, 6 * s);
+        c.lineTo(10, 6 * s);
+        c.moveTo(6 * s, -8);
+        c.lineTo(6 * s, 8);
+      }
+      c.stroke();
+      c.restore();
+      if (wait) label(c, x, y - 21, clock(wait), warm);
+    }
+    for (const p of field.works)
+      if (!p.broken) {
+        c.strokeStyle = cold;
+        c.lineWidth = 3;
+        const [x, y] = cam.screen(p.x, p.z);
+        c.beginPath();
+        c.moveTo(x - 3, y - 9);
+        c.lineTo(x - 8, y - 9);
+        c.lineTo(x - 8, y + 9);
+        c.lineTo(x - 3, y + 9);
+        c.stroke();
+      }
+    if (field.jammer?.until > t) {
+      const p = field.jammer;
+      c.strokeStyle = cold;
+      c.setLineDash([6, 5]);
+      c.lineWidth = 1.5;
+      ring(c, cam, p, 135);
+      c.stroke();
+      c.setLineDash([]);
+      const [x, y] = cam.screen(p.x, p.z);
+      label(c, x, y - 25, "⌁ " + clock(p.until - t), cold);
+    }
+    c.restore();
+  }
   for (const kind of missions(op)) if (op[kind]) reticle(c, state, op[kind], kind);
   for (const job of op.storm?.strikes ?? []) {
     if (job.kind === "mortar" && !job.red) continue;

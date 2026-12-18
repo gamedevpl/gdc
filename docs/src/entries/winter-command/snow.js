@@ -29,6 +29,28 @@ export function snow(gl) {
     ctx.fillRect(0, 0, size, size);
     ctx.scale(size / metres, size / metres);
     ctx.translate(40 - x, 40 - z);
+    if (frame.tracks) {
+      const last = new Map();
+      for (const [a, b, , at, side, id, index] of frame.tracks) {
+        if (at > frame.clock || Math.abs(x - a) > 76 || Math.abs(z - b) > 76) continue;
+        const key = side + id + "/" + index,
+          p = last.get(key);
+        last.set(key, [a, b, at]);
+        if (!p || at - p[2] > 2) continue;
+        const d = Math.hypot(a - p[0], b - p[1]);
+        if (d > 33 || d < 0.01) continue;
+        ctx.save();
+        ctx.translate(a, b);
+        ctx.rotate(Math.atan2(p[1] - b, p[0] - a));
+        ctx.globalAlpha = 0.38 * Math.max(0.2, 1 - (frame.clock - at) / 700);
+        ctx.fillStyle = "#aaa";
+        for (const s of [-1, 1]) {
+          ctx.fillRect(0, s * 1.12 - 0.2, d, 0.4);
+          for (let i = 0.1; i < d; i += 0.28) ctx.fillRect(i, s * 1.12 - 0.21, 0.095, 0.42);
+        }
+        ctx.restore();
+      }
+    }
     // Snow keeps a shallow scrape in the direction of the incoming shot.
     for (const mark of frame.scuffs) {
       if (Math.abs(x - mark.x) > 41 || Math.abs(z - mark.z) > 41 || mark.at > frame.clock) continue;

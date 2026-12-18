@@ -1,3 +1,7 @@
+import { cohesion } from "./cohesion.js";
+import { prepareArrival, nearParking } from "./arrival-planner.js";
+import { crossingHold } from "./crossroads.js";
+import { theatre, fieldTick, fieldOrder, fieldOrders, campaignTarget, recordTick, vehicleOnly } from "./theatre.js";
 import { armourFire, roadContact } from "./armour.js";
 import { dispatch, pendingOrder, resumePost, cancelOrder } from "./orders.js";
 import { groundFor } from "./navigation.js";
@@ -5,7 +9,7 @@ import { movement } from "./movement.js";
 import { traffic, releaseRoad, parkHere, approach, advancePath } from "./traffic.js";
 import { dismount, recall, advanceTeam, boardingPlan, pathTime } from "./positions.js";
 import { support, abort, requestSupport } from "./support.js";
-import { contact, resolveFire } from "./contact-fire.js";
+import { contact, resolveFire, artillery } from "./contact-fire.js";
 import {
   duration,
   keys,
@@ -13,7 +17,6 @@ import {
   travelSpeed,
   routes,
   eta,
-  roadPoint,
   convoyPoint,
   routeOf,
   leadGap,
@@ -38,11 +41,11 @@ function group(id, side, role) {
     id,
     side,
     role,
-    strength: unitSize[role],
+    strength: unitSize[role] ?? 1,
     to: null,
     position: 0,
     back: false,
-    seats: unitSize[role],
+    seats: unitSize[role] ?? 1,
     dead: [],
   };
 }
@@ -56,7 +59,9 @@ export const clock = (t) =>
   String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 
 export class Operation {
-  constructor({ storm = false } = {}) {
+  constructor({ storm = false, combined = false } = {}) {
+    if (combined) storm = true;
+    this.combined = combined ? theatre() : null;
     this.time = 0;
     this.sequence = 0;
     this.fraction = 0;
@@ -104,6 +109,8 @@ export class Operation {
       keys.map((k) => [k, { until: duration, threshold: 0.5, stance: "hold", control: 0, owner: null }]),
     );
     this.blue = Array.from({ length: 10 }, (_, i) => group(i, "blue", i < 8 ? "line" : "support"));
+    if (combined) groundFor(this.impacts).configure(this.combined);
+    if (combined) for (const role of ["tank", "truck"]) this.blue.push(group(this.blue.length, "blue", role));
     this.red = [];
     for (const k of ["F2", "H3", "G5", "G5", "G8"]) this.assign(k, "line");
     for (const k of ["E7", "G5", "F2", "F6", "G5"]) this.enemy(k);
@@ -170,6 +177,13 @@ export class Operation {
     g.driveDamage = {};
     g.maxSpeed = null;
     g.slot = slot;
+    if (this.combined) {
+      g.morale = 1;
+      g.lastCount = g.strength;
+      g.rallyUntil = 0;
+      g.delivered = false;
+      g.evacuate = false;
+    }
     g.route = null;
     g.leaving = null;
     if (!g.to) g.spent = [];
@@ -400,12 +414,21 @@ export class Operation {
     return this.finished ? null : pendingOrder(this, key);
   }
   command(type, key = this.selected, value) {
+    const c = this.combined;
+    const split = this.split;
+    const ok = this.applyCommand(type, key, value);
+    if (ok && c && type !== "select" && type !== "start")
+      c.actions.push({ t: this.time + this.fraction, type, key, value: structuredClone(value), split });
+    return ok;
+  }
+  applyCommand(type, key, value) {
     if (!keys.includes(key)) return false;
     if (type === "select") {
       this.selected = key;
       return true;
     }
     if (this.finished) return false;
+    if (this.combined && fieldOrders.includes(type)) return fieldOrder(this, type, key);
     const order = this.orders[key];
     const assigned = this.blue.filter((g) => active(g, key));
     switch (type) {
@@ -493,7 +516,8 @@ export class Operation {
       present: arrived.reduce((n, g) => n + onFoot(g), 0) + departing,
       departing,
       line: count(assigned.filter(line)),
-      support: count(assigned.filter((g) => !line(g))),
+      support: count(assigned.filter((g) => g.role === "support")),
+      vehicles: count(assigned.filter(vehicleOnly)),
       inbound: count(inbound),
       eta: next(inbound),
       next: first(inbound),
@@ -508,9 +532,12 @@ export class Operation {
     if (!this.running || !Number.isFinite(seconds) || seconds <= 0) return;
     this.fraction += seconds;
     while (this.fraction >= 1 - 1e-8 && this.running) {
-      this.fraction -= 1;
+      // Do not leak the unprocessed part of a long frame to the AI.
+      const remainder = this.fraction - 1;
+      this.fraction = this.combined ? 0 : remainder;
       resolveFire(this, this.time + 1);
       this.tick();
+      if (this.combined && this.running) this.fraction = Math.max(0, remainder);
       afterTick?.(this);
     }
     resolveFire(this, this.time + this.fraction);
@@ -540,7 +567,8 @@ export class Operation {
           Math.abs(5 - p.col) * 4
         );
       };
-      const target = front.slice().sort((a, b) => priority(a) - priority(b))[0];
+      const candidate = front.slice().sort((a, b) => priority(a) - priority(b))[0];
+      const target = this.combined && this.time >= 345 ? campaignTarget(this, candidate) : candidate;
       if (this.time + Math.ceil(routes[target].red.length / speed) + 45 < duration) this.enemy(target);
       this.nextWave = this.time + Math.max(46, 102 - this.owned * 8 - (this.advanced >= 3 ? 13 : 0));
       this.event("wave", target);
@@ -579,6 +607,7 @@ export class Operation {
           if (!g.to) continue;
         }
       }
+      if (this.combined && (g.bridgeHold = crossingHold(this, g))) continue;
       if (g.wait) {
         g.wait--;
         continue;
@@ -598,7 +627,15 @@ export class Operation {
           g.back = false;
         }
       } else if (g.position < road.length) {
-        const contactKey = encounters.get(g);
+        const stalled =
+          this.combined && Object.entries(g.driveDamage).some(([i, d]) => d.disabled && !g.lostCars.includes(+i));
+        const pointOfStop = stalled ? convoyPoint(g, 1) : null;
+        const contactKey = stalled ? cellAt([pointOfStop.x, pointOfStop.z]) : encounters.get(g);
+        if (stalled && !vehicleOnly(g)) {
+          g.evacuate = true;
+          this.combined.stats.bailouts++;
+          if (g.side === "blue") this.event("bailout", contactKey);
+        }
         if (contactKey) {
           const target = g.to;
           const d = Math.max(0, g.position - leadGap(g, g.position));
@@ -615,16 +652,7 @@ export class Operation {
           if (g.side === "blue" && contactKey !== target) this.blocked = { key: contactKey, target, time: this.time };
         } else {
           if (posts.length && this.intercept(g, road, posts)) continue;
-          if (
-            g.drive &&
-            g.position + travelSpeed(g) >= road.length &&
-            g.drive.frames.some((path, i) => {
-              const spot = roadPoint(g, 1, i),
-                actual = path.at(-1);
-              return Math.hypot(spot.x - actual.x, spot.z - actual.z) > (actual.stop ? 18 : 14);
-            })
-          )
-            continue;
+          if (g.position + travelSpeed(g) >= road.length && !nearParking(g)) continue;
           g.position = Math.min(road.length, g.position + travelSpeed(g));
         }
         if (g.position === routeOf(g).length) {
@@ -636,13 +664,16 @@ export class Operation {
             .filter((other) => other.to === g.to && other !== g && !other.back && other.members)
             .flatMap((other) => other.members.filter((_, i) => !other.dead.includes(i)).map((m) => m.path.at(-1).p));
           groundFor(this.impacts).park(g);
-          dismount(g, this.impacts, claimed);
+          if (vehicleOnly(g)) g.members = [];
+          else prepareArrival(this, g, claimed, () => dismount(g, this.impacts, claimed));
           if (g.side === "blue") this.event("arrival", g.to, g.strength);
         }
       }
     }
     traffic(this);
+    if (this.combined && (this.time >= 345 || this.combined.actions.length)) fieldTick(this, field, artillery);
     support(this);
+    if (this.combined && this.time >= 345) for (const g of this.forces) cohesion(this, g, field);
     const engagements = new Set(
       this.forces.filter((g) => g.to && g.members && (!g.back || g.boarding) && g.strength).map((g) => g.to),
     );
@@ -650,6 +681,7 @@ export class Operation {
       if (engagements.has(key) || this.orders[key].control || this.orders[key].owner) this.fight(key);
     armourFire(this);
     movement(this);
+    if (this.combined) recordTick(this);
     if (this.time >= duration) {
       this.fraction = 0;
       this.phase = this.owned >= goal && this.advanced >= 3 ? "won" : "lost";

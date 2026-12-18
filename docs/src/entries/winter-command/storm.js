@@ -162,8 +162,16 @@ export function raid(op, red, kind, delay, opening = false) {
     if (points.some((p) => !onMap([p.x, p.z])) || dangerClose(op, points, delay, ours, kind)) continue;
     const key = g.to;
     const prior = red ? op.lastStrike : op.storm.lastAid;
+    const plan = red && op.combined?.operation;
+    const support = plan && plan.stage !== "probe" && plan.primary === key ? 4 : 0;
+    const supply = red && g.role === "truck" && active ? 3 : 0;
     const score =
-      (active ? 4 : 0) + (key === prior ? -7 : 0) + sin(g.id * 7 + op.time * 0.61) + (g.role === "support" ? -1 : 0);
+      support +
+      supply +
+      (active ? 4 : 0) +
+      (key === prior ? -7 : 0) +
+      sin(g.id * 7 + op.time * 0.61) +
+      (g.role === "support" ? -1 : 0);
     choices.push({ score, job: { kind, x, z, key, red, at: op.time + delay, points } });
   }
   const pick = choices.sort((a, b) => b.score - a.score)[0];

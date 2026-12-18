@@ -1,3 +1,4 @@
+import { farmPoint } from "./crossroads.js";
 import { trenchSlot, trenchPath, nearTrench } from "./trench.js";
 import { groundFor, walkTo } from "./navigation.js";
 import { convoyPoint, distance } from "./routes.js";
@@ -62,14 +63,18 @@ function route(g, i, field, claimed) {
     if (g.to === "F2" && nearTrench(...middle, 7)) continue;
     to(middle, pace, 1.3 + ((n + j) % 2) * 2.4);
   }
-  to([gx, gz], pace);
+  if (field.combined && !field.farmLost && g.to === "G5" && index === 0) {
+    // One fireteam covers each approach from inside the farmhouse.
+    to(farmPoint(site.sign * 10, 0), pace);
+    to(farmPoint(site.sign * (0.7 + 1.2 * (j % 2)), j < 2 ? -2.8 : 2.8), pace);
+  } else to([gx, gz], pace);
   claimed.push(path.at(-1).p);
   const id = g.id * 32 + i + (g.side === "red" ? 512 : 0);
   return {
     id,
     path,
     walk,
-    start: 1.04 + seat * 0.56 + (floor(i / 8) * 1.37 + g.slot * 3.47),
+    start: g.evacuate ? 0.78 + seat * 0.39 : 1.04 + seat * 0.56 + (floor(i / 8) * 1.37 + g.slot * 3.47),
     sign: site.sign,
     post: index,
     home: index,
@@ -80,7 +85,8 @@ export function dismount(g, impacts = [], claimed = []) {
   const field = groundFor(impacts);
   g.members = Array.from({ length: g.seats }, (_, i) => ({ ...route(g, i, field, claimed), delay: 0, halt: false }));
 }
-const progress = (m, age, f) => min(m.walk, age - m.start - m.delay + (m.halt || m.yielding ? 0 : f));
+const progress = (m, age, f) =>
+  min(m.walk, age - m.start - m.delay + (m.halt || m.yielding ? 0 : f * (m.strideRate ?? 1)));
 // Use the path back to the ramp for both the ETA and departure. The
 // outward path includes stops and may have crossed the sector several times.
 export function boardingPlan(g, now, fraction, impacts) {
@@ -137,6 +143,7 @@ export function advanceTeam(g, now) {
       m.delay = now - g.arrived - m.start - m.walk;
     }
     if (m.halt || m.yielding) m.delay++;
+    else if (m.strideRate && !g.back) m.delay += 1 - m.strideRate;
     m.yielding = false;
     m.halt = !!m.shock && now < m.shock.start + m.shock.hold;
   }
@@ -196,12 +203,14 @@ export function planned(g, i, time) {
     const facing = rotate(m.aim.from, m.aim.dir, smoothstep(0, 0.24, aimAge));
     dir = rotate(dir, facing, aim);
   }
+  const pace = moving ? 1 - stop : 0;
+  const phase = (g.back ? 2 * m.returnFrom - t : t) * 12.7 + i + (settled ? 0.59 * sin(time * 1.75 + i) : 0);
+  const ramp = clamp((4.7 - (2.44 + t * 2.15)) / 1.38, 0, 1);
   const cover =
     m.braceUntil && !g.back
       ? smoothstep(0, 0.27, time - m.braceAt) * (1 - smoothstep(0, 0.32, time - m.braceUntil))
       : 0;
   const duck = max(cover, 1 - smoothstep(0.15, 1.14, t));
-  const pace = moving ? 1 - stop : 0;
   const brace = m.halt ? 1 : resting ? smoothstep(0, 0.27, min(t - start, end - t)) : stop;
   // Offset each lookout's brief rise above cover.
   const scan = sin(time * 0.95 + m.id * 37);
@@ -221,8 +230,23 @@ export function planned(g, i, time) {
   const lowReady = !rest
     ? 0
     : rest * smoothstep(-0.7, 0.73, sin(time * (0.39 + 0.074 * sin(m.id * 29)) + m.id * 4.137));
+  const wounded =
+    m.injury && !g.back
+      ? smoothstep(0, 0.35, time - m.injury.at) * (1 - smoothstep(-0.6, 0, time - m.injury.until))
+      : 0;
+  const crawl =
+    !g.back && m.lowUntil > time
+      ? smoothstep(0, 0.45, time - m.lowFrom) * (1 - smoothstep(-0.55, 0, time - m.lowUntil))
+      : 0;
+  const now = floor(time);
+  const aid = m.tending === now && !g.back ? sin(PI * (time - now)) : 0;
   return {
     id: m.id,
+    prone: max(crawl, wounded),
+    wounded,
+    aid,
+    reach: aid ? m.aidPoint : null,
+    signal: !aim && !g.back && m.signalAt === now ? sin(PI * (time - now)) : 0,
     lowReady,
     // Settle the stock before the next round in a burst.
     kick:
@@ -240,14 +264,14 @@ export function planned(g, i, time) {
     pace,
     kneel,
     scan: (1 - aim) * (0.17 + 0.16 * observe + 0.35 * rest) * sin(m.id * 13 + 1.3 * time),
-    phase: (g.back ? 2 * m.returnFrom - t : t) * 12.7 + i + (settled ? 0.59 * sin(time * 1.75 + i) : 0),
+    phase,
     stride: clamp(((Math.hypot(bx - ax, bz - az) / max(0.001, end - start)) * PI) / 25.4, 0.22, 0.46),
     settled,
     ready: t > 2.65,
     shock: m.shock,
     sight: m.aim && aimAge >= 0.21 && aimAge < 1 ? m.aim.target : null,
     post: m.post,
-    ramp: clamp((4.7 - (2.44 + t * 2.15)) / 1.38, 0, 1),
+    ramp,
   };
 }
 

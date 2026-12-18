@@ -1,3 +1,6 @@
+import { arrivalPlanner } from "./arrival-planner.js";
+import { playTo, restore, simulate } from "./replay.js";
+import { fieldOrders } from "./theatre.js";
 import { watch, manual } from "./director.js";
 import { missions, heavy } from "./ordnance.js";
 import { focus, report } from "./dispatch-view.js";
@@ -24,10 +27,71 @@ export function createEntry(gl, host) {
   function close() {
     Object.assign(state, { mode: "normal", target: null, hover: null, help: false, directions: false, failedUntil: 0 });
   }
+  const createWorker = () => new Worker(new URL("./replay-worker.js", import.meta.url), { type: "module" });
+  const planner = arrivalPlanner(createWorker);
+  let worker;
+  function cancelReplay() {
+    planner.stop();
+    worker?.terminate();
+    worker = null;
+    state.pendingReplay = false;
+    state.replay = null;
+  }
+  function replay(until) {
+    const original = state.op;
+    if (!original.combined || !original.finished || state.pendingReplay) return;
+    const actions = original.combined.actions;
+    state.pendingReplay = true;
+    const begin = (snapshot) => {
+      if (!state.pendingReplay || original !== state.op) return;
+      cancelReplay();
+      const { op, cursor } = restore(snapshot);
+      close();
+      state.op = op;
+      state.replay = { cursor, actions, original };
+      const drone = (state.drone = new Drone({}));
+      op.rate = 1;
+      op.command("select", actions[cursor - 1]?.key ?? "F2");
+      focus(op, drone, op.selected, true);
+      state.director = { next: op.time + 2, dwell: 0 };
+      lastBlast = op.impacts.length;
+      sound.reset();
+      if (host.isPaused()) document.getElementById("pauseBtn")?.click();
+    };
+    const local = () => {
+      if (!state.pendingReplay || original !== state.op) return;
+      worker?.terminate();
+      begin(simulate(actions, until));
+    };
+    try {
+      worker = createWorker();
+      worker.onmessage = (e) => begin(e.data);
+      worker.onerror = (e) => {
+        e.preventDefault();
+        local();
+      };
+      worker.postMessage({ actions, until });
+    } catch {
+      local();
+    }
+  }
+  function endReplay() {
+    state.op = state.replay.original;
+    state.director = null;
+    cancelReplay();
+    close();
+    sound.reset();
+    lastBlast = state.op.impacts.length;
+  }
   function reset(opening = false) {
+    cancelReplay();
     sound.reset();
     close();
-    const op = (state.op = new Operation({ storm: new URLSearchParams(location.search).get("battle") !== "classic" })),
+    const battle = new URLSearchParams(location.search).get("battle");
+    const op = (state.op = new Operation({
+        storm: battle !== "classic",
+        combined: battle !== "classic" && battle !== "storm",
+      })),
       drone = (state.drone = new Drone({}));
     op.command("select", "G5");
     op.command("start");
@@ -55,6 +119,34 @@ export function createEntry(gl, host) {
       const run = id === "start" || id === "pause";
       if (host.isPaused() === run) document.getElementById("pauseBtn")?.click();
       if (run || id === "plan" || id === "close") return;
+    }
+    if (id === "stopReplay" && state.replay) return endReplay();
+    if (
+      state.replay &&
+      ![
+        "plus",
+        "minus",
+        "thermal",
+        "map",
+        "rate",
+        "pause",
+        "sound",
+        "lang",
+        "inspect",
+        "reset",
+        "director",
+        "close",
+        "contact",
+        "jump",
+        "catalog",
+      ].includes(id)
+    )
+      return;
+    if (id === "replay" || id === "lastMinute")
+      return replay(id === "replay" ? Math.min(345, op.combined.actions[0]?.t ?? 345) : op.time - 60);
+    if (id === "thermal" && op.combined) {
+      drone.thermal = !drone.thermal;
+      return;
     }
     if (id === "director") {
       if (state.director) manual(state);
@@ -111,6 +203,12 @@ export function createEntry(gl, host) {
       return action(state.mode === "aim" ? "load" + loads[n] : ["hold", "push", "units"][n]);
     }
     if (op.finished) return;
+    if (op.combined && ["truck", "tank", ...fieldOrders].includes(id)) {
+      const ok = fieldOrders.includes(id) ? op.command(id, k) : op.command("add", k, id);
+      if (ok) close();
+      else state.failedUntil = performance.now() + 2400;
+      return;
+    }
     if (id === "split") {
       op.split = !op.split;
       state.directions = true;
@@ -192,8 +290,13 @@ export function createEntry(gl, host) {
     const { drone, op } = state;
     if (state.briefing || !op.running) return;
     time += dt;
+    if (!state.replay) planner.prepare(op, groundFor(op.impacts));
     const serial = drone.serial;
-    op.advance(dt * op.rate, () => drone.tick(op));
+    if (state.replay) {
+      const r = state.replay;
+      r.cursor = playTo(op, r.actions, r.cursor, op.time + op.fraction + dt * op.rate, () => drone.tick(op));
+      if (op.finished) return endReplay();
+    } else op.advance(dt * op.rate, () => drone.tick(op));
     if (drone.serial !== serial) {
       sound.reset();
       state.hover = null;
@@ -253,6 +356,7 @@ export function createEntry(gl, host) {
     previous = performance.now();
   }
   function onDeactivate() {
+    cancelReplay();
     controller?.abort();
     controller = null;
     state.drone.clear();
@@ -279,6 +383,17 @@ export function createEntry(gl, host) {
       scout: op.scout,
       incoming: op.incoming,
       briefing: state.briefing,
+      replay: !!state.replay,
+      plannedArrivals: planner.used(op),
+      thermal: !!drone.thermal,
+      combined: op.combined && {
+        ...op.combined.stats,
+        snow: op.combined.snow,
+        light: op.combined.light,
+        smoke: op.combined.smoke.length,
+        mines: op.combined.mines.filter((m) => !m.spent).length,
+        orders: op.combined.actions.length,
+      },
       director: !!state.director,
       storm: !!op.storm,
       rockets: op.rockets,
@@ -315,6 +430,7 @@ export function createEntry(gl, host) {
     };
   }
   const hotkeys = {
+    KeyT: "thermal",
     KeyC: "director",
     KeyF: "gun",
     Enter: "send",
@@ -337,7 +453,7 @@ export function createEntry(gl, host) {
     render,
     getDebugState,
     reset: () => reset(),
-    extraKeys: ["KeyP", "KeyC", "KeyZ", "Home", "Equal", "Minus", "Escape"],
+    extraKeys: ["KeyP", "KeyT", "KeyC", "KeyZ", "Home", "Equal", "Minus", "Escape"],
     onAction: action,
     getActions(lang) {
       return ["push", "hold"].map((id, i) => ({

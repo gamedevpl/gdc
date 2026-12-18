@@ -18,6 +18,7 @@ import {
   SPECULAR,
   CONTACT,
 } from "./shaders.js";
+import { isFarm, crossing, farm } from "./crossroads.js";
 import { standingBuildings } from "./damage.js";
 import { groundFor } from "./navigation.js";
 import { damaged } from "./fieldworks.js";
@@ -47,6 +48,7 @@ uniform sampler2DShadow uShadow;
 uniform mat3 uSun;
 uniform vec3 uCenter;
 uniform float uSpan,uTime;
+uniform float uThermal,uMoving,uCombined;
 uniform vec4 uRoad[8];
 out vec4 color;
 float hash(vec2 p){
@@ -180,6 +182,29 @@ void main(){
     albedo=mix(albedo,vec3(.31,.27,.25)*(.25+.68*rough+.83*scree.b),crustBreak);
     n=normalize(n+vec3(scree.r-.5,0.,scree.g-.5)*crustBreak);
     ao*=1.-.33*scar;
+    if(uCombined>.5){
+      vec2 rel=xz-vec2(${crossing.x.toFixed(5)},${crossing.z.toFixed(5)});
+      mat2 rot=mat2(${Math.cos(crossing.yaw)},${Math.sin(crossing.yaw)},${-Math.sin(crossing.yaw)},${Math.cos(crossing.yaw)});
+      vec2 river=rot*rel;
+      if(abs(river.x)<16.&&abs(river.y)<112.){
+        float along=abs(river.y);
+        float bend=1.6*sin(.08*river.y)+.07*river.y;
+        float bank=abs(river.x-bend)+2.*(rough-.5)+.78*(scree.b-.5);
+        float mask=(1.-smoothstep(4.55,6.45,bank))*(1.-smoothstep(65.,108.,along));
+        vec3 ice=mix(vec3(.20,.35,.40),vec3(.69,.8,.83),smoothstep(.15,.83,rough*.73+variation*.12+.1*grain.r));
+        ice+=vec3(.13)*smoothstep(3.,6.,bank)+.05*scree;
+        albedo=mix(albedo,ice,mask*(1.-scar));
+      }
+      vec2 barn=xz-vec2(${farm.x.toFixed(4)},${farm.z.toFixed(4)});
+      vec2 floorUV=mat2(${farm.c},${farm.s},${-farm.s},${farm.c})*barn;
+      if(abs(floorUV.x)<${(farm.w * 0.5).toFixed(4)}&&abs(floorUV.y)<${(farm.d * 0.5).toFixed(4)}){
+        float plank=floor(floorUV.x*3.1);
+        float stain=noise(vec2(floorUV.x*54.,floorUV.y*1.7));
+        float seam=smoothstep(.02,.07,abs(fract(floorUV.x*3.1)-.5));
+        vec3 boards=vec3(.46,.345,.258)*(.5+.32*hash(vec2(plank,31.))+.4*stain)*(.65+.35*seam);
+        albedo=mix(albedo,boards,(1.-scar)*(.88+.12*grain.g));
+      }
+    }
     // Worn boards and muddy verges are part of the cut itself.
     vec2 local=xz-vec2(${sectors.F2.at[0]}.,${sectors.F2.at[1]}.);
     if(abs(local.x)<44.&&abs(local.y)<135.){
@@ -251,6 +276,14 @@ void main(){
  float haze=smoothstep(100.,1800.,max(border.x,border.y));
  float mist=noise(xz*.0023+uTime*.012)+.5*noise(xz*.008);
  rgb=mix(rgb,vec3(.57,.65,.71)+.11*mist,haze);
+ if(uThermal>.5){
+   float base=dot(rgb,vec3(.21,.72,.07));
+   float heat=max(max(emit.r,emit.g),emit.b);
+   float value=.06+.31*base+heat;
+   if(uMoving>.5 && (kind==0.||kind==1.||kind==6.||kind==12.||kind==15.||kind==2.||kind==9.))
+     value+=.53;
+   rgb=vec3(.84,.96,1.)*value+smoothstep(.68,1.,value)*vec3(.16,.04,0.);
+ }
  color=vec4(rgb,1.);
 }`;
 const finish = `#version 300 es
@@ -263,6 +296,7 @@ uniform vec2 uPx;
 ${CONTACT("24000.")}
 uniform vec2 pixel;
 uniform float time,signal,optical;
+uniform vec3 uWeather;
 uniform mat3 uBasis;
 uniform vec3 uCenter;
 uniform vec2 uHalf;
@@ -353,6 +387,22 @@ void main(){
    }
    rgb=mix(rgb,low/6.,optical*.16);
    rgb=mix(rgb,vec3(.69,.75,.80),optical*.043)+(g-.5)*optical*.032;
+ }
+ if(uWeather.z<.5){
+   rgb*=mix(vec3(.44,.55,.77),vec3(1.),uWeather.y);
+   rgb+=max(vec3(0.),rgb-.52)*.36*(1.-uWeather.y);
+ }
+ float storm=uWeather.x*(1.-smoothstep(.45,1.3,uMetres));
+ if(storm>.001){
+   rgb=mix(rgb,vec3(.78,.83,.88),.17*storm);
+   for(int i=0;i<3;i++){
+     float layer=float(i);
+     vec2 cell=gl_FragCoord.xy/(19.+layer*14.)-time*vec2(4.+layer,-2.1-.6*layer);
+     vec2 center=vec2(grain(floor(cell)),grain(floor(cell)+19.71))*.7+.15;
+     vec2 delta=fract(cell)-center;
+     float flake=length(vec2(delta.x-.45*delta.y,delta.y*2.+delta.x));
+     rgb+=vec3(.31*storm*(1.-smoothstep(.01,.105,flake)));
+   }
  }
  // Compress bright cores without clipping the orange penumbra to white.
  vec3 high=max(vec3(0.),rgb-.85);
@@ -698,7 +748,11 @@ export function aerial(gl) {
       fallUntil = fallen.length ? Math.max(...fallen.map((f) => f.start + 0.8 * Math.sqrt(f.tree[3]))) : 0;
       if (!fallUntil) timber.upload({});
       ruins.upload(groundField.damage.scraps, gl.STATIC_DRAW);
-      buildings = standingBuildings(land, groundField.damage);
+      const farm = groundField.combined && land.lots.find((p) => isFarm(p[4]))?.[4];
+      buildings = standingBuildings(
+        land,
+        farm ? { broken: new Set([...groundField.damage.broken, farm]) } : groundField.damage,
+      );
       defences = damaged(land.cover, dynamic.impacts, groundField.height);
     }
     if (area !== next || change) {
@@ -760,6 +814,9 @@ export function aerial(gl) {
         gl.uniformMatrix3fv(p.uSun, false, sun);
         gl.uniform1f(p.uSpan, range);
         gl.uniform1f(p.uTime, time);
+        gl.uniform1f(p.uThermal, cam.thermal && cam.span < 650 ? 1 : 0);
+        gl.uniform1f(p.uMoving, 0);
+        gl.uniform1f(p.uCombined, groundField.combined ? 1 : 0);
         gl.uniform4fv(p.uRoad, nearbyRoads(cam.x, cam.z));
         bind(0, texture);
         gl.uniform1i(p.uGround, 0);
@@ -788,6 +845,7 @@ export function aerial(gl) {
         trees.draw();
         timber.draw();
       }
+      if (dst.color) gl.uniform1f(p.uMoving, 1);
       if (!cacheMap || onlyMoving) moving.draw();
     }
     // A stationary tactical camera can reuse the static colour and depth.
@@ -828,7 +886,8 @@ export function aerial(gl) {
     gl.uniform3fv(post.uCenter, view.center);
     gl.uniformMatrix3fv(post.uBasis, false, view.basis);
     gl.uniform2fv(post.uHalf, view.half);
-    gl.uniform1f(post.time, time);
+    gl.uniform1f(post.time, dynamic.snow ? dynamic.clock : time);
+    gl.uniform3f(post.uWeather, dynamic.snow ?? 0, dynamic.light ?? 1, cam.thermal && cam.span < 650 ? 1 : 0);
     gl.uniform1f(post.signal, cam.signal);
     gl.uniform1f(post.optical, Math.min(1, Math.log2(cam.magnification) / 4));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

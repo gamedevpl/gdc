@@ -24,12 +24,27 @@ function piecesFor(p) {
   pieces.set(p, list);
   return list;
 }
-export function flyingParts(mesh, p, age, height) {
-  for (const { local, x, y, z, up, speed, angle, rest, startX, startZ } of piecesFor(p)) {
+// Trace the arc against walls rather than displacing it with the ground
+// below. Resting pieces keep their impact position when the camera moves.
+export function flightLimit(piece, field, flight) {
+  if (piece.limit != null) return piece.limit;
+  const { startX: x, startZ: z, y, up, speed, angle } = piece;
+  const base = field.height(x, z);
+  for (let t = 0.18; t < flight; t += 0.04) {
+    const a = x + Math.cos(angle) * speed * t,
+      b = z + Math.sin(angle) * speed * t;
+    if (field.top(a, b) > base + y + t * (up - 4.905 * t) - 0.15) return (piece.limit = t - 0.04);
+  }
+  return (piece.limit = Infinity);
+}
+export function flyingParts(mesh, p, age, height, field) {
+  for (const piece of piecesFor(p)) {
+    const { local, x, y, z, up, speed, angle, rest, startX, startZ } = piece;
     const flight = (up + Math.sqrt(up * up + 19.62 * (y - rest))) / 9.81;
     const after = max(0, age - flight),
       t = min(flight, age);
-    const travel = speed * (t + 0.43 * (1 - exp(-after * 1.72)));
+    const travel =
+      speed * min(field ? flightLimit(piece, field, flight) : Infinity, t + 0.43 * (1 - exp(-after * 1.72)));
     const wx = startX + cos(angle) * travel,
       wz = startZ + sin(angle) * travel;
     const bounce = after < 0.52 ? 4.905 * after * (0.52 - after) : 0;

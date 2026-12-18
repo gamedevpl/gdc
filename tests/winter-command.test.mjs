@@ -1,3 +1,10 @@
+import { playTo, simulate, checkpoint, restore } from "../docs/src/entries/winter-command/replay.js";
+import { canOrder, fieldTick, winch } from "../docs/src/entries/winter-command/theatre.js";
+import { arrivalPlanner, predict } from "../docs/src/entries/winter-command/arrival-planner.js";
+import { farm, farmPoint, crossing, crossingHold } from "../docs/src/entries/winter-command/crossroads.js";
+import { chassis, runningGear } from "../docs/src/entries/winter-command/motor-pool.js";
+import { flyPast } from "../docs/src/entries/winter-command/audio.js";
+import { flightLimit } from "../docs/src/entries/winter-command/wreckage.js";
 import { flights } from "../docs/src/entries/winter-command/support.js";
 import { arc, liftAt } from "../docs/src/entries/winter-command/assault.js";
 import { report, focus, spottedColumn } from "../docs/src/entries/winter-command/dispatch-view.js";
@@ -2018,4 +2025,135 @@ test("under fire, a runner finds real shelter and a teammate stops to fire witho
     op.advance(0.03);
   }
   assert.ok(shelter && cover && withheld);
+});
+
+test("combined arms: field orders, jamming and smoke affect the battlefield", () => {
+  const op = new Operation({ combined: true });
+  assert.equal(op.command("dig", "G5"), false);
+  op.command("start");
+  op.advance(345);
+  const field = groundFor(op.impacts);
+  assert.ok(op.command("screen", "F2"));
+  assert.ok(!op.command("screen", "G5"));
+  assert.ok(canOrder(op, "dig", "G5"));
+  assert.ok(op.command("dig", "G5"));
+  assert.ok(op.command("jam", "G5"));
+  op.incoming = { red: true, kind: "air", key: "G5", x: 3220, z: 2010, at: 349, points: [] };
+  op.advance(4);
+  assert.equal(op.incoming, null);
+  assert.equal(op.combined.stats.intercepts, 1);
+  assert.ok(op.storm.exits.some((e) => e.screened));
+  const [x, z] = sectors.F2.at;
+  const y = field.height(x, z) + 1;
+  assert.ok(smokeBetween([x - 33, y, z], [x, y, z], field));
+  op.advance(8);
+  assert.equal(op.combined.mines.length, 5);
+  const wall = op.combined.works[0];
+  assert.ok(field.blocked(wall.x, wall.z));
+  artillery(op, "G5", wall);
+  op.advance(1);
+  assert.ok(wall.broken);
+  op.advance(22);
+  assert.equal(op.combined.smoke.length, 0);
+});
+test("combined arms: the G5 farmhouse has doorways and a strike closes the crossing", () => {
+  const op = new Operation({ combined: true }),
+    field = groundFor(op.impacts);
+  const [x, z] = farmPoint(0, 0);
+  assert.equal(field.blocked(x, z), false);
+  assert.ok(field.blocked(...farmPoint(farm.w / 2, farm.d * 0.32)));
+  assert.equal(field.blocked(...farmPoint(farm.w / 2, 0)), false);
+  op.command("start");
+  artillery(op, "G5", { x, z });
+  artillery(op, "G5", crossing);
+  fieldTick(op, field, artillery);
+  assert.ok(field.farmLost);
+  assert.ok(op.combined.burns.some((b) => b.x === x));
+  const g = {
+    to: "G5",
+    position: 100,
+    strength: 1,
+    drive: { to: "G5", at: 100, frames: [[{ ...crossing, x: crossing.x + 20 }]] },
+  };
+  assert.ok(crossingHold(op, g));
+  assert.equal(op.combined.bridgeUntil, 36);
+  g.role = "truck";
+  assert.ok(crossingHold(op, g));
+  assert.equal(op.combined.bridgeUntil, 9);
+  op.time = 9;
+  assert.equal(crossingHold(op, g), false);
+});
+test("combined arms: suspension, near misses, wall collision and recovery depend on geometry", () => {
+  const p = { x: 0, z: 0, yaw: 0, speed: 5 };
+  const tilt = chassis(p, (x, z) => 0.16 * z + (x > 2 && z > 0 ? 0.31 : 0));
+  assert.equal(Object.keys(tilt.hubs).length, 8);
+  assert.ok(tilt.tilt > 0.1 && tilt.hubs["2.18:1"] > 0.05);
+  const steering = runningGear([p, { ...p, x: 1, yaw: 0.22 }], 0.4);
+  assert.ok(steering.steer > 0);
+  const shot = { pos: [-10, 1, 1], to: [10, 1, 1], flight: 0.1, age: 0.05 };
+  const view = { center: [0, 0, 0], half: [20, 10] };
+  assert.deepEqual(flyPast(shot, view), [0, 1, 1]);
+  assert.equal(flyPast(shot, { ...view, half: [500, 300] }), undefined);
+  assert.ok(
+    flightLimit(
+      { startX: 0, startZ: 0, y: 1, up: 2, speed: 10, angle: 0 },
+      { height: () => 0, top: (x) => (x > 3 ? 5 : 0) },
+      0.8,
+    ) < 0.4,
+  );
+  const parked = (x) => ({
+    to: "G5",
+    position: 30,
+    members: [],
+    drive: { at: 30, to: "G5", frames: [[{ x, z: 0, yaw: 0 }]] },
+  });
+  const op = new Operation({ combined: true }),
+    hull = parked(10);
+  assert.equal(winch(op, { blocked: () => true }, parked(30), hull, 0), false);
+  assert.ok(winch(op, { blocked: () => false }, parked(30), hull, 0));
+  assert.equal(convoyPoint(hull, 1).x, 11.6);
+});
+test("combined arms: live worker routes and replay agree through a full battle", () => {
+  const op = new Operation({ combined: true });
+  op.command("start");
+  op.advance(345);
+  for (const role of ["tank", "truck"]) assert.ok(op.command("add", "G5", role));
+  assert.ok(!op.command("add", "F2", "truck"));
+  op.command("screen", "F2");
+  op.command("dig", "G5");
+  op.command("rockets", "F2", { x: 2589, z: 783 });
+  op.command("objective", "F2", "push");
+  for (const key of ["G4", "H2", "I7"]) op.command("objective", key, "hold");
+  for (const key of ["G5", "F2"]) op.command("add", key, "support");
+  const planner = arrivalPlanner(() => ({
+    postMessage(msg) {
+      this.onmessage({ data: predict(restore(structuredClone(msg)).op) });
+    },
+    terminate() {},
+  }));
+  let snowfall = 0;
+  const stages = new Set();
+  while (!op.finished) {
+    planner.prepare(op, groundFor(op.impacts));
+    op.advance(0.25);
+    op.advance(0.75);
+    snowfall = Math.max(snowfall, op.combined.snow);
+    if (op.combined.operation) stages.add(op.combined.operation.stage);
+  }
+  assert.ok(planner.used(op) > 0);
+  assert.ok(snowfall === 1 && op.combined.light < 0.4);
+  assert.ok(stages.has("attack") && stages.has("reserve"));
+  assert.ok(op.combined.tracks.length > 100);
+  const stats = op.combined.stats;
+  assert.ok(stats.wounded && stats.treated && stats.crawls && stats.regroups);
+  assert.ok(stats.deliveries && stats.repairs && stats.mineHits);
+  const actions = op.combined.actions;
+  const snapshot = structuredClone(checkpoint(simulate(actions, 840)));
+  const { op: r, cursor } = restore(snapshot);
+  playTo(r, actions, cursor, 900);
+  assert.deepEqual(r.combined.history, op.combined.history);
+  assert.deepEqual(r.combined.stats, stats);
+  assert.deepEqual(r.wrecks, op.wrecks);
+  assert.equal(r.phase, op.phase);
+  assert.equal(op.phase, "won");
 });

@@ -1,4 +1,4 @@
-# Winter Command · Burza · #54
+# Winter Command · Przełamanie · #54
 
 [Open the lab](https://gamedevpl.github.io/gdc/winter-command/) · [All 54 GDC mini-games](https://gamedevpl.github.io/gdc/)
 
@@ -6,9 +6,25 @@
 
 **Hold five sectors in D–I at 15:00, including at least three in D–G.** The 12 × 9 grid covers six by four kilometres. All 108 sectors take orders. The 54 in columns D through I count toward the objective. Occupation requires dismounted infantry. The central **Start** button, Enter, P or Space launches the action at 05:45 on the F2 ramp. Use **Plan while paused** to mark a target and order an assault before anyone moves. Press P or Space to resume. The camera follows the dismount, then an escort helicopter attacking the far side of the road. Move the camera at any time to take over. Reset for the first convoys at 00:00.
 
-### Burza
+### Przełamanie / Breakthrough
 
-The lab opens with the expanded battle. Add `&battle=classic` to the language URL for the original scenario. For a headless match use `new Operation({ storm: true })`. The no-argument constructor retains the classic simulation for comparison.
+The default battle starts on the F2 ramp. Pause, mark the western trench with rockets, then order an assault. Watch the D–G counter while you move reserves on the map. A tank can suppress defenders but only infantry hold a sector. The red force probes one approach, attacks another and chooses where to commit its reserve as the front changes.
+
+Open reserves with **3** or the truck icon. The upper row sends one tank or a repair truck from headquarters, lays a smoke screen, fortifies a position or jams an incoming air attack. The truck carries up to six replacement shells, repairs surviving hulls in its sector and can winch a disabled vehicle over a short clear stretch. A disabled convoy can dismount early. A support platoon can intercept aircraft. Enemy batteries can interrupt FPV and scout missions.
+
+| Order | Availability | Effect |
+| --- | --- | --- |
+| Smoke | Every 65 s | A moving screen obscures both sides for 32 s. |
+| Fortify | Every 74 s | Keep infantry in place on defence for 12 s to build a barricade and lay five mines. Explosions can clear the position. |
+| Jam | Every 90 s | Protect a sector with deployed troops from air attacks for 42 s. |
+
+In **G5**, zoom in on the western farmhouse to see the firing positions. The roof opens for inspection. A strike on the eastern bridge can hold up approaching convoys for up to 36 seconds. A supply truck at the crossing shortens the repair. During the snowstorm and at dusk, press **T** or tap the eye for a thermal view. This changes the drone display only. Troops still need a clear line of sight.
+
+At the end, the graph tracks sectors held in D–I and the subset in D–G. Casualty and wreck counts cover both sides. Replay the orders from the opening or just the final minute. The camera remains free. The replay stays in memory until reset. It records player commands, so camera motion and frame timing can differ.
+
+Use `?battle=storm` for Burza or `?battle=classic` for the original scenario. For headless simulation use `new Operation({ combined: true })`, `new Operation({ storm: true })` or `new Operation()` respectively. The simulation uses one-second decisions and continuous movement and shot times. A module worker predicts dismount routes and reconstructs replays. The live simulation computes missing or invalidated routes itself. Run `node --test tests/winter-command.test.mjs` from the repository root.
+
+### Burza
 
 Press **C** to toggle automatic observation. While active, the [director](director.js) moves the drone **and selects the sector** at the next attack or engagement. It issues no orders. Movement, aiming or giving an order returns control to you. Tap a report to visit a specific fight.
 
