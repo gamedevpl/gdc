@@ -10,7 +10,7 @@ const grid = (x, z) => Math.floor(x) * 8192 + Math.floor(z);
 const limit = (v, d) => max(-d, min(d, v));
 // Between bursts, let one of two exposed runners step off the shared
 // firing line. Reserve the landing, keep the same route and avoid walls.
-function sidestep(still, field, old, dir) {
+function sidestep(still, field, old, dir, threat, masked) {
   const close = [];
   const k = grid(old.x, old.z);
   for (let dx = -2; dx <= 2; dx++)
@@ -19,10 +19,11 @@ function sidestep(still, field, old, dir) {
       if (bucket) for (const q of bucket) if (q !== old) close.push(q);
     }
   const friendly = (q) => (old.id < 512 ? q.id < 512 : q.id >= 512);
-  if (!close.some((q) => friendly(q) && hypot(old.x - q.x, old.z - q.z) < 0.82)) return;
-  const frontX = old.x + 5 * cos(dir),
-    frontZ = old.z - 5 * sin(dir);
+  if (!threat && !masked && !close.some((q) => friendly(q) && hypot(old.x - q.x, old.z - q.z) < 0.82)) return;
+  const frontX = threat?.x ?? old.x + 5 * cos(dir),
+    frontZ = threat?.z ?? old.z - 5 * sin(dir);
   const covered = shielded(old, frontX, frontZ, field);
+  if (covered && threat) return;
   let best,
     score = 1.14;
   for (const side of [-1, 1]) {
@@ -36,7 +37,7 @@ function sidestep(still, field, old, dir) {
       if (gap < 0.61) break;
       if (j < 3 || gap < 1.14) continue;
       const shelter = shielded({ x, z }, frontX, frontZ, field);
-      if (covered && !shelter) continue;
+      if ((covered || threat) && !shelter) continue;
       const value = gap + (shelter ? 0.65 : 0);
       if (value > score) {
         best = { x, z, side, id: old.id };
@@ -127,11 +128,20 @@ export function movement(op) {
   for (const { g, i, m, old, standing, motion } of entries) {
     if (!standing || motion.pull) continue;
     let dir = old.dir;
-    if (m.post >= breach && m.yielding && !m.halt && m.aim?.close && m.aim.at === now - 1 && !(now - m.shiftAt < 4)) {
-      const [x, , z] = m.aim.target;
-      const step = hypot(x - old.x, z - old.z) > 4.5 && sidestep(still, field, old, m.aim.dir);
+    // A hit freezes forward progress. A short shuffle can still put a
+    // runner behind real cover without displacing a sentry from his post.
+    const incoming = m.halt && !old.settled && m.threat && now - m.threat.at < 1;
+    const threat = incoming && m.shock.start + m.shock.hold > now + 0.6 ? m.threat : null;
+    const masked = now - m.maskedAt < 1 && !old.settled;
+    const split = !m.halt && m.yielding && m.aim?.at === now - 1 && (masked || (m.post >= breach && m.aim.close));
+    if ((threat || split) && !(now - m.shiftAt < 4)) {
+      const step = threat
+        ? sidestep(still, field, old, dir, threat)
+        : hypot(m.aim.target[0] - old.x, m.aim.target[2] - old.z) > 4.5 &&
+          sidestep(still, field, old, m.aim.dir, null, masked);
       if (step) {
         motion.side = step.side;
+        motion.cover = !!threat;
         motion.steps = 10;
         m.shiftAt = now;
         add(still, step);

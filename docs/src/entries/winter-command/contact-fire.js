@@ -1,3 +1,4 @@
+import { rally } from "./posts.js";
 import { onTrenchFloor } from "./trench.js";
 import { strikeBattery } from "./launchers.js";
 import { blastHull, hitArmour, launch } from "./armour.js";
@@ -54,9 +55,63 @@ function immediateThreat(a, other, field, closeRange) {
   }
   return nearest;
 }
+// As the pinned runner recovers, a teammate covers the next bound.
+// A deployed support gun can also answer a call from a defending post.
+// Keep local threats, visibility and the normal burst cooldown authoritative.
+function coveringPairs(side, other, field, now) {
+  const assignments = new Map(),
+    helped = new Set();
+  for (const { m, g, a } of side) {
+    if (
+      g.role !== "line" ||
+      g.back ||
+      !m.halt ||
+      m.threat?.id == null ||
+      now - m.threat.at > 2 ||
+      helped.has(floor(m.id / 4))
+    )
+      continue;
+    const crossing = m.post >= rally && !a.settled && m.shock.start + m.shock.hold <= now + 1 && !(m.shaken > now);
+    if (!crossing && !a.settled) continue;
+    const source = other.find((t) => t.a.id === m.threat.id);
+    if (!source || source.m.halt) continue;
+    let partner,
+      best = 90;
+    for (const b of side) {
+      const p = b.m;
+      const mg = b.g.role === "support" && b.a.settled && !b.g.back;
+      if (!mg && !(crossing && b.g === g && p.home === m.home && p.post >= rally)) continue;
+      if (
+        assignments.has(p) ||
+        p.halt ||
+        p.next > now ||
+        p.shaken > now ||
+        p.braceUntil > now ||
+        p.throwAt > now - 2 ||
+        p.pinUntil > now ||
+        p.yielding
+      )
+        continue;
+      const gap = hypot(a.x - b.a.x, a.z - b.a.z);
+      if (gap > best || (!mg && gap > 16)) continue;
+      const dx = source.a.x - b.a.x,
+        dz = b.a.z - source.a.z;
+      if (hypot(dx, dz) > (mg ? 390 : 290) || cos(b.a.dir - atan2(dz, dx)) < 0.45 || !visible(b.a, source.a, field))
+        continue;
+      partner = p;
+      best = gap;
+    }
+    if (partner) {
+      assignments.set(partner, source);
+      helped.add(floor(m.id / 4));
+    }
+  }
+  return assignments;
+}
 function gunfire(op, side, other, key, field, covering) {
   const now = op.time;
   if (!other.length) return;
+  const pairs = op.storm ? coveringPairs(side, other, field, now) : null;
   for (const { g, m, a, i } of side) {
     const seed = now * 99991 + m.id * 8713,
       mg = g.role === "support";
@@ -81,12 +136,14 @@ function gunfire(op, side, other, key, field, covering) {
       if (bound) continue;
       // A long-range pause is not a reload. Break it on first contact,
       // but never interrupt a burst, a throw or recovery from a hit.
-      if (holding && m.aim && !m.aim.close && now - m.aim.at >= 2 && !(m.throwAt > now - 2)) m.next = now;
+      if (holding && !m.aim?.close && !(m.lastShot > now - 1) && !(m.throwAt > now - 2) && !(m.pinUntil > now))
+        m.next = now;
       if (!a.settled) m.yielding = true;
       m.watch = { at: now, dir: atan2(a.z - close.a.z, close.a.x - a.x), from: a.dir };
       if (m.aim && !m.aim.close) m.aim = null;
     }
     if (now < m.next) continue;
+    const coveringTarget = !close && pairs?.get(m);
     const chance = a.pace ? 0.022 : mg ? 0.32 : 0.155;
     // A section holding cover also reacts to a rush through its own line.
     const sample = roll(seed);
@@ -107,17 +164,19 @@ function gunfire(op, side, other, key, field, covering) {
     // A dazed unit still faces the threat but needs time to return fire.
     const firing = close
       ? !(m.shaken > now) || sample < (holding ? 0.46 : 0.24)
-      : rushed || sample < chance * (m.shaken > now ? 0.13 : covering && a.settled ? 2 : 1);
+      : !!coveringTarget || rushed || sample < chance * (m.shaken > now ? 0.13 : covering && a.settled ? 2 : 1);
     const scan = a.settled && (m.id + now) % 5 === 0;
     if (!firing && !scan) continue;
 
-    let target = close,
+    let target = close || coveringTarget,
       score = 0;
-    if (!close)
+    if (!target)
       for (const b of other) {
         const d = hypot(a.x - b.a.x, a.z - b.a.z);
         if (d > (mg ? 390 : 290)) continue;
-        const exposure = b.m.halt ? 0.45 : b.a.pace ? 1.29 : 1;
+        // Keep the guns on advancing contacts while a rear guard boards.
+        const withdrawing = op.storm && mg && b.g.back;
+        const exposure = withdrawing ? 0.1 : b.m.halt ? 0.45 : b.a.pace ? 1.29 : 1;
         const value = (exposure * (0.33 + roll(seed + 19 * b.m.id))) / (62 + d + abs(a.z - b.a.z) * 0.65);
         if (value > score && visible(a, b.a, field)) {
           target = b;
@@ -127,10 +186,11 @@ function gunfire(op, side, other, key, field, covering) {
     if (!target) continue;
     const b = target.a,
       angle = atan2(a.z - b.z, b.x - a.x);
-    if (a.settled) m.watch = { at: now, dir: angle, from: a.dir };
-    if (!firing || (!close && cos(a.dir - angle) < (a.pace ? 0.92 : -0.45))) continue;
+    if (coveringTarget && !a.settled) m.yielding = true;
+    if (a.settled || coveringTarget) m.watch = { at: now, dir: angle, from: a.dir };
+    if (!firing || (!close && !coveringTarget && cos(a.dir - angle) < (a.pace ? 0.92 : -0.45))) continue;
     const point = [b.x, field.height(b.x, b.z) + 1.4 - b.kneel * 0.35, b.z];
-    m.aim = { at: now, dir: angle, from: a.dir, target: point, close: !!close };
+    m.aim = { at: now, dir: angle, from: a.dir, target: point, close: !!close, covering: !!coveringTarget };
     m.next = now + (close ? 2 : (mg ? 2 : 3) + floor(roll(seed + 2) * 3));
     const turn = close ? Math.acos(cos(a.dir - angle)) / 5.3 : 0;
     const at = now + max(0.34, turn + 0.04) + roll(seed + 4) * (close ? 0.075 : 0.105);
@@ -145,6 +205,30 @@ function findActor(op, id, at) {
   if (!g?.to || !g.members || (g.back && !g.boarding)) return;
   const a = locate(g, i, at);
   if (a) return { a, g, i, m: g.members[i] };
+}
+// Recheck at muzzle time. A runner can cross the rifle between rounds.
+function friendlyInWay(op, shooter, from, to, at, field) {
+  const [x, y, z] = from,
+    dx = to[0] - x,
+    dz = to[2] - z,
+    d = hypot(dx, dz);
+  if (d < 0.01) return false;
+  for (const g of op[shooter.g.side]) {
+    if (!g.to || !g.members || !g.strength || (g.back && !g.boarding) || distance(sectors[g.to].at, [x, z]) > 650)
+      continue;
+    for (let i = 0; i < g.members.length; i++) {
+      if (g === shooter.g && i === shooter.i) continue;
+      const p = positionAt(g, i, at);
+      if (!p || abs(p.x - x) > 10.4 || abs(p.z - z) > 10.4) continue;
+      const ahead = ((p.x - x) * dx + (p.z - z) * dz) / d;
+      if (ahead < 0 || ahead >= min(10, d) || abs((p.x - x) * dz - (p.z - z) * dx) > 0.32 * d) continue;
+      const a = locate(g, i, at);
+      const base = field.height(p.x, p.z) + 0.712 * a.ramp;
+      const h = y + ((to[1] - y) * ahead) / d - base;
+      if (h >= 0 && h < 1.62 - 0.39 * a.kneel) return true;
+    }
+  }
+  return false;
 }
 function shoot(op, job, field) {
   const { at, id, target, mg, seed, n, key } = job;
@@ -173,6 +257,10 @@ function shoot(op, job, field) {
   if (smokeBetween(from, goal, field)) return;
   const stop = obstruction(from, goal, field);
   const to = stop ?? goal;
+  if (op.storm && friendlyInWay(op, t, from, to, at, field)) {
+    t.m.maskedAt = at;
+    return;
+  }
   const flight = 0.028 + hypot(...to.map((p, j) => p - from[j])) / 740;
   const e = { key, from, to, at, mg, id, target, n, flight, close, lethal: false };
   t.m.lastShot = at;
@@ -205,6 +293,7 @@ function land(op, job, field) {
       if (!a?.ready || blastShield(a, x, z, field)) continue;
       const hold = 0.78 + roll(seed + i) * 1.76;
       const halted = m.halt;
+      if (op.storm) m.threat = { at, id: e.vehicle ? null : e.id, x: e.from[0], z: e.from[2] };
       react(m, at, a, x, z, min(0.94, 1.08 - 0.13 * r), hold);
       m.pinUntil = at + hold;
       // The current stride has already been resolved. Stop on the next step.
@@ -425,6 +514,10 @@ export function contact(op, key, blue, red) {
   }
   const { attack, counter } = assault(op, key, left, right);
   if (!counter && now % 7 === 0) reinforce(key, right, left, now, op.impacts);
+  // On defence, fill the holes left by a withdrawing platoon.
+  const order = op.orders[key];
+  if (op.storm && order.stance === "hold" && order.lastWithdrawal && now % 7 === 0)
+    reinforce(key, left, right, now, op.impacts);
   if (attack) throwGrenade(op, key, left, right, field);
   if (counter) throwGrenade(op, key, right, left, field);
   if (left.length) gunfire(op, left, adjacent("red", right), key, field, attack);

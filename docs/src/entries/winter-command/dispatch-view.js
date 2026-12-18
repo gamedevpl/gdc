@@ -16,6 +16,7 @@ export function report(op, key, drone) {
   const wait = s.stance === "push" ? liftAt(op, key) - op.time : 0;
   if (s.lastWithdrawal && op.time - s.lastWithdrawal.time < 12 && !s.front) return { stage: "retreat" };
   if (!s.front) return s.eta ? { stage: "travel", n: s.eta } : s.departing ? { stage: "retreat" } : null;
+  if (!s.line && s.support) return { stage: "needInfantry" };
   if (wait > 0) return { stage: "waiting", n: wait };
   if (!s.present || !a || a.at !== op.time || !a.ready) return { stage: "deploy" };
   if (a.counter) return { stage: "counter" };

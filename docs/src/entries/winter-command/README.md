@@ -26,7 +26,9 @@ Press **F** for all six support options. Each has a separate timer. After choosi
 
 In Burza, troops on the move stop and face the nearest visible opponent within seven metres. Sentries holding a post react out to ten metres and can interrupt a long-range firing pause once their rifle is ready. In F2, shelling alone can only shift control partway. If defenders still hold their trench, two opposing infantry must reach its floor to complete the capture. Smoke, obstructions, suppression and weapon recovery still matter. The two sides use staggered positions when entering the same trench. The classic simulation retains its original targeting rules. Stationary troops near an exposed grenade interrupt their fire and duck before impact. After the final run or a cancellation, helicopters, strike aircraft and scouts continue flying until they pass the map boundary.
 
-A nearby soldier can pull a pinned squadmate back if both are caught in the same blast and have a clear path behind them. Look for the drag mark in the snow. A new burst can also stop a pair before they cross a breach.
+A nearby soldier can pull a pinned squadmate back if both are caught in the same blast and have a clear path behind them. Look for the drag mark in the snow. A new burst can also stop a pair before they cross a breach. A pinned runner can sidestep into cover if the terrain shields the new position from the shooter. As the runner recovers, a teammate can stop and return fire. A deployed machine gun can cover a nearby post. Infantry check the first ten metres of each shot for friendly troops, including anyone crossing between rounds.
+
+Convoys brake for the vehicle ahead and look for a clear verge around parked hulls. On short approaches they adjust their unloading point so later platoons can dismount. A sector left with machine guns alone reports **Infantry needed**. Send a line platoon to hold it.
 
 Both sides can fire three-round mortar missions from deployed pairs. Escorts can attack parked armour, and the enemy can divert a garrison to contest a weak position. The first capture of each scoring sector replenishes up to three artillery rounds, capped at 24. An assault ordered after a nearby strike waits through the last wave, including the helicopter's return pass.
 
@@ -58,7 +60,9 @@ Choose **Plan while paused** at 05:45. Press F, let the view settle and choose s
 
 ### First win in Burza
 
-Pause at 05:45. Try the F2 assault above with twelve rockets on the western trench instead of shells. Press Home and order **defence** in G4, H2 and I7. From the truck, send one machine gun team to G5 and one to F2. Resume. Try substituting G6 and G7 for G4 and H2 to move the fight south.
+Pause at 05:45. Mark the western trench in F2 near (2589, 783) for a rocket salvo and order an assault. Press Home and order **defence** in G4, H2 and I7. From the truck, send one machine gun team to G5 and one to F2. Resume.
+
+Watch the west side of **G5** after taking F2. In this opening two relief columns approach the junction in the final minutes. Pause at 12:35. Put rockets on the western road near (3048, 2026) and six shells on the southwestern approach near (3030, 2168). Resume and check both the junction and the trench through 15:00. If you changed the opening, shift the marks to where the columns are stopping.
 
 ### First win in the classic battle
 

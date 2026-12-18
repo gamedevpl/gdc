@@ -190,8 +190,16 @@ export function parking(g, d, index = 0) {
 export function leadGap(g, d, index = 0) {
   // A transfer changes the platoon's slot. Ease into its new parking
   // position over the approach, keeping the lead vehicle on its route.
-  const offset = (g.slot || 0) * 55 * (g.route ? closing(g, d) : 1) + index * 17;
-  return offset + (g.wait || 0) * speed + parking(g, d, index);
+  const tail = index * 17 + (g.wait || 0) * speed;
+  const slot = (g.slot || 0) * 55;
+  if (g.route && slot) {
+    // When intercepted on a short approach the usual braking curve can
+    // put the unloading bay behind the convoy. Slow down over the full leg.
+    const span = Math.min(420, g.route.length - (g.start ?? 0));
+    const park = parking(g, g.route.length, index);
+    if (slot + 2 * park > span) return tail + Math.min(span * 0.9, slot + park) * closing(g, d);
+  }
+  return tail + slot * (g.route ? closing(g, d) : 1) + parking(g, d, index);
 }
 // The head vehicle of each group stops on its own side of the objective.
 export function convoyPoint(g, fraction = 0, index = 0) {
@@ -229,6 +237,22 @@ export function roadPoint(g, fraction = 0, index = 0) {
   const park = approach ** 5;
   const turn = returning ? Math.min(1, Math.max(0, (g.turnAt - d) / 38)) : 0;
   const lane = (3 + park * (0.7 + 1.6 * sin(seed * 4.77))) * cos(turn * Math.PI);
+  // Each road has a separate staging lane behind the depot. A straight
+  // queue avoids crossing other lines as the first vehicles pull out.
+  if (!g.route && !returning && p < 120) {
+    const u = p / 120,
+      merge = u * u * (3 - 2 * u);
+    const gate = r.at(0),
+      branch = r.at(64);
+    const forward = g.side === "blue" ? -1 : 1;
+    const startYaw = g.side === "blue" ? Math.PI : 0;
+    const curb = branch[1] + forward * 3;
+    return {
+      x: (gate[0] + forward * (p - tail)) * (1 - merge) + (x + sin(yaw) * lane) * merge,
+      z: curb * (1 - merge) + (z + cos(yaw) * lane) * merge,
+      yaw: startYaw + Math.atan2(sin(yaw - startYaw), cos(yaw - startYaw)) * merge,
+    };
+  }
   const back = tail;
   return {
     x: x - cos(yaw) * back + sin(yaw) * lane,

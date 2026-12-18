@@ -43,6 +43,7 @@ const words = {
   lostGround: ["Utracono", "Lost"],
   more: ["Wybierz sektor w D–G i wyślij piechotę", "Pick a sector in D–G and send infantry"],
   expand: ["Wyślij piechotę do wolnego sektora w D–I", "Send infantry to an open D–I sector"],
+  needInfantry: ["Potrzebna piechota", "Infantry needed"],
   deploy: ["Desant", "Unloading"],
   travel: ["Dojazd", "En route"],
   waiting: ["Szturm po salwie", "Assault after barrage"],
@@ -389,7 +390,9 @@ export function mountHud(host, dispatch) {
     if (!contact.hidden) {
       const stage = alarm ? warning : action ? (action.kind === "mortar" ? "shellsIn" : "escort") : event.stage;
       const urgent =
-        alarm || action?.red || ["pinned", "counter", "column", "retreat", "raid", "incoming"].includes(stage);
+        alarm ||
+        action?.red ||
+        ["pinned", "counter", "column", "retreat", "needInfantry", "raid", "incoming"].includes(stage);
       const n = alarm ? Math.max(0, op.incoming.at - op.time) : action ? Math.max(0, action.at - op.time) : event.n;
       const seconds = alarm || (action && n > 0) || stage === "travel" || stage === "waiting";
       const caption =
