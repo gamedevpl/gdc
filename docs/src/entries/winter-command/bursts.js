@@ -111,7 +111,7 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
         py = y + u * (1 + random() * 10) - t * t * 3.65,
         pz = z + sin(a) * v * u;
       const r = 0.028 + random() * 0.071;
-      if (py > height(px, pz) + 0.04) {
+      if (t < 2.1 && py > height(px, pz) + 0.04) {
         puff(px, py, pz, r, 3, 1 - smoothstep(0.25, 1.44, t), 1, a, 0, 4);
         if (t < 0.58 && i % 3 === 0) {
           const streak = 0.042 * (1 - t);
@@ -126,34 +126,30 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
         }
       }
     }
-    // A dense column lifts in gusts. Snow-heavy blasts spread lower and
-    // dissolve earlier, leaving separate wisps above the impact.
-    const lift = 0.53 + 0.74 * churn;
-    const shear = cos(seed * 0.82);
-    const veer = sin(seed * 1.64);
-    const life = 0.77 + 0.23 * churn;
-    const spread = 1.43 - 0.6 * churn;
-    const shearTime = (t * t) / (1.1 + t);
-    // Rolling fireball: fast lateral expansion, slower convection and cooling.
-    for (let i = 0; i < 28; i++) {
+    // Hot gas rolls over quickly. Soil stalls and falls back while a
+    // broader, translucent veil of snow keeps travelling downwind.
+    const lift = 0.62 + 0.64 * churn;
+    const shear = cos(seed * 0.82),
+      veer = sin(seed * 1.64);
+    for (let i = 0; i < 24; i++) {
       const a = tau * random(),
         band = i % 3,
-        delay = 0.026 * band + random() * 0.12;
+        delay = 0.034 * band + 0.16 * random();
       const u = max(0, t - delay),
-        grow = 1 - exp(-4.7 * u),
-        drift = wind(u) * min(1.46, u * 0.61);
-      const radius = k * (0.42 + random() * 0.81 + u * 0.29) * grow;
-      const ring = (0.22 + random() * 0.63 + band * 0.49) * grow * k * (1 + spread * u * 0.21);
-      const rise = 1.38 + 0.61 * churn - 0.45 * band + random() * 1.21;
-      const py = y + k * ((0.22 + random() * 1.14) * grow + u * rise * lift);
-      const bend = k * shearTime * rise * 0.32;
-      const curl = 0.36 * sin(a + u * 1.4) * grow;
-      const heat = (1 - smoothstep(0.07 + random() * 0.23, 0.62 + random() * 0.74, u)) * (1 - 0.35 * churn);
-      const alpha = 0.91 * (1 - smoothstep(1.7 + random() * 1.14, 4.7 + random() * 2.6, u / life));
+        grow = 1 - exp(-5.3 * u);
+      const speed = 0.7 + random() * 0.83;
+      const rise = (0.76 + random() * 1.7 - 0.23 * band) * lift;
+      const h = (rise * u) / (1 + 0.24 * u);
+      const drift = wind(u) * min(3.2, 1 + 0.69 * h);
+      const curl = sin(a + u * 0.88) * 0.33 * grow;
+      const ring = (0.34 + 0.44 * band + random() * 0.58) * k * grow * (1 + u * speed * 0.27);
+      const radius = k * (0.49 + random() * 0.72 + u * 0.38 * speed) * grow;
+      const heat = 1 - smoothstep(0.04 + random() * 0.13, 0.43 + random() * 0.53, u);
+      const alpha = (0.49 + 0.46 * heat) * exp(-0.22 * u) * (1 - smoothstep(0.85 + random(), 4.3 + random() * 2.9, u));
       puff(
-        x + cos(a + curl) * ring + drift + bend * shear,
-        py,
-        z + sin(a + curl) * ring + drift * 0.47 + bend * veer,
+        x + ring * cos(a + curl) + drift + shear * h,
+        y + k * (0.41 * grow + h) + 0.35 * u,
+        z + ring * sin(a + curl) + drift * 0.47 + veer * h,
         radius,
         1,
         alpha,
@@ -163,6 +159,27 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
         5,
       );
     }
+    for (let i = 0; i < 9; i++) {
+      const a = tau * random(),
+        v = random(),
+        u = t * (0.72 + random() * 0.41);
+      const d = k * (1 + v * 1.7) * (1 - exp(-1.64 * u)) + 0.48 * u;
+      const drift = wind(u) * (1.25 + 1.92 * v);
+      const fade = smoothstep(0.09, 0.85, t) * (1 - smoothstep(1.1 + v * 2, 6.6 + v * 3.1, t));
+      puff(
+        x + cos(a) * d + drift,
+        y + 0.36 + k * (1 - v) * Math.log1p(u),
+        z + sin(a) * d + drift * 0.47,
+        k * (0.86 + 0.44 * u),
+        2,
+        0.185 * fade,
+        0.28 + 0.36 * v,
+        a + 0.08 * u,
+        seed + 7 * i,
+        5,
+      );
+    }
+    if (t > 3.1) return;
     for (let i = 0; i < 26; i++) {
       const a = (tau * i) / 26 + 0.39 * sin(seed + i * 11),
         r = k * (0.6 + (1.7 + random() * 2.67) * (1 - exp(-1.97 * t)));
@@ -172,7 +189,7 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
         z + r * sin(a),
         k * (0.42 + 0.78 * t) * min(1, 6 * t) * (1 + 0.34 * sin(i * 9.39 + seed)),
         2,
-        0.93 * (1 - smoothstep(0.56, 3.1, t)),
+        0.58 * (1 - smoothstep(0.39, 3.1, t)),
         0.51 + 0.34 * (1 - churn) + 0.14 * cos(i * 5),
         a + t * 0.5,
         i,
@@ -184,7 +201,7 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
     puff(x, y, z, r, 2, alpha, brightness, seed * 1.72, seed, 5);
   for (const e of events) {
     const age = time - e.time;
-    if (age < 0 || age > 7.5) continue;
+    if (age < 0 || age > 9.7) continue;
     for (const { x, z } of e.points) {
       if (Math.hypot(x - cam.x, z - cam.z) > Math.hypot(...half) / sin(cam.pitch) + 80) continue;
       burst({

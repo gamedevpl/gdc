@@ -635,12 +635,13 @@ export function worldGeometry() {
     smoke,
   });
 }
+export function distantPine(forest, x, y, z, h) {
+  const color = h > 22 ? 0x284344 : 0x385350;
+  forest.add("cone", x, y + h * 0.48, z, h * 0.59, h * 0.98, h * 0.59, color);
+  forest.add("cone", x, y + h * 0.7, z, h * 0.44, h * 0.71, h * 0.44, 0x819896);
+}
 export function forestMesh(trees) {
   const forest = batch();
-  for (const [x, y, z, h] of trees) {
-    const color = h > 22 ? 0x284344 : 0x385350;
-    forest.add("cone", x, y + h * 0.48, z, h * 0.59, h * 0.98, h * 0.59, color);
-    forest.add("cone", x, y + h * 0.7, z, h * 0.44, h * 0.71, h * 0.44, 0x819896);
-  }
+  for (const [x, y, z, h] of trees) distantPine(forest, x, y, z, h);
   return forest.data;
 }

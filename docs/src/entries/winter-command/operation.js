@@ -621,7 +621,7 @@ export class Operation {
             g.drive.frames.some((path, i) => {
               const spot = roadPoint(g, 1, i),
                 actual = path.at(-1);
-              return Math.hypot(spot.x - actual.x, spot.z - actual.z) > 14;
+              return Math.hypot(spot.x - actual.x, spot.z - actual.z) > (actual.stop ? 18 : 14);
             })
           )
             continue;

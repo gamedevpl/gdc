@@ -239,17 +239,17 @@ void main(){
       float f=textureLod(uVolume,seed*1.67+p*1.13+vec3(0.,-.046*uTime,0.),0.).r;
       float billow=.74*n.r+.26*f;
       float rho=smoothstep(.06,.48,.81-dot(p,p)+1.89*(billow-.5));
-      float alpha=1.-exp(-.77*rho*span);
+      float alpha=1.-exp(-(.32+.45*heat)*rho*span);
       float sun=dot(p,vec3(-.82,.43,-.37));
       float light=sun+1.16*(n.g-.5)+.77*(billow-.5);
       float rim=smoothstep(.12,.79,sun+1.28*(n.g-.5)+.52*(f-.5));
-      vec3 soot=mix(vec3(.067,.056,.055),vec3(.59,.51,.432),smoothstep(-.36,.91,light));
-      soot+=rim*vec3(.59,.536,.425)*(.59+.8*f);
+      vec3 soot=mix(vec3(.106,.098,.098),vec3(.53,.49,.445),smoothstep(-.36,.91,light));
+      soot+=rim*vec3(.29,.27,.25)*(.55+.8*f);
       soot+=vec3(.41,.14,.037)*heat*(1.-smoothstep(-.65,.23,p.y));
       float t=heat*.926+(billow-.51)*1.19+.04*(1.-r);
       vec3 flame=mix(vec3(.61,.066,.007),vec3(1.92,.403,.019),smoothstep(.48,.88,t));
       flame+=vec3(1.4,1.38,.54)*smoothstep(.87,1.36,t);
-      sum+=trans*alpha*mix(soot,flame,smoothstep(.48,.708,t));
+      sum+=trans*alpha*mix(soot,flame,smoothstep(.48,.708,t)*smoothstep(.04,.31,heat));
       trans*=1.-alpha;
     }
     rgb=sum/max(.001,1.-trans);

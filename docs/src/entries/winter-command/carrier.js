@@ -397,7 +397,8 @@ export function patrolCarrier(mesh, state, pixels) {
       box(2.66, 1.85, s * 0.66, 0.53, 0.092, 0.47, 0x243337, 0, -0.5);
       box(3.21, 1.3, s * 0.92, 0.17, 0.13, 0.21, 0xffe6ba, 0, 0, 0, 3);
       box(-3.2, 1.37, s * 1.07, 0.08, 0.23, 0.17, 0xab4436);
-      for (const x of [-2.26, -0.81, 0.78, 2.18]) {
+      for (const x of axles) {
+        if (state.lost?.has(x + ":" + s)) continue;
         part("round", x, 0.603, s * 1.14, 1.15, 0.54, 1.15, 0x23292a, 0, 0, PI / 2, 9);
         part("round", x, 0.603, s * 1.43, 0.68, 0.09, 0.68, paint, 0, 0, PI / 2);
         box(x, 1.81, s * 1.16, 0.91, 0.39, 0.093, x === 0.78 ? state.band : trim, 0, 0, -s * 0.55);

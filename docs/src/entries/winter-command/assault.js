@@ -142,7 +142,15 @@ export function throwGrenade(op, key, side, other, field) {
   if (!other.length || now < order.nextThrow) return;
   let best;
   for (const t of side) {
-    if (!free(t) || t.m.halt || !t.a.settled || t.m.post < rally || t.g.spent?.includes(t.m.home)) continue;
+    if (
+      !free(t) ||
+      t.m.halt ||
+      t.m.braceUntil > now ||
+      !t.a.settled ||
+      t.m.post < rally ||
+      t.g.spent?.includes(t.m.home)
+    )
+      continue;
     for (const enemy of other) {
       const d = gap(t.a, enemy.a);
       if (d < 9 || d > 33 || enemy.a.pace || side.some((b) => gap(b.a, enemy.a) < 8)) continue;

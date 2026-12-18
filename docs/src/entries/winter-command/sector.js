@@ -15,12 +15,18 @@ import { carrier, patrolCarrier, APC } from "./carrier.js";
 import { batch } from "./primitives.js";
 import { drawTrooper } from "./trooper.js";
 import { pose, response } from "./rig.js";
-import { convoyPoint, travelSpeed } from "./routes.js";
+import { convoyPoint } from "./routes.js";
 
 import { smoothstep } from "./gl-utils.js";
 const { sin, cos, hypot, ceil, min, max } = Math;
 const empty = new Set();
 
+function roadSpeed(path, fraction) {
+  if (!path || path.length < 2) return 0;
+  const steps = path.length - 1,
+    i = min(steps - 1, Math.floor(max(0, fraction) * steps));
+  return Math.abs((path[i + 1].travel ?? 0) - (path[i].travel ?? 0)) * steps;
+}
 export function columns(op) {
   const groups = [];
   for (const g of op.forces)
@@ -34,6 +40,8 @@ export function columns(op) {
             ...convoyPoint(g, op.fraction, i),
             bearing: mountAngle(g.mounts?.[i], op.fraction),
             damage: g.driveDamage?.[i],
+            serial: g.id * 4 + i,
+            speed: roadSpeed(g.drive?.frames[i], op.fraction),
             motor: g.side + g.id + "-" + i,
           });
       if (!cars.length) cars.push({ ...convoyPoint(g), absent: true });
@@ -51,7 +59,8 @@ function vehicle(mesh, p, pixels, side, ramp, travel, height) {
   const pitch = hullPitch(p, height);
   const local = batch();
   const wreck = p.at != null;
-  const model = pixels > 54 ? carrier : patrolCarrier;
+  const detail = pixels > 54 + 5 * sin((p.serial ?? 0) * 17);
+  const model = detail ? carrier : patrolCarrier;
   model(
     local,
     {
@@ -65,11 +74,12 @@ function vehicle(mesh, p, pixels, side, ramp, travel, height) {
       sections: wreck ? new Set([1, 4, 6]) : empty,
       lost: wreck || p.damage?.wheels ? new Set(["2.18:1", "-2.26:-1"]) : empty,
       dents: p.damage ? new Set(["1:1", "3:-1"]) : empty,
-      tilt: wreck ? -0.115 : 0,
+      jolt: wreck ? 0 : min(1, p.speed / 7) * (0.018 * sin(travel * 1.52) + 0.014 * cos(travel * 0.77)),
+      tilt: wreck ? -0.115 : min(1, p.speed / 7) * 0.009 * sin(travel * 0.91),
     },
     pixels,
   );
-  if (pixels > 54) local.add("box", -1.72, 2.057, APC[2], 0.54, 0.08, 2.39, tape(side));
+  if (detail && !wreck) local.add("box", -1.72, 2.057, APC[2], 0.54, 0.08, 2.39, tape(side));
   const a = cos(pitch),
     b = sin(pitch);
   for (const [name, data] of Object.entries(local.data)) {
@@ -88,7 +98,7 @@ function vehicle(mesh, p, pixels, side, ramp, travel, height) {
           h = a * dx - b * dy;
         out.push(c * h + s * dz, b * dx + a * dy, -s * h + c * dz, pos[k]);
       }
-      const tint = wreck ? 0.32 : p.damage ? 0.8 : 1;
+      const tint = wreck ? 0.32 : p.damage?.disabled ? 0.55 : p.damage?.engine ? 0.76 : p.damage?.hits ? 0.91 : 1;
       out.push(data[i + 12] * tint, data[i + 13] * tint, data[i + 14] * tint, data[i + 15]);
     }
   }
@@ -186,7 +196,7 @@ export function forces(op, cam, groups) {
     for (const p of cars) {
       if (p.absent) continue;
       const d = dist(p);
-      if (moving && d < 850) engines.push(p);
+      if (moving && p.speed > 0.2 && d < 850) engines.push(p);
       if (moving && d < nearest) {
         closest = p;
         nearest = d;
@@ -207,7 +217,7 @@ export function forces(op, cam, groups) {
         pixels,
         g.side,
         smoothstep(0, 0.92, age) * (g.back ? smoothstep(0, 1, g.boarding - op.fraction) : 1),
-        g.position + (moving ? (g.back ? -1 : 1) * op.fraction * travelSpeed(g) : 0),
+        p.travel ?? 0,
         height,
       );
     }
@@ -457,13 +467,13 @@ export function forces(op, cam, groups) {
         age = time - e.time - i * 0.28;
       if (age < 0) continue;
       if (age > 0.15 && age < 9 && dist(p) < range && shadows.length < 24) {
-        const opacity = 0.73 * smoothstep(0.15, 1.1, age) * (1 - smoothstep(3, 9, age));
-        shadows.push(x + age * 2.85, z + age * 1.35, 5 + age * 2.3, opacity);
+        const opacity = 0.42 * smoothstep(0.15, 1.1, age) * (1 - smoothstep(2, 9, age));
+        shadows.push(x + age * 2.85, z + age * 1.35, 5 + age * 1.72, opacity);
       }
-      if (age >= 1.7 && age < 32 && dist(p) < range && plumes.length < 16) plumes.push(x, y, z, age);
+      if (age >= 1.7 && age < 24 && dist(p) < range && plumes.length < 16) plumes.push(x, y, z, age);
 
-      if (dist(p) < range && onScreen(p, y, age < 1.5 ? 26 : 9)) {
-        for (let j = 0; j < (scale < 0.9 ? 10 : age > 3 && scale < 5 ? 21 : 82); j++) {
+      if (dist(p) < range && onScreen(p, y, 22)) {
+        for (let j = 0; j < (scale < 0.9 ? 10 : scale < 5 ? 28 : 82); j++) {
           const a = j * 2.39 + x,
             size = 0.045 + 0.38 * ((1 + cos(a * 233)) * 0.5) ** 4;
           const radius = 2.86 + sin(a * 128) * 1.28 + ((1 + cos(a * 13.7281)) * 0.5) ** 1.68 * 10.56;

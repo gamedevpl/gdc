@@ -38,6 +38,8 @@ export function strikePattern(kind, [x, z], red) {
   // The battery walks an oblique line across the target, with five metres
   // of dispersion per axis. The map shows these same impact points.
   return Array.from({ length: 12 }, (_, i) => {
+    // One ranging round covers the gap between the two inner rows.
+    if (i === 4) return { x: x + dir * 1.6, z: z - 1.8 };
     const wing = (i % 3) - 1;
     return {
       x: x + dir * (wing * 23 + Math.sin(i * 17) * 5),
@@ -61,10 +63,40 @@ export function departure(job, time) {
     bank: start.bank * Math.exp(-elapsed * 1.6),
   };
 }
+// Preserve the entry tangent when a patrol is recalled mid-turn.
+// Attack aircraft climb and accelerate once clear of the bomb line.
+export function fixedWing(job, time) {
+  const t = time - job.at;
+  if (job.kind === "air") {
+    const sign = job.red ? 1 : -1;
+    const climb = Math.max(0, t - (job.exit == null ? 4 : Math.min(4, job.exit - job.at)));
+    const leg = t + climb * climb * 0.087;
+    return {
+      x: job.x + 39 * sign * leg,
+      z: job.z + 11 * sign * leg,
+      h: Math.max(28, 51 + t * 2) + climb * 3,
+      yaw: Math.atan2(-11 * sign, 39 * sign),
+      red: job.red,
+    };
+  }
+  const elapsed = job.exit == null ? 0 : Math.max(0, time - job.exit);
+  const orbit = t - elapsed;
+  const a = Math.max(0, orbit) * 0.22;
+  const approach = Math.min(0, orbit);
+  const vx = 12 * approach - 20.02 * Math.sin(a),
+    vz = 20.02 * Math.cos(a);
+  const leg = elapsed + elapsed * elapsed * 0.045;
+  return {
+    x: job.x + 91 * Math.cos(a) + 6 * approach * approach + leg * vx,
+    z: job.z + 91 * Math.sin(a) + 20.02 * approach + leg * vz,
+    h: 68 + 2 * elapsed,
+    yaw: Math.atan2(-vz, vx),
+    scout: true,
+  };
+}
 export function airborne(job, time) {
   if (job.kind === "rockets") return time - job.exit < 1.2;
-  if (job.kind !== "heli") return time - job.at < 22;
-  const { x, z } = departure(job, time);
+  const { x, z } = job.kind === "heli" ? departure(job, time) : fixedWing(job, time);
   return x > -1250 && x < 7250 && z > -1250 && z < 5250;
 }
 export function gunship(job, t) {

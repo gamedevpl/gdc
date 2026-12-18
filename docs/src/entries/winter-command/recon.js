@@ -1,3 +1,4 @@
+import { smoothstep } from "./gl-utils.js";
 import { missions, remaining } from "./ordnance.js";
 import { arc } from "./assault.js";
 import { tactical, overview } from "./command-map.js";
@@ -23,7 +24,7 @@ function glow(c, x, y, r, tint) {
   c.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
-function smoke(c, drone, x, y, z, size, time, heavy = false) {
+function smoke(c, drone, x, y, z, size, time, heavy = false, alpha = 1) {
   const scale = drone.height / drone.span;
   const [cx, cy] = drone.screen(x, z, y);
   if (cx < -250 || cy < -250 || cx > drone.width + 250 || cy > drone.height + 250) return;
@@ -34,7 +35,7 @@ function smoke(c, drone, x, y, z, size, time, heavy = false) {
       z + cos(j * 8) * u * size,
       y + u * size * 3.1,
     );
-    c.globalAlpha = (1 - u) * 0.74;
+    c.globalAlpha = (1 - u) * 0.74 * alpha;
     glow(c, px, py, max(1.7, size * scale) * (0.42 + u * 1.6), heavy ? "#262f32ec" : "#38474f99");
   }
   c.globalAlpha = 1;
@@ -57,16 +58,16 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
           p.damage.disabled ? height(p.x, p.z) + 2.35 : height(p.x, p.z) + 1.8,
           p.z,
           p.damage.disabled ? 1.55 : 0.88,
-          at + p.x,
+          at + (p.serial ?? 0),
           true,
         );
       }
-      if (!moving) continue;
+      if (!moving || !p.speed) continue;
       for (let j = 0; j < 6; j++) {
-        const t = (time * 0.71 + j / 6) % 1;
+        const t = (at * 0.71 + j / 6) % 1;
         const d = 3 + t * (15 + min(42, 8 / scale));
         const [x, y] = drone.screen(p.x - d * cos(p.yaw), p.z + d * sin(p.yaw), height(p.x, p.z) + 1 + 2 * t);
-        c.globalAlpha = (1 - t) * 0.67;
+        c.globalAlpha = (1 - t) * 0.67 * smoothstep(0.15, 8, p.speed);
         glow(c, x, y, min(116, max(2.5, scale) * (1.5 + t * 4)), "#eef1edab");
       }
       c.globalAlpha = 1;
@@ -79,13 +80,24 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
       const age = elapsed - i * 0.28;
       if (age < 0) continue;
       const [a, b] = drone.screen(x, z);
-      if (drone.span > 450 && age < 1.4) {
-        c.globalAlpha = 1 - age * 0.71;
+      const blend = smoothstep(360, 580, drone.span);
+      if (blend && age < 1.4) {
+        c.globalAlpha = blend * (1 - age * 0.71);
         glow(c, a, b, max(20, scale * 15), "#ffe497");
         c.globalAlpha = 1;
       }
-      if (drone.span > 450)
-        smoke(c, drone, x, height(x, z), z, min(8.7, age * 5, (115 - elapsed) * 0.25), time + i, true);
+      if (blend)
+        smoke(
+          c,
+          drone,
+          x,
+          height(x, z),
+          z,
+          min(8.7, age * 5, (115 - elapsed) * 0.25),
+          age,
+          true,
+          blend * smoothstep(0, 0.64, age) * (1 - smoothstep(72, 115, age)),
+        );
     }
   }
   for (const e of op.fire) {
@@ -156,7 +168,7 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
       const x = (((0.1271 * i + speed * time * 0.32 + 0.008 * sin(time + i) - drone.x * 0.001) % 1) + 1) % 1;
       const y = (((0.6111 * i + speed * time * 0.52 - drone.z * 0.002) % 1) + 1) % 1;
       const r = (0.23 + d * d * d * 1.65) * min(1, 27 / drone.span);
-      c.globalAlpha = 0.17 + 0.42 * d;
+      c.globalAlpha = (0.17 + 0.42 * d) * (1 - smoothstep(110, 168, drone.span));
       glow(c, w * x, h * y, r * 1.93, "#fff");
     }
     c.globalAlpha = 1;
@@ -262,7 +274,7 @@ function reticle(c, state, shell, kind) {
         : "×" + points.length
       : kind === "scout"
         ? clock(patrolTime)
-        : "×" + points.length;
+        : "×" + points.length + " · " + delays[kind] + "s";
     label(c, 0, dy, caption, tint);
   }
   c.restore();
@@ -341,6 +353,45 @@ function sections(c, op, cam, groups) {
     }
   }
 }
+// Brief damage marks follow visible vehicles, never stale enemy reports.
+function damageMarks(c, cam, op, groups) {
+  const now = op.time + op.fraction;
+  function mark(p, at, destroyed, disabled) {
+    const age = now - at;
+    if (age < 0 || age > 9) return;
+    const [x, y] = cam.screen(p.x, p.z, height(p.x, p.z) + 2.6);
+    if (x < -12 || y < -12 || x > cam.width + 12 || y > cam.height + 56) return;
+    c.save();
+    c.globalAlpha = smoothstep(0.04, 0.26, age) * (1 - smoothstep(5, 9, age));
+    c.translate(x, y - 14 - min(26, (cam.height * 2) / cam.span));
+    c.fillStyle = ink;
+    c.beginPath();
+    c.arc(0, 0, 9, 0, PI * 2);
+    c.fill();
+    c.strokeStyle = destroyed ? warm : amber;
+    c.lineWidth = 2.2;
+    c.beginPath();
+    if (destroyed) {
+      c.moveTo(-4, -4);
+      c.lineTo(4, 4);
+      c.moveTo(4, -4);
+      c.lineTo(-4, 4);
+    } else if (disabled) {
+      c.arc(0, 0, 5, 0, PI * 2);
+      c.moveTo(-3.5, 3.5);
+      c.lineTo(3.5, -3.5);
+    } else {
+      c.moveTo(0, -5);
+      c.lineTo(0, 1.5);
+      c.moveTo(0, 3.4);
+      c.lineTo(0, 5.5);
+    }
+    c.stroke();
+    c.restore();
+  }
+  for (const { cars } of groups) for (const p of cars) if (p.damage) mark(p, p.damage.at, false, p.damage.disabled);
+  for (const p of op.wrecks) if (p.side === "blue" || cam.live.has(p.group) || cam.span < 650) mark(p, p.at, true);
+}
 export function telemetry(c, state, groups, chimneys, time) {
   const { op, drone: cam } = state;
   const w = cam.width,
@@ -382,6 +433,7 @@ export function telemetry(c, state, groups, chimneys, time) {
     c.restore();
   }
   if (op.incoming) reticle(c, state, op.incoming, op.incoming.kind);
+  damageMarks(c, cam, op, groups);
   if (state.mode === "aim") reticle(c, state, null, state.weapon);
   for (const a of flights(op, op.time + op.fraction)) {
     if (cam.span < 650) continue;

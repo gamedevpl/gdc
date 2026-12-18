@@ -65,7 +65,7 @@ export function traffic(op) {
       const path = (frames[i] = [start]);
       const k = id(g, i);
       const end = roadPoint(g, 1, i);
-      moving.push({ g, k, i, path, start, end, p: start, turn: 0 });
+      moving.push({ g, k, i, path, start, end, p: start, turn: 0, stop: start.stop });
     }
     g.drive = { at: g.position, to: g.to, frames };
     g.departing = null;
@@ -87,8 +87,24 @@ export function traffic(op) {
         continue;
       }
       const q = roadPoint(g, j / cuts, i);
+      // Once alongside the unloading spot, brake rather than looping
+      // around a blocked verge to reach an exact parking coordinate.
+      if (
+        !g.back &&
+        g.route &&
+        !v.stop &&
+        g.route.length - g.position < 48 &&
+        (q.x - p.x) * cos(p.yaw) - (q.z - p.z) * sin(p.yaw) < -1
+      ) {
+        const bay = roadPoint({ ...g, position: g.route.length }, 0, i);
+        v.stop = hypot(bay.x - p.x, bay.z - p.z) < 18;
+      }
+      if (v.stop) {
+        v.p = { ...p, stop: true };
+        path.push(v.p);
+        continue;
+      }
       const limit = (g.driveDamage?.[i]?.wheels || g.driveDamage?.[i]?.engine ? 10 : 12) / cuts;
-      const dist = hypot(q.x - p.x, q.z - p.z);
       let { x, z, yaw } = steer(v, q, limit);
       const c = cos(yaw),
         s = -sin(yaw);
@@ -155,36 +171,72 @@ export function traffic(op) {
         if (!parallel) avoid(b.p.x, b.p.z, 8.5, 6.6, false);
         avoid(b.p.x, b.p.z, parallel ? 7 : 6.25, parallel ? 3.5 : 5.95, true);
       }
-      const pace = min(1, limit / max(0.001, hypot(x - p.x, z - p.z)));
-      v.p = { x: p.x + (x - p.x) * pace, z: p.z + (z - p.z) * pace, yaw };
-      // Reserve a free arc even when following the leader would cut a bend.
+      // Avoidance chooses a target, never a lateral translation. Test
+      // reachable arcs including a short braking step and a full stop.
+      const dx = x - p.x,
+        dz = z - p.z;
+      const desired = Math.atan2(-dz, dx);
+      const error = angle(desired - p.yaw);
+      const run = min(limit, hypot(dx, dz), abs(error) > 0.26 ? 6.4 / cuts : limit);
+      const follow = (distance, turn) => {
+        const delta = clamp(turn, distance / 6.2),
+          mid = p.yaw + delta * 0.5;
+        return { x: p.x + distance * cos(mid), z: p.z - distance * sin(mid), yaw: p.yaw + delta };
+      };
+      const sideSlip = abs(dx * sin((yaw + p.yaw) / 2) + dz * cos((yaw + p.yaw) / 2));
+      v.p =
+        sideSlip < 0.34 &&
+        hypot(dx, dz) <= limit &&
+        dx * cos(p.yaw) - dz * sin(p.yaw) >= 0 &&
+        abs(yaw - p.yaw) <= run / 6 + 0.001
+          ? { x, z, yaw }
+          : follow(run, 2 * error);
       if (clearances.length) {
-        const penalty = (u, w) => {
-          let error = 0;
+        const penalty = (q, look = 0) => {
+          let cost = 0;
+          const c = cos(q.yaw),
+            s = -sin(q.yaw);
           for (const [a, b, r, trunk] of clearances) {
-            const along = trunk ? clamp((a - u) * c + (b - w) * s, 2.45) : 0;
-            const d = hypot(a - u - along * c, b - w - along * s);
-            if (d < r) error += 1000 * (r - d) + 300;
+            const along = trunk ? max(-2.45, min(2.45 + look, (a - q.x) * c + (b - q.z) * s)) : 0;
+            const d = hypot(a - q.x - along * c, b - q.z - along * s);
+            if (d < r) cost += 1000 * (r - d) + 300;
           }
-          return error;
+          return cost;
         };
-        if (penalty(v.p.x, v.p.z)) {
+        const backUp = (lock, steps) => {
+          const turn = lock * 0.108;
+          const mid = p.yaw + turn * 0.5;
+          const back = { x: p.x - 0.58 * cos(mid), z: p.z + 0.58 * sin(mid), yaw: p.yaw + turn };
+          if (penalty(back) > penalty(p)) return false;
+          v.p = { ...back, reverse: steps - 1, lock };
+          return true;
+        };
+        const look = min(5, max(0, hypot(q.x - p.x, q.z - p.z) - 4));
+        if (!(p.reverse > 0 && backUp(p.lock, p.reverse)) && penalty(v.p, look)) {
           let best = Infinity;
-          for (let a = 0; a < 25; a++) {
-            const u = p.x + (a === 24 ? 0 : limit * cos((a * Math.PI) / 12));
-            const w = p.z + (a === 24 ? 0 : limit * sin((a * Math.PI) / 12));
-            const cost =
-              penalty(u, w) +
-              hypot(x - u, z - w) +
-              hypot(v.end.x - u, v.end.z - w) * 0.75 +
-              (a === 24 && dist > 4 ? 7 : 0);
-            if (cost < best) {
-              best = cost;
-              v.p = { x: u, z: w, yaw };
+          for (const d of [run, run * 0.55, run * 0.18, 0]) {
+            for (const turn of [2 * error, 0, -1, 1]) {
+              const q = follow(d, turn);
+              const cost =
+                penalty(q) +
+                penalty(q, look) * 0.022 +
+                hypot(x - q.x, z - q.z) +
+                hypot(v.end.x - q.x, v.end.z - q.z) * 0.75;
+              if (cost < best) {
+                best = cost;
+                v.p = q;
+              }
+              if (!d) break;
             }
+          }
+          // Check the tail and hold opposite lock for a short reverse.
+          if (hypot(v.p.x - p.x, v.p.z - p.z) < 0.03 && run > 0.24) {
+            const lock = angle(Math.atan2(p.z - q.z, q.x - p.x) - p.yaw) > 0 ? 1 : -1;
+            backUp(lock, 4) || backUp(-lock, 4);
           }
         }
       }
+      v.p.travel = (p.travel ?? 0) + (v.p.lock ? -1 : 1) * hypot(v.p.x - p.x, v.p.z - p.z);
       path.push(v.p);
     }
   }
