@@ -61,6 +61,11 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
         float fibre=texture(uNoise,vLocal.xy*vec2(2.07,.2)+vLocal.z*.22).g;
         albedo*=.913+.174*fibre;
       }
+      if(mat==15.) {
+        // Narrow cloth identification panels stay readable on the shaded side.
+        albedo*=.98+.15*grain.r;
+        emit=.29*albedo;
+      }
       if(mat==6.) {
         // Solid texture through the garment avoids UV seams at the elbow.
         vec3 st=vLocal*2.7+fract(vMat.w)*vec3(.19,1.3,1.7);
@@ -103,9 +108,19 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
         if(fract(vMat.w)>.25){
           float wear=texture(uNoise,p.xz*.17).r;
           coat*=smoothstep(.26,.64,wear+.18*(rough-.45));
-          albedo*=.93+.13*sin(vLocal.z*186.)*sin(vLocal.x*196.);
+          albedo*=.96+.06*sin(vLocal.z*186.)*sin(vLocal.x*196.);
         }
-        albedo=mix(albedo,vec3(.87,.899,.91),coat*.94);
+        // Dirt shows through wind-scoured snow on the earth banks.
+        float clods=texture(uNoise,p.xz*.38+vLocal.y*.063).g;
+        float bank=1.-step(.25,fract(vMat.w));
+        float snowPatch=smoothstep(.49,.69,.41*broad+.41*grain.r+.32*clods);
+        coat*=mix(.29+.64*snowPatch,.13+.56*snowPatch,bank);
+        vec3 muck=texture(uNoise,p.xz*.87+vec2(.62,-1.7)*p.y).rgb;
+        n=normalize(n+bank*.66*vec3(muck.r-.5,.2*(muck.g-.5),muck.b-.5));
+        albedo*=1.+bank*1.1*(muck.g-.56);
+        coat*=smoothstep(.15,.55,muck.r+.14*grain.b);
+        albedo*=mix(.66+clods*.46,.28+.69*clods,bank);
+        albedo=mix(albedo,vec3(.86,.87,.89)*(.82+.34*speck),coat*.87);
       }
       if(vehicle){
         vec3 grit=texture(uNoise,uv*.74).rgb;
@@ -223,11 +238,15 @@ void main(){
       vec2 n=textureLod(uVolume,seed+p*.49,0.).rg;
       float f=textureLod(uVolume,seed*1.67+p*1.13+vec3(0.,-.046*uTime,0.),0.).r;
       float billow=.74*n.r+.26*f;
-      float rho=smoothstep(.02,.48,.86-dot(p,p)+1.4*(billow-.5));
+      float rho=smoothstep(.06,.48,.81-dot(p,p)+1.89*(billow-.5));
       float alpha=1.-exp(-.77*rho*span);
-      float light=dot(p,vec3(-.48,.46,-.19))+.81*(n.g-.5)+.6*(billow-.5);
-      vec3 soot=mix(vec3(.061,.053,.063),vec3(.557,.535,.509),smoothstep(-.32,.82,light));
-      float t=heat*.947+(billow-.51)*1.44+.046*(1.-r);
+      float sun=dot(p,vec3(-.82,.43,-.37));
+      float light=sun+1.16*(n.g-.5)+.77*(billow-.5);
+      float rim=smoothstep(.12,.79,sun+1.28*(n.g-.5)+.52*(f-.5));
+      vec3 soot=mix(vec3(.067,.056,.055),vec3(.59,.51,.432),smoothstep(-.36,.91,light));
+      soot+=rim*vec3(.59,.536,.425)*(.59+.8*f);
+      soot+=vec3(.41,.14,.037)*heat*(1.-smoothstep(-.65,.23,p.y));
+      float t=heat*.926+(billow-.51)*1.19+.04*(1.-r);
       vec3 flame=mix(vec3(.61,.066,.007),vec3(1.92,.403,.019),smoothstep(.48,.88,t));
       flame+=vec3(1.4,1.38,.54)*smoothstep(.87,1.36,t);
       sum+=trans*alpha*mix(soot,flame,smoothstep(.48,.708,t));
@@ -248,7 +267,11 @@ void main(){
     float ridge=texture(uNoise,uv*.25+off+vec2(-.024,.028-.051*uTime)).r;
     float light=dot(vCoord,vec2(-.41,.63))+.36*(n.b-.5)+.66*(billow-.5)+1.2*(n.r-ridge);
     vec3 soot=mix(vec3(.068,.063,.078),vec3(.56,.537,.515),smoothstep(-.5,.94,light));
-    rgb=mix(soot,vec3(.85,.89,.93)+.32*light,heat);
+    rgb=mix(soot,vec3(.95,.954,.98)+.46*light,heat);
+    if(vSeedStage.y==6.){
+      rgb=mix(vec3(.105,.078,.062),vec3(.87,.726,.55),smoothstep(-.45,.75,light+.29*billow));
+      rgb*=.52+.81*billow;
+    }
   }
   outColor=vec4(rgb,opacity);
 }`;

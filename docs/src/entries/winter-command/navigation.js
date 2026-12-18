@@ -89,8 +89,16 @@ export class Ground {
   }
   refresh() {
     if (this.version === this.impacts.length) return;
+    // Damage is append-only. A new blast can scatter rubble or fell a tree
+    // into neighbouring tiles, but never changes a path kilometres away.
+    if (this.version < 0 || this.version > this.impacts.length) this.tiles.clear();
+    else
+      for (let i = this.version; i < this.impacts.length; i++)
+        for (const p of this.impacts[i].points) {
+          const k = tile(p.x, p.z);
+          for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) this.tiles.delete(k + x + z * 65536);
+        }
     this.version = this.impacts.length;
-    this.tiles.clear();
     this.lastKey = null;
     this.height = surface(this.impacts.flatMap((hit) => hit.points));
     this.damage = debris(this.impacts, this.height);

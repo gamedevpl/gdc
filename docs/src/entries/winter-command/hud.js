@@ -1,3 +1,5 @@
+import { missions, heavy, symbols, remaining } from "./ordnance.js";
+import { report, spottedColumn } from "./dispatch-view.js";
 import { intel } from "./intelligence.js";
 import { headings, neighbor, sectors } from "./routes.js";
 import { overview } from "./command-map.js";
@@ -7,6 +9,56 @@ import { ready, delays, supportPattern, patrolTime } from "./support.js";
 import { loads, canLoad, fireDelay, dangerClose, onMap, stock, reload } from "./battery.js";
 
 const words = {
+  start: ["Start", "Start"],
+  plan: ["Wydaj rozkazy na pauzie", "Plan while paused"],
+  storm: ["Operacja Burza", "Operation Storm"],
+  origin: ["Sektor F2", "Sector F2"],
+  target: ["Wskaż okop", "Mark trench"],
+  attackNow: ["Szturm", "Assault"],
+  holdNow: ["Obrona", "Defend"],
+  objectiveShort: [
+    "O 15:00 utrzymaj 5 sektorów w D–I, w tym 3 w D–G.",
+    "At 15:00 hold 5 sectors in D–I, including 3 in D–G.",
+  ],
+  fireNow: ["Ognia", "Fire"],
+  tip: [
+    "Ostrzelaj lewy okop przy drodze i wydaj rozkaz szturmu. Piechota zaczeka na koniec salwy.",
+    "Shell the left trench by the road and order an assault. Infantry waits for the last shell.",
+  ],
+  director: ["Śledź akcję · C", "Follow action · C"],
+  rockets: ["Salwa rakietowa ×12", "Rocket barrage ×12"],
+  heli: ["Śmigłowiec · 2 podejścia", "Gunship · 2 runs"],
+  fpv: ["Dron FPV · pojazd", "FPV drone · vehicle"],
+  salvoIn: ["Rakiety wroga", "Hostile rockets"],
+  heliIn: ["Wrogi śmigłowiec", "Hostile gunship"],
+  escort: ["Wsparcie z powietrza", "Air support"],
+  shellsIn: ["Moździerze", "Mortars"],
+  resupply: ["Amunicja +", "Ammunition +"],
+  launcher: ["Wyrzutnia", "Launcher"],
+  neutralized: ["Wyrzutnia zniszczona", "Launcher destroyed"],
+  shooting: ["Odpala rakiety", "Launching"],
+  contact: ["Pokaż walkę", "Watch contact"],
+  jump: ["Leć do meldunku", "Fly to report"],
+  wonGround: ["Zajęto", "Captured"],
+  lostGround: ["Utracono", "Lost"],
+  more: ["Wybierz sektor w D–G i wyślij piechotę", "Pick a sector in D–G and send infantry"],
+  expand: ["Wyślij piechotę do wolnego sektora w D–I", "Send infantry to an open D–I sector"],
+  deploy: ["Desant", "Unloading"],
+  travel: ["Dojazd", "En route"],
+  waiting: ["Szturm po salwie", "Assault after barrage"],
+  advance: ["Natarcie", "Advancing"],
+  cover: ["Ogień osłonowy", "Covering fire"],
+  pinned: ["Przygwożdżeni", "Pinned down"],
+  opening: ["Wróg pod ogniem · Szturm", "Enemy pinned · Assault"],
+  holdLine: ["Wymiana ognia", "Exchanging fire"],
+  rush: ["Szturm · wróg pod ogniem", "Rush · enemy suppressed"],
+  breach: ["Na pozycji wroga", "Inside enemy line"],
+  counter: ["Kontratak wroga", "Enemy counterattack"],
+  column: ["Nadciąga kolumna", "Column approaching"],
+  retreat: ["Odwrót", "Falling back"],
+  secure: ["Przejmowanie", "Capturing"],
+  secured: ["Utrzymujemy", "Holding"],
+  prepare: ["Ostrzelaj pozycje wroga · F   →   Szturm · 2", "Shell enemy positions · F   →   Assault · 2"],
   cancel: ["Anuluj rozkaz · Z", "Cancel order · Z"],
   "abort-shell": ["Przerwij ostrzał", "Cancel barrage"],
   "abort-air": ["Odwołaj nalot", "Cancel airstrike"],
@@ -91,7 +143,7 @@ export function mountHud(host, dispatch) {
   function button(id, name = id, extra = "", cls = "") {
     return `<button type="button" class="${cls}" data-cmd="${id}" aria-label="${word(id)}">${name ? icon(name) : ""}${extra}</button>`;
   }
-  function rail(mode) {
+  function rail(mode, op) {
     const plate = (html) => `<div class="plate">${html}</div>`;
     const close = button("close");
     if (mode === "aim")
@@ -100,6 +152,7 @@ export function mountHud(host, dispatch) {
           "<hr>" +
           button("air", "air", "<b></b>") +
           button("scout", "drone", "<b></b>") +
+          (op.storm ? heavy.map((k) => button(k, k, "<b></b>")).join("") : "") +
           "<hr>" +
           button("send", "fire", `<b>${fireDelay}s</b>`) +
           close,
@@ -131,18 +184,35 @@ export function mountHud(host, dispatch) {
           "<hr>" +
           button("units", "truck", "<b></b>", "reserves"),
       ) +
-      plate(button("gun", "gun", '<b></b><i class="meter"></i>', "gun"))
+      plate(button("gun", "gun", '<b></b><i class="meter"></i>', "gun")) +
+      (op.storm
+        ? '<div class="plate quick">' + heavy.map((k) => button("quick-" + k, k, "<b></b>")).join("") + "</div>"
+        : "")
     );
   }
-  function build() {
-    root.innerHTML = `<div class="top">
+  function build(op) {
+    const step = (symbol, title, key) => `<span>${icon(symbol)}${word(title)}<kbd>${key}</kbd></span>`;
+    root.innerHTML = `<div class="briefing" hidden>
+      <section aria-labelledby="wc-title">
+        <div class="call-sign">${icon("drone")}${op.storm ? word("storm") + " / " : ""}${word("origin")}</div>
+        <h1 id="wc-title">Winter Command</h1>
+        <p>${word("objectiveShort")}</p>
+        ${button("start", "play", "<strong>" + word("start") + "</strong>")}
+        <div class="steps">${step("gun", "target", "F")}${step("fire", "fireNow", "Enter")}${step("push", "attackNow", "2")}${step("shield", "holdNow", "1")}</div>
+        <p>${word("tip")}</p>
+        ${button("plan", "pause", word("plan"))}
+      </section>
+    </div><div class="top">
  <div class="plate">${document.getElementById("catalogBtn") ? button("catalog", "grid") : ""}
  <div class="watch">${icon("timer")}<span class="time"><b></b><small> / 15:00</small></span></div>
  ${button("rate", "speed", "<b></b>")}<div class="beacons"></div></div>
  <div class="plate">${button("pause") + button("reset") + button("sound") + button("help") + (document.getElementById("lang") ? button("lang", null, lang === "pl" ? "EN" : "PL") : "")}</div>
  </div>
- <div class="flight plate">${button("map")}<div class="alt">${icon("drone")}<span></span><i></i><b></b></div>${button("plus") + button("minus")}</div>
+ <div class="flight plate">${button("map") + button("director")}<div class="alt">${icon("drone")}<span></span><i></i><b></b></div>${button("plus") + button("minus")}</div>
 
+ ${button("contact", "inspect", "<b></b>", "contact plate")}
+ ${button("jump", "target", "<b></b>", "jump plate")}
+ ${button("launcher", "rockets", "<b></b>", "launcher plate")}
  <div class="directions" hidden>${
    button("split", "line", "<b>1</b>") +
    button("dir-defend", "shield") +
@@ -150,7 +220,12 @@ export function mountHud(host, dispatch) {
      .map((id) => button("dir-" + id, id.endsWith("Flank") ? "flank" : id))
      .join("")
  }</div>
- <div class="recalls plate" hidden>${button("cancel", "undo", "<b></b>") + ["shell", "air", "scout"].map((kind, i) => button("abort-" + kind, ["gun", "air", "drone"][i], "<b></b>" + icon("close"))).join("")}</div>
+ <div class="recalls plate" hidden>${
+   button("cancel", "undo", "<b></b>") +
+   missions(op)
+     .map((kind) => button("abort-" + kind, symbols[kind], "<b></b>" + icon("close")))
+     .join("")
+ }</div>
  <div class="rail"></div><div class="banner" role="status" hidden></div><div class="tip" hidden></div>`;
     tip = find(".tip");
     mode = null;
@@ -171,6 +246,7 @@ export function mountHud(host, dispatch) {
   }
   function point(e) {
     const b = e.target.closest("button");
+    if (b?.matches(".contact,.jump,.briefing button")) return hide();
     if (!b || b === hover || b.matches(":disabled")) return;
     hide();
     hover = b;
@@ -223,17 +299,22 @@ export function mountHud(host, dispatch) {
     if (lang !== locale) {
       hide();
       lang = locale;
-      build();
+      build(op);
     }
     if (mode !== panel) {
       hide();
       mode = panel;
       find(".rail").className = "rail " + mode;
-      find(".rail").innerHTML = rail(mode);
+      find(".rail").innerHTML = rail(mode, op);
+      root.classList.toggle("storm", !!op.storm);
     }
+    root.classList.toggle("before-start", state.briefing);
+    find(".briefing").hidden = !state.briefing;
     document.body.classList.toggle("winter-help", help);
     pressed(btn("help"), help);
-    const paused = host.isPaused();
+    pressed(btn("director"), !!state.director);
+    btn("director").disabled = op.finished;
+    const paused = state.briefing || host.isPaused();
     picture(btn("pause"), paused ? "play" : "pause");
     pressed(btn("pause"), paused);
     picture(btn("sound"), host.audio.getSfxOn() ? "sound" : "mute");
@@ -252,6 +333,76 @@ export function mountHud(host, dispatch) {
     const stats = op.status(selected);
     compass(state, stats);
     text(find(".beacons"), "D–I " + op.owned + "/" + goal + " · D–G " + op.advanced + "/3");
+    const contact = btn("contact");
+    // A single jump to the selected action or the most urgent radio call.
+    const key = selected;
+    const event = report(op, key, drone);
+    const alarm = op.incoming?.key === key;
+    const warning = { heli: "heliIn", rockets: "salvoIn", air: "raid" }[op.incoming?.kind] ?? "incoming";
+    const action = op.storm?.strikes.find(
+      (j) => j.key === key && !op.shell && !op.heli && !op.fpv && !op.rockets && !op.air,
+    );
+    const urgent = op.blue.find(
+      (g) =>
+        g.to &&
+        g.to !== key &&
+        g.members &&
+        !g.back &&
+        g.strength &&
+        ((op.orders[g.to].activity?.counter && op.orders[g.to].activity.at === op.time) ||
+          spottedColumn(op, drone, g.to)),
+    );
+    const news = op.events.findLast(
+      (e) => op.time - e.time < 8 * Math.sqrt(op.rate) && (e.type === "blue" || e.type === "lostSector"),
+    );
+    const launcher = btn("launcher");
+    const site = op.incoming?.site;
+    launcher.hidden =
+      !site || site.destroyed != null || mode !== "normal" || help || op.finished || op.time >= op.incoming.at;
+    if (!launcher.hidden) {
+      const seconds = op.incoming.at - 3 - op.time;
+      const title = site.key + " · " + (seconds > 0 ? word("launcher") + " " + clock(seconds) : word("shooting"));
+      text(launcher.querySelector("b"), title);
+      label(launcher, title + (ready(op, "fpv") ? " · FPV" : ""));
+    }
+    const jump = btn("jump");
+    const other = op.storm?.strikes.find((j) => j.key !== key && (j.kind !== "mortar" || j.red));
+    const remote = op.incoming && !alarm ? op.incoming.key : (urgent?.to ?? other?.key);
+    state.jump = remote || news?.key;
+    jump.hidden = mode !== "normal" || help || op.finished || !state.jump;
+    if (!jump.hidden) {
+      const alert = remote && remote === op.incoming?.key;
+      const title = alert
+        ? word(warning) + " " + clock(Math.max(0, op.incoming.at - op.time))
+        : remote
+          ? !urgent && other
+            ? word(other.kind === "mortar" ? "shellsIn" : "escort")
+            : word(spottedColumn(op, drone, remote) ? "column" : "counter")
+          : word(news.type === "blue" ? "wonGround" : "lostGround");
+      const caption = state.jump + " · " + title;
+      text(jump.querySelector("b"), caption);
+      picture(jump, alert ? "target" : remote ? "fire" : "shield");
+      jump.classList.toggle("alarm", !!remote || news?.type !== "blue");
+      label(jump, word("jump") + " · " + caption);
+    }
+    contact.hidden = mode !== "normal" || help || op.finished || (!event && !alarm && !action);
+    if (!contact.hidden) {
+      const stage = alarm ? warning : action ? (action.kind === "mortar" ? "shellsIn" : "escort") : event.stage;
+      const urgent =
+        alarm || action?.red || ["pinned", "counter", "column", "retreat", "raid", "incoming"].includes(stage);
+      const n = alarm ? Math.max(0, op.incoming.at - op.time) : action ? Math.max(0, action.at - op.time) : event.n;
+      const seconds = alarm || (action && n > 0) || stage === "travel" || stage === "waiting";
+      const caption =
+        key + " · " + word(stage === "hold" ? "holdLine" : stage) + (seconds ? " " + clock(n) : n ? " ×" + n : "");
+      text(contact.querySelector("b"), caption);
+      picture(
+        contact,
+        alarm ? "target" : stage === "waiting" ? "gun" : urgent ? "fire" : stage === "secured" ? "shield" : "inspect",
+      );
+      contact.classList.toggle("alarm", urgent);
+      contact.classList.toggle("ready", stage === "rush" || stage === "opening");
+      label(contact, word("contact") + " · " + caption);
+    }
     const total = (role) => op.available.filter((g) => !role || g.role === role).reduce((s, g) => s + g.strength, 0);
     const banner = find(".banner");
     let message = "",
@@ -264,17 +415,21 @@ export function mountHud(host, dispatch) {
       label(undo, word("cancel") + " · " + title);
       text(undo.querySelector("b"), title);
     }
-    const tasks = ["shell", "air", "scout"];
+    const tasks = missions(op);
     for (const kind of tasks) {
       const job = op[kind],
         b = btn("abort-" + kind);
       b.hidden = !job;
       if (!job) continue;
       const left = job.at - op.time;
-      label(b, word("abort-" + kind) + " · " + job.key);
+      label(b, (heavy.includes(kind) ? word("close") + " · " + word(kind) : word("abort-" + kind)) + " · " + job.key);
       text(
         b.querySelector("b"),
-        left > 0 ? left + "s" : kind === "scout" ? left + patrolTime + "s" : "×" + (job.points.length + left - 1),
+        left > 0
+          ? left + "s"
+          : kind === "scout"
+            ? left + patrolTime + "s"
+            : "×" + remaining(job, op.time + op.fraction).length,
       );
     }
     find(".recalls").hidden = mode !== "normal" || op.finished || help || (!ticket && !tasks.some((k) => op[k]));
@@ -303,6 +458,22 @@ export function mountHud(host, dispatch) {
         b.disabled = op.finished;
       }
       text(btn("units").querySelector("b"), total());
+      if (op.storm)
+        for (const kind of heavy) {
+          const quick = btn("quick-" + kind);
+          quick.disabled = !ready(op, kind);
+          label(quick, word(kind));
+          text(
+            quick.querySelector("b"),
+            quick.disabled
+              ? Math.max(0, op.cooldown[kind] - op.time) + "s"
+              : kind === "rockets"
+                ? "×12"
+                : kind === "heli"
+                  ? "×2"
+                  : "FPV",
+          );
+        }
       const gun = btn("gun");
       gun.classList.toggle("cooling", !!op.readyAt);
       gun.disabled = !tasks.some((k) => ready(op, k));
@@ -321,7 +492,7 @@ export function mountHud(host, dispatch) {
         b.disabled = !canLoad(op, n);
       }
       const kind = state.weapon;
-      for (const name of ["air", "scout"]) {
+      for (const name of tasks.slice(1)) {
         const b = btn(name);
         pressed(b, kind === name);
         b.disabled = !ready(op, name);
@@ -330,11 +501,11 @@ export function mountHud(host, dispatch) {
       const points = target ? supportPattern(kind, target, rounds) : [];
       const edge = points.some((p) => !onMap([p.x, p.z]));
       text(btn("send").querySelector("b"), delays[kind] + "s");
-      picture(btn("send"), kind === "scout" ? "drone" : kind === "air" ? "air" : "fire");
+      picture(btn("send"), kind === "shell" ? "fire" : symbols[kind]);
       btn("send").disabled = !target || edge || !ready(op, kind);
-      warn = !!target && (edge || (kind !== "scout" && dangerClose(op, points, delays[kind])));
+      warn = !!target && (edge || (kind !== "scout" && dangerClose(op, points, delays[kind], op.blue, kind)));
       btn("send").classList.toggle("danger", warn);
-      if (!target) message = word("aim");
+      if (!target) message = heavy.includes(kind) ? word(kind) : word("aim");
       else if (edge) message = word("edge");
       else if (warn) message = word("danger");
     } else {
@@ -367,20 +538,56 @@ export function mountHud(host, dispatch) {
       message = word("blocked") + " " + op.blocked.key;
       warn = true;
     }
-    if (op.incoming && mode === "normal") {
-      const job = op.incoming;
-      message =
-        word(job.kind === "air" ? "raid" : "incoming") + " · " + job.key + " · " + clock(Math.max(0, job.at - op.time));
-      warn = true;
+    if (
+      !message &&
+      mode === "normal" &&
+      !help &&
+      !op.finished &&
+      !paused &&
+      op.time >= 345 &&
+      op.time < 362 &&
+      !op.sequence &&
+      !op.shell &&
+      !op.air &&
+      selected === "F2"
+    ) {
+      message = op.time < 352 ? word("objective") : word("prepare");
     }
     if (state.failedUntil > performance.now() && mode === "normal") {
       message = op.blocked?.time === op.time ? word("blocked") + " " + op.blocked.key : word("failed");
       warn = true;
     }
+    if (
+      !message &&
+      !paused &&
+      !op.finished &&
+      !help &&
+      mode === "normal" &&
+      overview(drone) &&
+      !stats.line &&
+      !stats.support &&
+      sectors[selected].front
+    ) {
+      if (op.advanced < 3) message = word("more");
+      else if (op.owned < goal) message = word("expand");
+    }
+    const reward = op.events.findLast((e) => e.type === "resupply" && op.time - e.time < 5);
+    if (reward && !message && mode === "normal" && !op.finished)
+      message = reward.key + " · " + word("resupply") + reward.n;
+    const killed = op.events.findLast((e) => e.type === "launcher" && op.time - e.time < 7);
+    if (killed && mode === "normal" && !op.finished)
+      message = killed.key + " · " + word("neutralized") + (killed.n ? " −" + killed.n : "");
     const brief =
       !message && mode === "normal" && paused && !help && !op.finished && (innerWidth >= 1160 || !op.sequence);
     if (brief) message = word("objective") + "  " + word("resume");
-    banner.classList.toggle("brief", brief);
+    banner.classList.toggle(
+      "brief",
+      brief ||
+        message === word("objective") ||
+        message === word("prepare") ||
+        message === word("more") ||
+        message === word("expand"),
+    );
     if (drone.inbound && !message) message = word("lost") + " · " + clock(drone.inbound);
     if (op.finished) {
       message =

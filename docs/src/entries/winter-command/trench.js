@@ -18,9 +18,15 @@ export function trenchPost(sign, index) {
     [x, z] = point(sign, t);
   return { x, z, sign, yaw: Math.atan2(curve(sign, t + 0.5) - curve(sign, t - 0.5), 1), type: 0 };
 }
-export function trenchSlot(sign, index, seat) {
-  const t = bays[index] + (seat - 1.5) * 1.8;
+export function trenchSlot(sign, index, seat, assault = false) {
+  // Attackers clear the bay from between the defenders' firing steps.
+  const t = bays[index] + (seat - 1.5) * 1.8 + (assault ? 0.9 : 0);
   return point(sign, t, sign * ((seat % 2) * 0.46 - 0.31));
+}
+// The road through the centre and the tops of the banks are outside the cut.
+export function onTrenchFloor(x, z, side) {
+  const t = z - cz;
+  return ends.some(([a, b]) => t >= a && t <= b) && abs(x - curve(side, t)) <= 1.65;
 }
 export function nearTrench(x, z, padding = 0) {
   return (
@@ -140,32 +146,32 @@ export function earthworks(mesh, height) {
           const shoulder = mid + edge * 2.59,
             base = height(shoulder, z + 0.5);
           add(
-            "pad",
+            "bank",
             shoulder,
             (base + y) * 0.5 - 0.17,
             z + 0.5,
             1.81,
             1.76 + rand() * 0.18,
             span + 0.56,
-            0x796248,
-            yaw,
+            0x594531,
+            yaw + (edge < 0 ? Math.PI : 0),
             0,
-            -slope,
+            -slope * edge,
             1.1,
           );
           const outward = mid + edge * 3.1;
           add(
-            "pad",
+            "bank",
             outward,
             height(outward, z + 0.5) + 0.37,
             z + 0.5,
             1.36,
             0.63 + rand() * 0.32,
             span + 0.49,
-            0x928770,
-            yaw + 0.13 * rand(),
-            0.16 * edge,
-            -slope,
+            0x685439,
+            yaw + 0.13 * rand() + (edge < 0 ? Math.PI : 0),
+            0.16,
+            -slope * edge,
             1.17,
           );
           for (let row = 0; row < 2; row++) {

@@ -144,6 +144,31 @@ function buckle() {
   return { vertices, indices };
 }
 
+function bank() {
+  const mesh = mould(
+    14,
+    [
+      [-0.5, 0],
+      [-0.41, 0.54],
+      [-0.12, 0.51],
+      [0.12, 0.415],
+      [0.37, 0.3],
+      [0.49, 0.18],
+      [0.5, 0],
+    ],
+    0.68,
+  );
+  for (let i = 0; i < mesh.vertices.length; i += 6) {
+    const [x, y, z] = mesh.vertices.slice(i, i + 3);
+    const u = Math.max(0, y + 0.22);
+    mesh.vertices[i] -= 0.38 * u;
+    mesh.vertices[i + 1] += u * (0.072 * sin(17 * x + 12 * z) + 0.039 * cos(19 * z - 25 * x));
+    mesh.vertices[i + 2] *= 1 + 0.64 * u;
+    const nx = mesh.vertices[i + 3];
+    if (u) mesh.vertices[i + 4] += 0.38 * nx;
+  }
+  return mesh;
+}
 export function primitives(ground) {
   return {
     ground,
@@ -153,6 +178,8 @@ export function primitives(ground) {
     round: cylinder(16, 0.5),
     plate: cylinder(8, 0.54, 0.42),
     cone: cylinder(7, 0.5, 0.015),
+    // The skewed top follows the cut. The broad toe disappears into the field.
+    bank: bank(),
     pad: mould(
       12,
       [

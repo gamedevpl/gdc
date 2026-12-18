@@ -1,6 +1,7 @@
 // The walking rig and the ragdoll share the same world-space joint layout.
 // A shot can therefore release the exact pose that was under the pointer.
 import { cross3, lerp, smoothstep } from "./gl-utils.js";
+import { casualty } from "./assistance.js";
 import { sub, plus, unit, length } from "./simulation.js";
 
 const { sin, cos, max, min, PI, hypot } = Math;
@@ -32,7 +33,7 @@ export function pose(actor, reaction = null, t = 0) {
   // A glancing impact bends the spine away from the impulse, plants a
   // recovery foot and draws both hands in before the gait resumes.
   const recoil = age >= 0 && age < 1.6 ? (1 - Math.exp(-29 * age)) * Math.exp(-2.6 * age) * reaction.force : 0;
-  const flinch = response(reaction, t);
+  const flinch = response(reaction, t) * (1 - aid);
   const brace = smoothstep(0.06, 0.68, flinch);
   const catchStep = flinch * smoothstep(0.07, 0.31, age);
   const stagger = sin(PI * smoothstep(0.06, 0.31, age)) * flinch;
@@ -58,7 +59,11 @@ export function pose(actor, reaction = null, t = 0) {
     const lift = f < 0.5 ? 0 : sin(2 * PI * (f - 0.5)) ** 1.25;
     const footX = -0.12 * stumble + lerp(stride * run + s * 0.105 * (1 - run), s > 0 ? 0.37 : -0.46, kneel);
     const stepping = s === (away < 0 ? -1 : 1);
-    const foot = plus(p(footX, 0, 0.136 * s), push, catchStep * (stepping ? 0.34 : 0.045));
+    // Plant the leading foot before the trailing boot closes the gap.
+    const lateral = actor.sideStep || 0;
+    const reach = sin(Math.abs(lateral) * PI);
+    const liftSide = max(0, sin(2 * PI * lateral * s));
+    const foot = plus(p(footX, 0, (0.136 + reach * 0.23) * s), push, catchStep * (stepping ? 0.34 : 0.045));
     // Shorten the stride into a rising bank and tuck both knees in flight.
     // Pull a boot back from the side of a high obstacle before placing it.
     if (actor.clearance && !actor.ramp) {
@@ -75,7 +80,7 @@ export function pose(actor, reaction = null, t = 0) {
       surface = floor(foot[0], foot[2]);
     }
     surface = max(surface, base - 0.184 + 0.26 * airborne);
-    foot[1] = surface + 0.103 + 0.235 * run * lift + (stepping ? 0.114 * stagger : 0);
+    foot[1] = surface + 0.103 + 0.235 * run * lift + 0.14 * liftSide + (stepping ? 0.114 * stagger : 0);
     const span = hypot(
       foot[0] - x - 0.101 * s * side[0] - push[0] * (0.14 * recoil + 0.165 * catchStep),
       foot[2] - z - 0.101 * s * side[2] - push[2] * (0.14 * recoil + 0.165 * catchStep),
@@ -130,13 +135,18 @@ export function pose(actor, reaction = null, t = 0) {
     if (s < 0 && (stumble > 0 || aid > 0)) {
       const plant = p(0.68, 0, -0.24);
       plant[1] = max(base - 0.12, floor(plant[0], plant[2])) + 0.057;
-      const goal = aid > stumble && actor.reach ? actor.reach : plant;
+      const goal = aid > stumble && actor.reach ? [actor.reach[0], base + 0.46, actor.reach[2]] : plant;
       const delta = sub(goal, shoulder);
       const touch = plus(shoulder, delta, min(1, 0.575 / max(0.001, length(delta))));
       for (let k = 0; k < 3; k++) wrist[k] = lerp(wrist[k], touch[k], max(stumble, aid));
     }
+    if (s < 0 && actor.throwing) {
+      const angle = 2.24 - actor.swing * 1.95;
+      const goal = plus(plus(shoulder, torso, 0.525 * sin(angle)), fwd, 0.525 * cos(angle));
+      for (let k = 0; k < 3; k++) wrist[k] = lerp(wrist[k], goal[k], actor.throwing * (1 - brace));
+    }
     const elbow = solveJoint(shoulder, wrist, plus([0, -1, 0], side, s * 0.48), 0.301, 0.28);
     j.push(hip, knee, ankle, shoulder, elbow, wrist);
   }
-  return j;
+  return actor.pull?.patient ? casualty(j, actor, t) : j;
 }

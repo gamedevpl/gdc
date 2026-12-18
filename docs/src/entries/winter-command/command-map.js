@@ -1,4 +1,5 @@
 import { keys, sectors, cellAt, cols, rows, cellWidth, cellHeight, hq, west, routeOf, perimeter } from "./routes.js";
+import { liftAt } from "./assault.js";
 import { intel } from "./intelligence.js";
 import { destination, clock } from "./operation.js";
 const ink = "#112a35",
@@ -168,7 +169,7 @@ function paint(c, state, cam) {
       c.fillStyle = "#f1ffff";
       c.fillText(k, x0, y0 + 4);
     }
-    if (control && !owner) {
+    if (control && !owner && !intel(cam, k).current) {
       const [a, b] = cam.screen(...center);
       c.fillStyle = ink;
       c.fillRect(a - 13, b + 13, 26, 3);
@@ -307,6 +308,47 @@ export function tactical(c, state, groups, time) {
   for (const [k, t] of totals) {
     const [x, y] = project(sectors[k].center);
     if (t.blue) t.blue = op.status(k).present;
+    const activity = op.orders[k].activity;
+    if (t.blue && activity?.at === op.time && t.red) {
+      const danger = activity.counter,
+        pinned = activity.pinned >= Math.max(3, activity.ready * 0.42);
+      const attack = op.orders[k].stance === "push";
+      c.save();
+      c.translate(x, y);
+      const zoom = small ? 0.69 : 1;
+      c.scale(zoom, zoom);
+      c.fillStyle = ink;
+      c.fillRect(-21, 13, 42, 4);
+      const width = (op.orders[k].control + 40) * 0.5;
+      c.fillStyle = mint;
+      c.fillRect(-20, 14, width, 2);
+      c.fillStyle = red;
+      c.fillRect(-20 + width, 14, 40 - width, 2);
+      const waiting = attack && liftAt(op, k) > op.time;
+      if (attack || danger || pinned || activity.suppressed >= 3) {
+        c.rotate(cam.yaw);
+        if (danger) c.rotate(PI);
+        const offset = -32 - ((time * 9) % 7);
+        c.strokeStyle = ink;
+        c.lineWidth = 5;
+        if (pinned || waiting)
+          path(c, [
+            [-31, -7],
+            [-31, 7],
+          ]);
+        else
+          path(c, [
+            [offset, -6],
+            [offset - 6, 0],
+            [offset, 6],
+          ]);
+        c.stroke();
+        c.lineWidth = 2.6;
+        c.strokeStyle = danger ? red : pinned || waiting || !attack ? gold : mint;
+        c.stroke();
+      }
+      c.restore();
+    }
     const shift = t.blue && t.red ? (small ? 9 : 13) : 0;
     for (const name of ["blue", "red"])
       if (t[name])

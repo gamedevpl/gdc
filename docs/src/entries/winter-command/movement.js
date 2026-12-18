@@ -1,11 +1,51 @@
+import { assist } from "./assistance.js";
+import { breach } from "./posts.js";
 import { wallContact } from "./trench.js";
 import { planned, locate } from "./positions.js";
 import { walkTo, groundFor } from "./navigation.js";
-import { grounded } from "./sight.js";
+import { grounded, shielded } from "./sight.js";
 import { pose } from "./rig.js";
 const { hypot, abs, min, max, sin, cos, atan2 } = Math;
 const grid = (x, z) => Math.floor(x) * 8192 + Math.floor(z);
 const limit = (v, d) => max(-d, min(d, v));
+// Between bursts, let one of two exposed runners step off the shared
+// firing line. Reserve the landing, keep the same route and avoid walls.
+function sidestep(still, field, old, dir) {
+  const close = [];
+  const k = grid(old.x, old.z);
+  for (let dx = -2; dx <= 2; dx++)
+    for (let dz = -2; dz <= 2; dz++) {
+      const bucket = still.get(k + 8192 * dx + dz);
+      if (bucket) for (const q of bucket) if (q !== old) close.push(q);
+    }
+  const friendly = (q) => (old.id < 512 ? q.id < 512 : q.id >= 512);
+  if (!close.some((q) => friendly(q) && hypot(old.x - q.x, old.z - q.z) < 0.82)) return;
+  const frontX = old.x + 5 * cos(dir),
+    frontZ = old.z - 5 * sin(dir);
+  const covered = shielded(old, frontX, frontZ, field);
+  let best,
+    score = 1.14;
+  for (const side of [-1, 1]) {
+    const dx = side * sin(dir),
+      dz = side * cos(dir);
+    for (let j = 1; j <= 5; j++) {
+      const x = old.x + dx * j * 0.26,
+        z = old.z + dz * j * 0.26;
+      if (field.blocked(x, z) || abs(field.height(x, z) - field.height(old.x, old.z)) > 0.38) break;
+      const gap = close.reduce((d, q) => min(d, hypot(x - q.x, z - q.z)), 2);
+      if (gap < 0.61) break;
+      if (j < 3 || gap < 1.14) continue;
+      const shelter = shielded({ x, z }, frontX, frontZ, field);
+      if (covered && !shelter) continue;
+      const value = gap + (shelter ? 0.65 : 0);
+      if (value > score) {
+        best = { x, z, side, id: old.id };
+        score = value;
+      }
+    }
+  }
+  return best;
+}
 // Integrate turns and shoulder clearance between order ticks. A stopped
 // soldier also occupies space, including during loading and withdrawal.
 export function movement(op) {
@@ -83,9 +123,25 @@ export function movement(op) {
       entries.push(e);
     }
   }
+  if (op.storm) assist(entries, field, now, (q) => add(still, q), op.trails);
   for (const { g, i, m, old, standing, motion } of entries) {
-    if (!standing) continue;
+    if (!standing || motion.pull) continue;
     let dir = old.dir;
+    if (m.post >= breach && m.yielding && !m.halt && m.aim?.close && m.aim.at === now - 1 && !(now - m.shiftAt < 4)) {
+      const [x, , z] = m.aim.target;
+      const step = hypot(x - old.x, z - old.z) > 4.5 && sidestep(still, field, old, m.aim.dir);
+      if (step) {
+        motion.side = step.side;
+        motion.steps = 10;
+        m.shiftAt = now;
+        add(still, step);
+        for (let j = 0; j <= 10; j++) {
+          const u = 0.5 - 0.5 * cos((Math.PI * j) / 10);
+          motion.frames[j] = { x: old.x + (step.x - old.x) * u, z: old.z + (step.z - old.z) * u, dir };
+        }
+        continue;
+      }
+    }
     for (let k = 0; k <= 2; k++) {
       const a = planned(g, i, now + k * 0.5);
       if (!a) continue;

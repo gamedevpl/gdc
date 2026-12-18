@@ -1,6 +1,6 @@
 import { obstruction } from "./sight.js";
 import { clamp, smoothstep } from "./gl-utils.js";
-const clips = ["wind", "diesel", "rifle", "cannon", "shell", "snow", "hull"];
+const clips = ["wind", "diesel", "rifle", "cannon", "shell", "snow", "hull", "metal", "fire", "ramp", "incoming"];
 // An orthographic projection has no eye position. Put the listener just
 // behind the focal plane, along its normal, and back away on zoom-out.
 export function position(view, point) {
@@ -9,12 +9,14 @@ export function position(view, point) {
   const x = point[0] - center[0],
     y = point[1] - center[1],
     z = point[2] - center[2];
-  const eye = 0.42 + 0.85 * half[1] * (view.magnification ?? 1);
+  // Mix the optical feed with the airborne microphone. A zoomed-in
+  // target retains more local detail than a pass at map scale.
+  const eye = 0.42 + 0.85 * half[1] * Math.sqrt(view.magnification ?? 1);
   const lateral = x * basis[0] + y * basis[1] + z * basis[2];
   const distance = Math.hypot(x - eye * basis[6], y - eye * basis[7], z - eye * basis[8]);
   const pan = clamp((1.34 * lateral) / Math.hypot(1.5, distance), -0.94, 0.94);
-  const gain = 1.18 / (1 + (distance / 4.15) ** 2) ** 0.64;
-  const cutoff = 1050 + 17500 / (1 + (distance / 4.7) ** 2.4);
+  const gain = 1.18 / (1 + (distance / 5.3) ** 2) ** 0.53;
+  const cutoff = 1150 + 17200 / (1 + (distance / 11) ** 1.76);
   const send = 0.045 + 0.34 * smoothstep(1.4, 15, distance);
   return { pan, gain, distance, cutoff, send, delay: Math.min(0.085, distance / 343) };
 }
@@ -103,7 +105,7 @@ export function createWinterAudio(host) {
     }
     if (field && point && pos.distance < 180) {
       const eye = view.center.map(
-        (v, k) => v + view.basis[k + 6] * Math.min(180, view.half[1] * 0.85 * view.magnification),
+        (v, k) => v + view.basis[k + 6] * Math.min(180, view.half[1] * 0.85 * Math.sqrt(view.magnification ?? 1)),
       );
       if (obstruction(point, eye, field, 0.55)) {
         pos.gain *= 0.46;
@@ -169,7 +171,7 @@ export function createWinterAudio(host) {
     voice.source.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.06);
   }
 
-  function airborne(camera, vehicles, height, shots, impactEvent, ground, trails, clock, aircraft = []) {
+  function airborne(camera, vehicles, height, shots, impactEvent, ground, trails, clock, aircraft = [], fires = []) {
     field = ground;
     view = camera;
     if (!enabled) return;
@@ -180,13 +182,56 @@ export function createWinterAudio(host) {
       const point = car ? [car.x, height(car.x, car.z) + 1, car.z] : camera.center;
       bed("diesel", point, car ? 0.19 : 0, 0.89 + i * 0.067, "motor" + i);
     }
-    const jet = aircraft.find((p) => !p.scout);
+    const jet = aircraft.find((p) => !p.scout && !p.heli && !p.fpv);
+    // Blade pulses and the higher four-motor buzz follow the 3D emitters.
+    for (const type of ["heli", "fpv"]) {
+      const vehicle = aircraft
+        .filter((p) => p[type])
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x - camera.center[0], a.z - camera.center[2]) -
+            Math.hypot(b.x - camera.center[0], b.z - camera.center[2]),
+        )[0];
+      const fast = type === "fpv";
+      if (vehicle && !samples.has(type)) {
+        const buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate),
+          data = buf.getChannelData(0);
+        let air = 0;
+        for (let i = 0; i < data.length; i++) {
+          const t = (i / ctx.sampleRate) * Math.PI * 2;
+          air = air * 0.72 + (Math.random() - 0.5) * 0.49;
+          const pulse = (0.5 + 0.5 * Math.cos(t * 18)) ** 4;
+          data[i] = fast
+            ? 0.13 * Math.sin(t * 198 + Math.sin(t * 7)) +
+              0.13 * Math.sin(t * 213) +
+              0.07 * Math.sin(t * 403) +
+              0.22 * air
+            : (0.19 + 0.8 * pulse) * (0.46 * Math.sin(t * 74) + 0.26 * Math.sin(t * 112) + air * 0.7) +
+              0.13 * Math.sin(t * 35);
+        }
+        samples.set(type, buf);
+      }
+      bed(
+        type,
+        vehicle ? [vehicle.x, height(vehicle.x, vehicle.z) + vehicle.h, vehicle.z] : camera.center,
+        vehicle ? (fast ? 0.53 : 1.75) : 0,
+        fast ? 1 + 0.07 * Math.sin(clock * 4) : 1 + 0.04 * Math.cos(clock * 2),
+      );
+    }
     bed("wind", jet ? [jet.x, height(jet.x, jet.z) + jet.h, jet.z] : camera.center, jet ? 1.7 : 0, 2.3, "flyby");
+    const burning = fires[0];
+    const flame = burning ? [burning.x, height(burning.x, burning.z) + 2.5, burning.z] : null;
+    bed("fire", flame, burning?.at != null ? 0.35 * (1 - smoothstep(39, 77, clock - burning.at)) : 0);
+    // Distant rifles must not exhaust the voices needed by the local fight.
+    const distanceTo = (point) => Math.hypot(point[0] - view.center[0], point[2] - view.center[2]);
     for (const shot of shots) {
+      if (shot.age < 0 || distanceTo(shot.pos) > (shot.vehicle || shot.sample ? 540 : 265)) continue;
       const prev = rounds.get(shot.id);
       if (shot.age < 0.12 && shot.at !== prev?.at && (!prev || ctx.currentTime - prev.time > (shot.mg ? 0.071 : 0.2))) {
         rounds.set(shot.id, { at: shot.at, time: ctx.currentTime });
-        if (shot.vehicle) start(shot.rocket ? "shell" : "cannon", shot.pos, 1.14, shot.rocket ? 1.1 : 1.45);
+        if (shot.sample)
+          start(shot.sample, shot.pos, shot.sample === "incoming" ? 0.19 : 0.73, shot.sample === "metal" ? 1.22 : 1);
+        else if (shot.vehicle) start(shot.rocket ? "shell" : "cannon", shot.pos, 1.14, shot.rocket ? 1.1 : 1.45);
         else start("rifle", shot.pos, shot.mg ? 1.64 : 2.1, shot.mg ? 0.81 : 1);
       }
     }
@@ -215,7 +260,7 @@ export function createWinterAudio(host) {
       const { point, serial } = impactEvent;
       const pitch = 0.88 + 0.045 * ((serial * 3) % 5);
       const blast = ["hull", "shell", "cannon"][serial % 3];
-      start(blast, point, blast === "hull" ? 0.88 : 0.51, pitch);
+      start(blast, point, blast === "hull" ? 0.9 : 0.78, pitch);
       start("snow", point, 0.21, pitch);
     }
   }

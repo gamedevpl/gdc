@@ -152,6 +152,26 @@ export class Drone {
     const t = (hi + lo) / 2;
     return point(abs(t - flat) < 1e-5 ? flat : t);
   }
+  // Start at the actual unloading ramp, then reveal both banks. A manual
+  // camera move immediately releases the shot and never snaps back.
+  openOn(g, objective) {
+    this.cancel();
+    const p = convoyPoint(g);
+    this.opening = { ramp: [p.x - 4.1 * cos(p.yaw), p.z + 4.1 * sin(p.yaw)], objective };
+    this.reveal(0);
+  }
+  reveal(age) {
+    if (!this.opening) return;
+    const { ramp, objective } = this.opening;
+    const u = smoothstep(3, 14, age),
+      v = smoothstep(0, 7, age);
+    this.basePitch = lerp(0.64, 0.99, u);
+    this.yaw = lerp(0.96, 0, u);
+    this.x = lerp(ramp[0] - v * 8, objective[0] + 23, u);
+    this.z = lerp(ramp[1] + 2.4 * v, objective[1], u);
+    this.cam.dist = this.span = lerp(11 + v * 15, Math.max(127, 149 / this.ratio), u);
+    if (u >= 1) this.opening = null;
+  }
   home(instant = false) {
     if (this.inbound) return;
     this.fly([3000, 2000], this.wide);
@@ -160,12 +180,15 @@ export class Drone {
   }
   fly(point, span = 135, group = null) {
     if (this.inbound) return;
+    const align = !!this.opening;
+    this.opening = null;
     this.follow = group;
     this.anchor = null;
-    this.flight = { point, age: 0, x: this.x, z: this.z, span: this.span, yaw: this.yaw, pitch: this.basePitch };
+    this.flight = { point, align, age: 0, x: this.x, z: this.z, span: this.span, yaw: this.yaw, pitch: this.basePitch };
     this.cam.dist = span;
   }
   cancel() {
+    this.opening = null;
     this.flight = null;
     this.anchor = null;
     this.follow = null;
@@ -177,6 +200,7 @@ export class Drone {
   }
   drag(dx, dy, w, h, rotate) {
     if (this.inbound) return;
+    this.opening = null;
     if (rotate) {
       this.flight = null;
       this.anchor = null;
@@ -193,6 +217,7 @@ export class Drone {
   zoom(u, v, w, h, d) {
     if (this.inbound) return;
     this.flight = null;
+    this.opening = null;
     this.cam.dist = clamp(d, 9, this.wide);
     if (!this.follow) this.anchor = { u, v, at: this.ground(u, v) };
   }
@@ -225,8 +250,12 @@ export class Drone {
       this.x = f.x + ((target?.x ?? f.point[0]) - f.x) * u;
       this.z = f.z + ((target?.z ?? f.point[1]) - f.z) * u;
       this.span = f.span * (this.cam.dist / f.span) ** (u * u);
+      if (f.observe) {
+        const lift = Math.min(1150, Math.hypot(f.point[0] - f.x, f.point[1] - f.z) * 0.46);
+        this.span += lift * Math.sin(Math.PI * u) ** 2;
+      }
       this.basePitch = f.pitch + ((f.home ? 1.09 : 0.78) - f.pitch) * u;
-      if (f.home) this.yaw = f.yaw * (1 - u) + (this.portrait ? Math.PI / 2 : 0) * u;
+      if (f.home || f.align) this.yaw = f.yaw * (1 - u) + (f.home && this.portrait ? Math.PI / 2 : 0) * u;
       if (t >= 1) this.flight = null;
     } else {
       this.span += (this.cam.dist - this.span) * (1 - exp(-11 * dt));
@@ -256,6 +285,7 @@ export class Drone {
     const duration = max(1, Math.ceil(distance(hq, dest) / 46));
     const yaw = Math.atan2(hq[0] - this.x, hq[1] - this.z);
     const turn = this.yaw - yaw;
+    this.opening = null;
     this.returnFlight = {
       dest,
       duration,

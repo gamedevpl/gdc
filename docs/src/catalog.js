@@ -22,19 +22,19 @@ export const CODEX_ENTRIES = [
     usesDigitKeys: true,
     thumb: "thumbs/winter-command.jpg",
     module: "./entries/winter-command/index.js",
-    title: { en: "Winter Front", pl: "Zimowy front" },
+    title: { en: "Winter Command", pl: "Winter Command" },
     kicker: { en: "COMMAND · #54", pl: "DOWODZENIE · #54" },
     question: {
       en: "Which five sectors will you hold at 15:00?",
       pl: "Które pięć sektorów utrzymasz do 15:00?",
     },
     note: {
-      en: "Hold five sectors in D–I at 15:00, including three in D–G. The mint line marks G’s edge. Tap a sector. Assault (2) sends infantry across it on foot. Defend (1) brings them back to cover. Both call reserves on empty ground. Arrows on the map transfer forces between sectors. The truck sets the loss limit for withdrawal.",
-      pl: "O 15:00 utrzymaj pięć sektorów w kolumnach D–I, w tym trzy w D–G. Miętowa linia wyznacza granicę G. Kliknij sektor. Szturm (2) wysyła piechotę na pozycje wroga. Broń (1) przywraca ją za osłony. Na pustym polu oba rozkazy wzywają odwody. Strzałki przenoszą siły między sektorami. W panelu ciężarówki zmienisz próg strat do odwrotu.",
+      en: "Hold five sectors in D–I at 15:00, including three in D–G. Pause at F2. Press F, pick twelve rockets and mark the left trench beside the road. Press Enter, then 2. Infantry moves after the last wave. Tap the launcher alert to aim an available FPV. Confirm with Enter. On the map, defend (1) or assault (2) sends a platoon to empty ground.",
+      pl: "O 15:00 utrzymaj pięć sektorów od D do I, w tym trzy od D do G. Na pauzie w F2 wciśnij F, wybierz 12 rakiet i wskaż lewy okop przy drodze. Wciśnij Enter, potem 2. Piechota ruszy po salwie. Kliknij alarm o wyrzutni, by wycelować dostępnego drona FPV. Potwierdź Enterem. Na pustym polu obrona (1) lub szturm (2) wzywa pluton.",
     },
     hint: {
-      en: "Magnifier to zoom · Drag to fly · Home for map · 1 defend · 2 assault · 3 reserves · F artillery, airstrike or recon · Z cancel order · × abort support",
-      pl: "Lupa przybliża · Przeciągnij, żeby lecieć · Home mapa · 1 broń · 2 szturm · 3 odwody · F artyleria, nalot lub zwiad · Z anuluj rozkaz · × odwołaj wsparcie",
+      en: "C follow action · Home map · 1 defend · 2 assault · 3 reserves · F fire support and recon · Z cancel order · × abort support",
+      pl: "C śledź akcję · Home mapa · 1 broń · 2 szturm · 3 odwody · F wsparcie i zwiad · Z anuluj rozkaz · × odwołaj wsparcie",
     },
   },
   {

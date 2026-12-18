@@ -1,3 +1,4 @@
+import { manual } from "./director.js";
 import { onMap } from "./battery.js";
 import { overview } from "./command-map.js";
 import { cellAt, distance } from "./routes.js";
@@ -52,6 +53,7 @@ export function gestures(canvas, state, host, dispatch, signal) {
     lastTap = { key, time: performance.now() };
   }
   listen("pointerdown", (e) => {
+    manual(state);
     host.audio.unlock();
     canvas.setPointerCapture(e.pointerId);
     const at = [e.clientX, e.clientY];
@@ -100,6 +102,7 @@ export function gestures(canvas, state, host, dispatch, signal) {
     });
   listen("wheel", (e) => {
     e.preventDefault();
+    manual(state);
     state.directions = false;
     state.hover = null;
     const d = state.drone;

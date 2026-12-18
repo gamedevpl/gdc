@@ -16,15 +16,33 @@ export function depression(x, z, points) {
 // The same one-metre triangles are used by the mesh and the feet.
 export function surface(points) {
   if (!points.length) return height;
+  // A line of sight can sample the same two tiles hundreds of times.
+  const bins = new Map(),
+    id = (x, z) => Math.floor(x / 32) + Math.floor(z / 32) * 65536;
+  for (const p of points)
+    for (const dx of [-7, 7])
+      for (const dz of [-7, 7]) {
+        const k = id(p.x + dx, p.z + dz);
+        if (!bins.has(k)) bins.set(k, []);
+        const bin = bins.get(k);
+        if (bin.at(-1) !== p) bin.push(p);
+      }
+  let key, local;
   return (x, z) => {
     const base = height(x, z);
-    for (const p of points)
+    const k = id(x, z);
+    if (k !== key) {
+      key = k;
+      local = bins.get(k);
+    }
+    if (!local) return base;
+    for (const p of local)
       if (abs(p.x - x) < 7 && abs(p.z - z) < 7) {
         const i = Math.floor(x),
           j = Math.floor(z),
           u = x - i,
           v = z - j;
-        const d = (a, b) => depression(i + a, j + b, points);
+        const d = (a, b) => depression(i + a, j + b, local);
         return (
           base +
           (u + v < 1

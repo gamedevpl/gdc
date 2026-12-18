@@ -5,9 +5,22 @@ const { cos, sin, atan2, hypot, sqrt, min, max } = Math;
 
 export function blastDamage(trees, impacts) {
   const fallen = [];
+  const bins = new Map(),
+    key = (x, z) => Math.floor(x / 32) + 65536 * Math.floor(z / 32);
+  for (const hit of impacts)
+    for (const p of hit.points)
+      for (const dx of [-10, 10])
+        for (const dz of [-10, 10]) {
+          const k = key(p.x + dx, p.z + dz);
+          if (!bins.has(k)) bins.set(k, []);
+          const bin = bins.get(k);
+          if (bin.at(-1) !== hit) bin.push(hit);
+        }
   const standing = trees.filter((tree) => {
     const [x, y, z, h] = tree;
-    for (const { points, time } of impacts)
+    const nearby = bins.get(key(x, z));
+    if (!nearby) return true;
+    for (const { points, time } of nearby)
       for (const p of points) {
         if (Math.abs(x - p.x) > 10) continue;
         const d = hypot(x - p.x, z - p.z);

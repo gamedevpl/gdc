@@ -1,10 +1,32 @@
-# Winter Front · #54
+# Winter Command · Burza · #54
 
 [Open the lab](https://gamedevpl.github.io/gdc/winter-command/) · [All 54 GDC mini-games](https://gamedevpl.github.io/gdc/)
 
 ![Winter Front through the reconnaissance drone](../../../thumbs/winter-command.jpg)
 
-**Hold five sectors in D–I at 15:00, including at least three in D–G.** The 12 × 9 grid covers six by four kilometres. All 108 sectors take orders. The 54 in columns D through I count toward the objective. Occupation requires dismounted infantry. The opening advances the simulation to 05:45. Reset for the first convoys at 00:00.
+**Hold five sectors in D–I at 15:00, including at least three in D–G.** The 12 × 9 grid covers six by four kilometres. All 108 sectors take orders. The 54 in columns D through I count toward the objective. Occupation requires dismounted infantry. The central **Start** button, Enter, P or Space launches the action at 05:45 on the F2 ramp. Use **Plan while paused** to mark a target and order an assault before anyone moves. Press P or Space to resume. The camera follows the dismount, then an escort helicopter attacking the far side of the road. Move the camera at any time to take over. Reset for the first convoys at 00:00.
+
+### Burza
+
+The lab opens with the expanded battle. Add `&battle=classic` to the language URL for the original scenario. For a headless match use `new Operation({ storm: true })`. The no-argument constructor retains the classic simulation for comparison.
+
+Press **C** to toggle automatic observation. While active, the [director](director.js) moves the drone **and selects the sector** at the next attack or engagement. It issues no orders. Movement, aiming or giving an order returns control to you. Tap a report to visit a specific fight.
+
+Press **F** for all six support options. Each has a separate timer. After choosing a weapon, mark the ground and confirm with Enter or the burst icon.
+
+| New support | Time from confirmation | Effect |
+| --- | --- | --- |
+| Rocket salvo | 12–16 s | Four waves of three walk across the target. Each rocket lands separately. Cancelling after the first hit stops the remaining rounds and keeps the reload timer. |
+| Attack helicopter | 11–13 s and 18–20 s | A narrow run, a banked turn and a second run from the opposite direction. |
+| FPV | 8 s | Tracks the closest enemy vehicle or launcher within 52 m of the mark. With no lock it hits the mark. A moving target may leave the area checked for friendly fire. |
+
+**Counter the launchers.** Watch the alert when the enemy prepares rockets. Tap the launcher report to see its position. If the FPV is ready, check the mark and press Enter. Destroying a launcher permanently silences that site. Rockets already airborne still land. The three sites are in D2, E5 and D7. Watch for secondary explosions near burning vehicles and ammunition.
+
+In Burza, troops on the move stop and face the nearest visible opponent within seven metres. Sentries holding a post react out to ten metres and can interrupt a long-range firing pause once their rifle is ready. In F2, shelling alone can only shift control partway. If defenders still hold their trench, two opposing infantry must reach its floor to complete the capture. Smoke, obstructions, suppression and weapon recovery still matter. The two sides use staggered positions when entering the same trench. The classic simulation retains its original targeting rules. After the final run or a cancellation, helicopters climb away and remain in the scene until they have flown past the map boundary.
+
+A nearby soldier can pull a pinned squadmate back if both are caught in the same blast and have a clear path behind them. Look for the drag mark in the snow. A new burst can also stop a pair before they cross a breach.
+
+Both sides can fire three-round mortar missions from deployed pairs. Escorts can attack parked armour, and the enemy can divert a garrison to contest a weak position. The first capture of each scoring sector replenishes up to three artillery rounds, capped at 24. An assault ordered after a nearby strike waits through the last wave, including the helicopter's return pass.
 
 ### Command from the drone
 
@@ -17,14 +39,32 @@
 - Open the truck (3) for reserves. Each row of numbers shows committed and available strength. Send a platoon or a machine gun team, recall a group, cycle a deadline and loss limit, or withdraw the sector. A returning group becomes available when it reaches headquarters.
 - Select the gun (F), choose 1, 3 or 6 rounds, then tap the ground. Tap again to correct the mark. The circles show the potential hit area of each shell. A red warning checks friendly positions now and estimates where they will be when each shell lands. Future orders, route changes and delays can change the outcome. Confirm with the burst icon or Enter. Escape or a right click cancels an unconfirmed mark.
 - The first round lands after 22 simulation seconds. A round follows every second. The battery carries 24 rounds and reloads for 36 seconds after the last impact. Use the × next to the countdown above the rail to cancel a mission. Only unused rounds return to stock.
-- The same support rail includes an aircraft and a scout drone. The aircraft makes a fixed four-impact pass starting after 16 seconds. The drone arrives after seven seconds and reveals enemy groups within 240 metres of the mark for 65 seconds. You can run all three missions together. Each has a separate × to call it off.
-- Red reticles mark incoming enemy artillery or airstrikes. The enemy targets a reported contact, with 21 seconds of warning. The mark stays fixed even if the troops move.
+- The same support rail includes an aircraft and a scout drone. The aircraft makes a fixed four-impact pass starting after 16 seconds. The drone arrives after seven seconds and reveals enemy groups within 240 metres of the mark for 65 seconds. You can run missions together. Each has a separate × to call it off.
+- Red reticles mark incoming attacks. Warning time varies by weapon. The mark stays fixed even if the troops move.
 - Below 135 m the drone automatically climbs away from hostile fire. The camera keeps the same target in frame and looks down from a shallower angle. The amber readout shows the lens magnification. Crossfire can bring it down before it climbs clear. The next drone streams immediately from headquarters and flies back to your last view. You can still issue ground orders and mark targets during the return.
 - P or Space pauses the clock. You can still move the camera and issue orders. Cycle 1×, 5× and 15× beside the clock. R restarts and M toggles sound. The question mark opens the guide.
 
-### First win
+### Break through at F2
+
+Choose **Plan while paused** at 05:45. Press F, let the view settle and choose six shells. Mark the western trench beside the road, confirm with Enter and press 2. Resume. The report counts down to the last impact. Tap it to inspect the action. Tap a second report to jump to a counterattack, a threatened sector or an approaching column spotted by your troops or drone. Use Home to check the rest of the front.
+
+- [Assault](assault.js) waits for nearby artillery and airstrikes before committing fresh sections. Cancelling a strike releases the wait. Support directed at a distant road leaves the assault alone. Calling in fire after the charge starts does **not** make troops on the move turn back.
+- Even a shell that kills nobody can keep a section down. Amber marks show suppressed troops. Look for teams moving in bounds while the others cover them. Each team carries a grenade and checks the arc and friendly positions before throwing. Troops holding a position react to a visible rush. Bombardment delays that response.
+- In Storm, a visible opponent within seven metres takes priority. Watch the breach teams at a crowded entrance. Between bursts one runner can take a side step if there is space without losing cover. A partner engaging the enemy can then cover the next bound. The Classic scenario retains its earlier targeting rules.
+- Watch the captured sector. A weakened force may trigger a counterattack. A nearby enemy garrison may abandon its position and drive to the threatened sector, leaving a gap elsewhere.
+- For a repeatable comparison, call six rounds at (2589, 783) and order an assault on F2. Run again with only the assault. The [simulation tests](../../../../tests/winter-command.test.mjs) check both outcomes. Small differences in aim and timing can change the fight.
+
+### First win in Burza
+
+Pause at 05:45. Try the F2 assault above with twelve rockets on the western trench instead of shells. Press Home and order **defence** in G4, H2 and I7. From the truck, send one machine gun team to G5 and one to F2. Resume. Try substituting G6 and G7 for G4 and H2 to move the fight south.
+
+### First win in the classic battle
 
 Pause at 05:45. Select G5 and send one machine gun team (+8) from the truck. Close the panel, then select G4, G3 and H9 in that order, pressing 2 in each. Resume and watch both counters until 15:00. Orders issued later can change the outcome. Shells can weaken a defence, but only infantry can take the ground.
+
+### Hold the breach
+
+For a second route, pause at 05:45 and try the six-round F2 assault above. On the map, order **defence** in G4, H2 and I7. From the truck, send a machine gun team to G5 and another to F2. Resume. Compare the final minutes at F2 with and without that second team. The sector can change hands after a successful assault.
 
 ### Experiment
 
@@ -36,7 +76,7 @@ Pause at 05:45. Tap G5, then use a curved arrow to move the force onto a flank. 
 
 [Armour](armour.js) models turret traverse and infantry launchers. Sight lines, smoke, the position of the target at impact and armour damage determine the result. Penetrations can slow a convoy or disable a turret. [Support](support.js) handles air missions, reconnaissance and enemy strikes. [Orders](orders.js) tracks which platoons received each order so cancellation leaves other reinforcements alone.
 
-The model simplifies radio contact, traffic, sight and damage. Paths plan around obstacles at the time of the order. Runners yield at predicted crossings. Troops can still bunch up at bottlenecks and do not continuously avoid moving vehicles or other soldiers. The tactical map ages out reports. The close feed shows the actual field of view. A strike can hit passengers, break fieldworks, topple trees and leave craters. [Bursts](bursts.js) ties fire, sparks, snow and drifting smoke to the impact clock. Direct hits can leave a wreck, damage a ramp or wheels, breach a trench or collapse a building. [Damage](damage.js) models the ground cut and rubble. Fallen logs are approximated as a line of low obstacles. Foot contact and sight use a height grid. There are no building interiors, structural stress solver or detailed crew and component simulation.
+The model simplifies radio contact, traffic, sight and damage. Paths plan around obstacles at the time of the order. Runners yield at predicted crossings. Troops can still bunch up at bottlenecks and do not continuously avoid moving vehicles or other soldiers. The tactical map ages out reports. The close feed shows the actual field of view. A strike can hit passengers, break fieldworks, topple trees and leave craters. [Bursts](bursts.js) ties fire, sparks, snow and drifting smoke to the impact clock. [Wreckage](wreckage.js) animates detached wheels and the turret on ballistic paths. They bounce and settle on the local ground without simulating further collisions. Smoke and fire persist after the flash. Direct hits can leave a wreck, damage a ramp or wheels, breach a trench or collapse a building. [Damage](damage.js) models the ground cut and rubble. Fallen logs are approximated as a line of low obstacles. Foot contact and sight use a height grid. There are no building interiors, structural stress solver or detailed crew and component simulation.
 
 ### Run locally
 
@@ -47,4 +87,4 @@ node --test tests/winter-command.test.mjs
 node scripts/sync-catalog.mjs --check
 ```
 
-The battlefield, articulated figures and spatial sound system build on [Winter in FX Lab](https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/winter) by Grzegorz Tańczyk (MIT). The seven local effects are from the project's ElevenLabs winter sound pack. No runtime requests to FX Lab or ElevenLabs are required.
+The battlefield, articulated figures and spatial sound system build on [Winter in FX Lab](https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/winter) by Grzegorz Tańczyk (MIT). The rotors and FPV motors use local Web Audio synthesis. The eleven recorded effects are from the project's ElevenLabs winter sound pack. No runtime requests to FX Lab or ElevenLabs are required.

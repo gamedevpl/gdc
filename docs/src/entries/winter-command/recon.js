@@ -1,3 +1,5 @@
+import { missions, remaining } from "./ordnance.js";
+import { arc } from "./assault.js";
 import { tactical, overview } from "./command-map.js";
 import { clock } from "./operation.js";
 import { supportPattern, delays, flights, patrolTime, patrolRadius } from "./support.js";
@@ -134,6 +136,17 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
     }
     c.globalAlpha = 1;
   }
+  for (const b of op.grenades) {
+    const t = at - b.at;
+    if (t < 0 || t > b.flight || drone.span > 290) continue;
+    const [x, y, z] = arc(b, t / b.flight);
+    const [u, v] = drone.screen(x, z, y);
+    glow(c, u, v, 5, "#ffd587");
+    c.fillStyle = ink;
+    c.beginPath();
+    c.arc(u, v, 1.65, 0, 2 * PI);
+    c.fill();
+  }
   if (drone.span < 168) {
     const w = drone.width,
       h = drone.height;
@@ -173,12 +186,12 @@ function reticle(c, state, shell, kind) {
   if (!mark) return;
   const [x, y] = cam.screen(...mark),
     locked = target || shell;
-  const points = shell ? shell.points.slice(max(0, op.time - shell.at + 1)) : supportPattern(kind, mark, rounds);
+  const points = shell ? remaining(shell, op.time + op.fraction) : supportPattern(kind, mark, rounds);
   const tint = shell?.red
     ? warm
     : kind === "scout"
       ? cold
-      : !shell && dangerClose(op, points, delays[kind])
+      : !shell && dangerClose(op, points, delays[kind], op.blue, kind)
         ? warm
         : amber;
   c.save();
@@ -209,9 +222,15 @@ function reticle(c, state, shell, kind) {
   c.shadowBlur = 3;
   c.setLineDash([6, 3]);
   for (const p of points) {
-    ring(c, cam, p, blastRadius);
+    ring(c, cam, p, blastRadius * ({ rockets: 0.82, heli: 0.74, fpv: 0.58, mortar: 0.38 }[kind] ?? 1));
     if (!shell) c.fill();
     c.stroke();
+  }
+  if (kind === "fpv" && !shell) {
+    c.globalAlpha = 0.72;
+    ring(c, cam, { x: mark[0], z: mark[1] }, 52);
+    c.stroke();
+    c.globalAlpha = 1;
   }
   c.setLineDash([]);
   for (const p of points) {
@@ -260,11 +279,15 @@ function sections(c, op, cam, groups) {
     for (let i = 0; i < g.seats; i += 4) {
       let n = 0,
         x = 0,
-        z = 0;
+        z = 0,
+        suppressed = 0,
+        moving = 0;
       for (let j = i; j < min(i + 4, g.seats); j++) {
         const a = locate(g, j, time);
         if (!a || a.duck) continue;
         n++;
+        if (g.members[j].halt || g.members[j].shaken > time) suppressed++;
+        if (a.pace) moving++;
         x += a.x;
         z += a.z;
       }
@@ -296,6 +319,24 @@ function sections(c, op, cam, groups) {
       c.closePath();
       c.fill();
       c.stroke();
+      // A broken chevron is a section pinned by fire. No extra labels.
+      if (suppressed >= n / 2 || moving > n / 2) {
+        c.beginPath();
+        if (suppressed >= n / 2) {
+          c.moveTo(-5, -7);
+          c.lineTo(5, -7);
+        } else {
+          c.moveTo(-4, -7);
+          c.lineTo(0, -5);
+          c.lineTo(4, -7);
+        }
+        c.strokeStyle = ink;
+        c.lineWidth = 4;
+        c.stroke();
+        c.strokeStyle = suppressed >= n / 2 ? amber : c.fillStyle;
+        c.lineWidth = 2;
+        c.stroke();
+      }
       c.restore();
     }
   }
@@ -309,7 +350,37 @@ export function telemetry(c, state, groups, chimneys, time) {
   atmosphere(c, groups, op, cam, chimneys, time);
   if (overview(cam)) tactical(c, state, groups, time);
   else sections(c, op, cam, groups);
-  for (const kind of ["shell", "air", "scout"]) if (op[kind]) reticle(c, state, op[kind], kind);
+  for (const kind of missions(op)) if (op[kind]) reticle(c, state, op[kind], kind);
+  for (const job of op.storm?.strikes ?? []) {
+    if (job.kind === "mortar" && !job.red) continue;
+    if (!overview(cam) && cam.span < 110) continue;
+    const [x, y] = cam.screen(job.x, job.z);
+    const color = job.red ? warm : cold;
+    c.save();
+    c.strokeStyle = color;
+    c.lineWidth = 1.5;
+    c.setLineDash([4, 3]);
+    c.beginPath();
+    c.arc(x, y, 16 + 3 * Math.sin(time * 5), 0, 2 * PI);
+    c.stroke();
+    label(c, x, y + (overview(cam) ? 29 : -23), job.kind === "mortar" ? "∴" : job.kind === "heli" ? "✣" : "↯", color);
+    c.restore();
+  }
+  for (const p of op.storm?.sites ?? []) {
+    if (!p.reported || p.destroyed != null || (cam.span < 120 && !overview(cam))) continue;
+    const [x, y] = cam.screen(p.x, p.z);
+    c.save();
+    c.strokeStyle = warm;
+    c.lineWidth = 2;
+    c.strokeRect(x - 8, y - 8, 16, 16);
+    c.beginPath();
+    for (let i = -1; i <= 1; i++) {
+      c.moveTo(x - 4, y + 3 * i + 2);
+      c.lineTo(x + 4, y + 3 * i - 2);
+    }
+    c.stroke();
+    c.restore();
+  }
   if (op.incoming) reticle(c, state, op.incoming, op.incoming.kind);
   if (state.mode === "aim") reticle(c, state, null, state.weapon);
   for (const a of flights(op, op.time + op.fraction)) {
@@ -321,7 +392,13 @@ export function telemetry(c, state, groups, chimneys, time) {
     c.strokeStyle = ink;
     c.lineWidth = 1.5;
     c.beginPath();
-    if (a.scout) c.arc(0, 0, 5, 0, PI * 2);
+    if (a.heli) {
+      c.arc(0, 0, 8, 0, PI * 2);
+      c.moveTo(-2, -2);
+      c.lineTo(-16, -1);
+      c.lineTo(-16, 1);
+      c.lineTo(-2, 2);
+    } else if (a.scout) c.arc(0, 0, 5, 0, PI * 2);
     else
       for (const [x, y] of [
         [12, 0],

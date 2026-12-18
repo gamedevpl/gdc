@@ -97,6 +97,8 @@ export function hitArmour(op, { at, armour: e, group, car }) {
   }
   if (state.hits >= 10 && !state.disabled) {
     state.disabled = true;
+    state.burnAt = at;
+    e.breach = true;
     op.event("disabled", e.key);
   }
 }

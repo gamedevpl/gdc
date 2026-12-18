@@ -29,6 +29,20 @@ export function snow(gl) {
     ctx.fillRect(0, 0, size, size);
     ctx.scale(size / metres, size / metres);
     ctx.translate(40 - x, 40 - z);
+    // Snow keeps a shallow scrape in the direction of the incoming shot.
+    for (const mark of frame.scuffs) {
+      if (Math.abs(x - mark.x) > 41 || Math.abs(z - mark.z) > 41 || mark.at > frame.clock) continue;
+      ctx.save();
+      ctx.translate(mark.x, mark.z);
+      ctx.rotate(mark.dir);
+      ctx.fillStyle = "#777";
+      ctx.beginPath();
+      ctx.ellipse(0.08, 0, mark.mg ? 0.33 : 0.21, 0.098, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(-0.055, -0.065, 0.16, 0.13);
+      ctx.restore();
+    }
     ctx.fillStyle = "#fff";
     for (let i = source.length - 1; i >= 0; i--) {
       const [a, b, dir, foot, at] = source[i],
@@ -39,6 +53,13 @@ export function snow(gl) {
       ctx.translate(a, b);
       ctx.rotate(-dir);
       ctx.globalAlpha = 0.89 * (1 - age / 201);
+      if (foot === 2) {
+        ctx.globalAlpha *= 0.47;
+        ctx.fillRect(-0.44, -0.21, 0.55, 0.42);
+        ctx.fillRect(0.08, -0.13, 0.14, 0.27);
+        ctx.restore();
+        continue;
+      }
       ctx.fillRect(-0.035, -0.068, 0.183, 0.136);
       ctx.fillRect(-0.157, -0.059, 0.094, 0.118);
       ctx.restore();

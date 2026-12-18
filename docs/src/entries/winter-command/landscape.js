@@ -118,7 +118,18 @@ export function relief() {
           n = j * 21 + i;
         const dx = sample(a - 1, b) - sample(a + 1, b),
           dz = sample(a, b - 1) - sample(a, b + 1);
-        const scale = (1 + min(1, Math.abs(dirt?.[n] ?? 0) * 2.4)) / hypot(dx, 2, dz);
+        // Spread loose earth past the lip without changing walkable height.
+        let stain = Math.abs(dirt?.[n] ?? 0) * 2.4;
+        if (dirt && stain < 1 && i > 0 && j > 0 && i < stride && j < stride) {
+          const neighbour = max(
+            Math.abs(dirt[n - 1]),
+            Math.abs(dirt[n + 1]),
+            Math.abs(dirt[n - 21]),
+            Math.abs(dirt[n + 21]),
+          );
+          stain = max(stain, min(0.7, neighbour) * (0.58 + 0.33 * sin(a * 12.7 + b * 17.3)));
+        }
+        const scale = (1 + min(1, stain)) / hypot(dx, 2, dz);
         out[6 * n] = a;
         out[6 * n + 1] = sample(a, b);
         out[6 * n + 2] = b;
@@ -136,7 +147,9 @@ export function relief() {
     region,
     indices;
   const changed = new Set();
-  function update(impacts, sample, write) {
+  let extra = 96;
+  const capacity = () => vertices.length + extra * tileSize * 6;
+  function update(impacts, sample, write, resize) {
     if ((impacts.at(-1) ?? null) === previous) return;
     const first = previous ? impacts.indexOf(previous) : -1;
     if (previous && first < 0) {
@@ -159,6 +172,18 @@ export function relief() {
         slots.set(tile, base + slots.size * tileSize);
         region = null;
       }
+    }
+    // Impacts from either army can exhaust the initially reserved tiles.
+    // Restore every existing crater after reallocating the GPU buffer.
+    const needed = slots.size - patches.size;
+    if (needed > extra) {
+      while (needed > extra) extra *= 2;
+      if (resize) {
+        resize(capacity(), vertices);
+        for (const tile of changed) dirty.add(tile);
+      }
+    }
+    for (const tile of dirty) {
       const data = new Float32Array(tileSize * 6);
       fill(tile, sample, data);
       write(slots.get(tile) * 6, data);
@@ -194,9 +219,14 @@ export function relief() {
       }
     return indices.subarray(0, pos);
   }
-  // The battery holds twelve shells. A fourteen-metre footprint can
-  // straddle at most four tiles. Reserve space once, even on a reset.
-  return { vertices, capacity: vertices.length + 12 * 4 * tileSize * 6, update, select };
+  return {
+    vertices,
+    get capacity() {
+      return capacity();
+    },
+    update,
+    select,
+  };
 }
 
 const segments = roads.flatMap((r) =>
@@ -352,11 +382,27 @@ export function landscape() {
     c.fillStyle = "#41505772";
     c.fillRect(x - w * 0.5, z - d * 0.5, w + 10, d + 7);
   }
+  // Blend the churned fields into the surrounding snow at map scale.
+  // Keep the scatter independent of the simulation and the forest layout.
+  const scatter = mulberry32(35021);
   for (const [x, z, r] of scene.dirt) {
-    c.fillStyle = "#4a3e344a";
-    c.beginPath();
-    c.arc(x, z, r, 0, 2 * PI);
-    c.fill();
+    c.save();
+    c.translate(x, z);
+    c.rotate(scatter() * PI);
+    c.scale(1.13, 0.53 + 0.34 * scatter());
+    for (let i = 0; i < 32; i++) {
+      const a = scatter() * 2 * PI,
+        d = r * scatter();
+      const u = d * cos(a),
+        v = d * sin(a);
+      const size = r * (0.09 + 0.48 * scatter());
+      const stain = c.createRadialGradient(u, v, 0, u, v, size);
+      stain.addColorStop(0, "#503c2c52");
+      stain.addColorStop(1, "#68574500");
+      c.fillStyle = stain;
+      c.fillRect(u - size, v - size, 2 * size, 2 * size);
+    }
+    c.restore();
   }
   return { ...scene, texture };
 }
@@ -578,7 +624,16 @@ export function worldGeometry() {
       !nearTrench(x, z, h * 0.09) &&
       !houses.some(([a, b, r]) => Math.abs(a - x) < 25 && Math.hypot(x - a, z - b) < r + 0.16 * h),
   );
-  return (world = { lots: lotsOnMap, dirt, shade, cover: cover.data, objects: objects.data, trees: clear, smoke });
+  return (world = {
+    lots: lotsOnMap,
+    dirt,
+    shade,
+    craters,
+    cover: cover.data,
+    objects: objects.data,
+    trees: clear,
+    smoke,
+  });
 }
 export function forestMesh(trees) {
   const forest = batch();

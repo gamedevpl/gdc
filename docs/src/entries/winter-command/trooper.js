@@ -11,12 +11,13 @@ const cloth = 0x938360,
 const web = 0x4f4b39,
   flap = 0x857a55,
   hardware = 0x464c48;
+const winterCover = (id) => (id >= 512 ? 0xb9ad96 : 0x637466);
 const camouflage = (id) => 6 + ((id * 0.618) % 1);
 
 export function looseKit(add, joint, pos, id) {
   const fabric = camouflage(id);
   if (joint === 2) {
-    add("helmet", ...pos, 0.362, 0.184, 0.343, cloth, 0, 0, 0, fabric);
+    add("helmet", ...pos, 0.362, 0.184, 0.343, winterCover(id), 0, 0, 0, fabric);
     add("round", pos[0], pos[1] - 0.053, pos[2], 0.368, 0.027, 0.349, tape);
   } else add("pad", ...pos, 0.244, 0.501, 0.412, pack, 0, 0, 0, fabric);
 }
@@ -108,7 +109,7 @@ export function drawTrooper(
     part("pad", shoulder, 0.18, 0.173, 0.169, cloth, fabric);
     part("pad", elbow, 0.15, 0.157, 0.153, pack, fabric);
     sleeve(elbow, hand, 0.166, 0.151);
-    band(shoulder, elbow, 0.38, 0.102, 0.189, stripe);
+    band(shoulder, elbow, 0.38, 0.166, 0.208, stripe);
     band(elbow, hand, 0.832, 0.079, 0.14, web);
     part("pad", hand, 0.123, 0.119, 0.114, boots);
     part("pad", plus(hand, right, side * 0.048), 0.104, 0.077, 0.034, web);
@@ -124,6 +125,8 @@ export function drawTrooper(
     part("pad", chest(-0.255, -0.17, 0), 0.244, 0.501, 0.412, pack, fabric);
     part("pad", chest(-0.354, -0.209, 0), 0.091, 0.262, 0.312, flap, fabric);
     part("pad", chest(-0.29, 0.013, 0), 0.228, 0.134, 0.411, pack, fabric);
+    part("pad", chest(-0.29, 0.079, 0), 0.19, 0.018, 0.124, stripe, 15);
+    part("pad", chest(-0.406, -0.164, 0), 0.017, 0.125, 0.15, stripe, 15);
     for (const s of [-1, 1]) {
       part("pad", chest(-0.281, -0.219, 0.201 * s), 0.16, 0.258, 0.081, web);
       part("pad", chest(-0.28, -0.132, 0.212 * s), 0.176, 0.062, 0.088, flap);
@@ -174,9 +177,9 @@ export function drawTrooper(
   head("pad", 0.14, -0.066, 0, 0.089, 0.092, 0.146, web);
   head("pad", 0.011, -0.145, 0, 0.291, 0.077, 0.282, pack, fabric);
   if (down < 2) {
-    head("helmet", -0.012, 0.119, 0, 0.362, 0.184, 0.343, cloth, fabric);
+    head("helmet", -0.012, 0.119, 0, 0.362, 0.184, 0.343, winterCover(id), fabric);
     head("round", -0.012, 0.032, 0, 0.359, 0.027, 0.342, web);
-    head("round", -0.012, 0.066, 0, 0.368, 0.027, 0.349, stripe);
+    head("round", -0.012, 0.075, 0, 0.372, 0.052, 0.352, stripe, 15);
     head("pad", 0.16, 0.083, 0, 0.034, 0.077, 0.092, web);
     head("box", 0.176, 0.084, 0, 0.019, 0.04, 0.055, hardware);
     for (const s of [-1, 1]) {
@@ -217,7 +220,7 @@ export function weapon(j, actor, flinch, sling = null) {
   const chest = (u, v, w) => plus(plus(plus(j[1], forward, u), up, v), right, w);
   // A glancing impact leaves the rifle on the sling. Guide it back to
   // the hands as the kneeling pose takes over from the fallen rig.
-  const brace = max(smoothstep(0.06, 0.68, flinch), actor?.stumble || 0, actor?.aid || 0);
+  const brace = max(smoothstep(0.06, 0.68, flinch), actor?.stumble || 0, actor?.aid || 0, actor?.throwing || 0);
   const hang = (a, b) => a.map((v, k) => lerp(v, b[k], sling || 0));
   const stock = hang(chest(0.022, -0.051, 0.105), chest(0.029, 0.053, 0.249));
   const grip = hang(j[14], chest(0.124, -0.194, 0.289));

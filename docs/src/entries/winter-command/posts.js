@@ -74,9 +74,10 @@ export function post(key, side, index) {
     (index % 2 ? 1 : -1) * (26 + index * 5 + 13 * cos(index)),
   ];
   if (index >= rally) {
+    if (sign < 0) u = -u;
     if (lane >= 6) {
       v += 11;
-      u += 12;
+      u += sign * 12;
     }
     if (index >= breach) {
       if (key === "F2") return trenchPost(-sign, lane);

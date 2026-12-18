@@ -1,3 +1,6 @@
+import { watch, manual } from "./director.js";
+import { missions, heavy } from "./ordnance.js";
+import { focus, report } from "./dispatch-view.js";
 import { resolution } from "./resolution.js";
 import { Operation, sectors, keys, limits, goal } from "./operation.js";
 import { Drone } from "./drone.js";
@@ -24,16 +27,21 @@ export function createEntry(gl, host) {
   function reset(opening = false) {
     sound.reset();
     close();
-    const op = (state.op = new Operation()),
+    const op = (state.op = new Operation({ storm: new URLSearchParams(location.search).get("battle") !== "classic" })),
       drone = (state.drone = new Drone({}));
     op.command("select", "G5");
     op.command("start");
     if (opening) {
       op.advance(345);
       op.rate = 1;
-      drone.home();
-      drone.step(2, 0);
+      op.command("select", "F2");
+      drone.openOn(
+        op.blue.find((g) => g.to === "F2"),
+        sectors.F2.at,
+      );
     }
+    state.briefing = opening;
+    state.director = opening && op.storm ? { next: 354, dwell: 0 } : null;
     time = lastBlast = 0;
     state.rounds = 3;
     state.weapon = "shell";
@@ -42,6 +50,22 @@ export function createEntry(gl, host) {
   function action(id, value) {
     const { op, drone } = state;
     const k = op.selected;
+    if (state.briefing && !["lang", "catalog", "sound"].includes(id)) {
+      state.briefing = false;
+      const run = id === "start" || id === "pause";
+      if (host.isPaused() === run) document.getElementById("pauseBtn")?.click();
+      if (run || id === "plan" || id === "close") return;
+    }
+    if (id === "director") {
+      if (state.director) manual(state);
+      else {
+        close();
+        state.director = { next: 0, dwell: 0 };
+      }
+      return;
+    }
+    const automatic = !!state.director;
+    if (!["pause", "rate", "help", "sound", "lang", "catalog"].includes(id)) manual(state);
     state.directions = false;
     if (id === "close") return close();
     if (id === "undo") {
@@ -58,6 +82,19 @@ export function createEntry(gl, host) {
       document.getElementById(button)?.click();
       return;
     }
+    if (id === "launcher") {
+      const site = op.incoming?.site;
+      if (!site || site.destroyed != null) return;
+      close();
+      op.command("select", site.key);
+      drone.fly([site.x, site.z], 38);
+      if (ready(op, "fpv")) {
+        state.mode = "aim";
+        state.weapon = "fpv";
+        state.target = [site.x, site.z];
+      }
+      return;
+    }
     if (id === "map") return drone.home();
     if (id === "plus" || id === "minus")
       return drone.zoom(0, 0, drone.width, drone.height, drone.cam.dist * (id === "plus" ? 0.5 : 2));
@@ -65,10 +102,9 @@ export function createEntry(gl, host) {
       op.rate = next([1, 5, 15], op.rate);
       return;
     }
-    if (id === "inspect") {
-      const focus = sectors[k].at;
-      drone.fly(focus, drone.span <= 240 ? 76 : 236);
-      return;
+    if (id === "inspect" || id === "contact" || id === "jump") {
+      if (id === "jump" && state.jump) op.command("select", state.jump);
+      return focus(op, drone, op.selected, id !== "inspect" || drone.span <= 240);
     }
     if (id.startsWith("digit")) {
       const n = Number(id.slice(-1)) - 1;
@@ -100,11 +136,25 @@ export function createEntry(gl, host) {
       host.requestHudRefresh();
       return;
     }
-    if (id === "gun" && ["shell", "air", "scout"].some((kind) => ready(op, kind))) {
+    if (id.startsWith("quick-") && ready(op, id.slice(6))) {
+      close();
+      state.mode = "aim";
+      state.weapon = id.slice(6);
+      if (automatic && !drone.inbound) {
+        drone.fly(sectors[k].at, Math.max(186, 226 / drone.ratio));
+        drone.flight.align = true;
+      }
+      return;
+    }
+    if (id === "gun" && missions(op).some((kind) => ready(op, kind))) {
       if (state.mode === "aim") return close();
       close();
       state.mode = "aim";
-      state.weapon = ["shell", "air", "scout"].find((kind) => ready(op, kind));
+      if (drone.opening || automatic) {
+        drone.fly(sectors[k].at, Math.max(143, 147 / drone.ratio));
+        if (drone.flight) drone.flight.align = true;
+      }
+      state.weapon = missions(op).find((kind) => ready(op, kind));
       if (!canLoad(op, state.rounds)) state.rounds = 1;
       return;
     }
@@ -113,7 +163,7 @@ export function createEntry(gl, host) {
         state.rounds = Number(id.slice(4));
         state.weapon = "shell";
       }
-      if ((id === "air" || id === "scout") && ready(op, id)) state.weapon = id;
+      if ((id === "air" || id === "scout" || heavy.includes(id)) && ready(op, id)) state.weapon = id;
       if (id === "send" && state.target) {
         const [x, z] = state.target;
         if (op.command(state.weapon === "shell" ? "artillery" : state.weapon, k, { x, z, rounds: state.rounds }))
@@ -140,7 +190,7 @@ export function createEntry(gl, host) {
   }
   function update(dt) {
     const { drone, op } = state;
-    if (!op.running) return;
+    if (state.briefing || !op.running) return;
     time += dt;
     const serial = drone.serial;
     op.advance(dt * op.rate, () => drone.tick(op));
@@ -155,6 +205,8 @@ export function createEntry(gl, host) {
     const { op, drone } = state;
     const now = performance.now();
     drone.resize(width, heightCss);
+    drone.reveal(op.time + op.fraction - 345);
+    if (!host.isPaused() && !state.briefing) watch(state, now);
     drone.step(Math.min(0.1, (now - previous) / 1000), op.fraction);
     previous = now;
     const field = groundFor(op.impacts);
@@ -162,7 +214,7 @@ export function createEntry(gl, host) {
     const height = (drone.floor = field.height);
     observe(drone, op);
     const groups = columns(op).filter((c) => c.g.side === "blue" || drone.live.has(c.g.id) || drone.span < 650);
-    sound.sync(host.isPaused() || op.finished);
+    sound.sync(state.briefing || host.isPaused() || op.finished);
 
     const frame = forces(op, drone, groups);
     world.render(w, h, drone, frame, time);
@@ -178,6 +230,7 @@ export function createEntry(gl, host) {
       op.trails,
       frame.clock,
       frame.aircraft,
+      frame.fires,
     );
 
     lastBlast = op.impacts.length;
@@ -225,6 +278,14 @@ export function createEntry(gl, host) {
       air: op.air,
       scout: op.scout,
       incoming: op.incoming,
+      briefing: state.briefing,
+      director: !!state.director,
+      storm: !!op.storm,
+      rockets: op.rockets,
+      heli: op.heli,
+      fpv: op.fpv && { x: op.fpv.x, z: op.fpv.z, lock: !!op.fpv.lock, at: op.fpv.at },
+      strikes: op.storm?.strikes,
+      wrecks: op.wrecks.length,
       order: op.pendingOrder(),
       shots: op.fire
         .filter((e) => e.vehicle && e.at <= time + fraction)
@@ -246,6 +307,7 @@ export function createEntry(gl, host) {
         })),
       directions: state.directions,
       blocked: op.blocked,
+      report: report(op, selected, drone),
       pushing: op.orders[selected].stance === "push",
       drone: drone.debug(),
       audio: sound.debug(),
@@ -253,6 +315,7 @@ export function createEntry(gl, host) {
     };
   }
   const hotkeys = {
+    KeyC: "director",
     KeyF: "gun",
     Enter: "send",
     Escape: "close",
@@ -262,6 +325,7 @@ export function createEntry(gl, host) {
     Digit2: "digit2",
     Digit3: "digit3",
     Space: "pause",
+    KeyP: "pause",
   };
   return {
     sampleFrame: quality.sample,
@@ -273,7 +337,7 @@ export function createEntry(gl, host) {
     render,
     getDebugState,
     reset: () => reset(),
-    extraKeys: ["KeyZ", "Home", "Equal", "Minus", "Escape"],
+    extraKeys: ["KeyP", "KeyC", "KeyZ", "Home", "Equal", "Minus", "Escape"],
     onAction: action,
     getActions(lang) {
       return ["push", "hold"].map((id, i) => ({
@@ -283,10 +347,16 @@ export function createEntry(gl, host) {
       }));
     },
     onKeyDown(code, repeat) {
+      if (state.briefing && code === "Enter") {
+        if (!repeat) action("start");
+        return;
+      }
+      if (state.briefing && !hotkeys[code]) return;
       if (hotkeys[code]) {
         if (!repeat) action(hotkeys[code]);
         return;
       }
+      if (/^(Key[WASDQE]|Arrow.+|Equal|Minus)$/.test(code)) manual(state);
       state.drone.key({ code });
     },
     onKeyUp(code) {

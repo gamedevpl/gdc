@@ -67,7 +67,7 @@ void main(){
  ${MATERIAL_INPUTS}
  float slope=dot(n,uSun[2]);
  vec3 sc=(vWorld-uCenter)*uSun;
- float bias=.015+uSpan*(.00038+.00036*(1.-slope));
+ float bias=.011+uSpan*(.00046+.0008*(1.-slope));
  vec3 shadowUV=vec3(.5+.5*sc.xy/uSpan,.5-(sc.z+bias)/24000.);
  float shadow=0.;
  for(int j=-1;j<=1;j+=2)for(int i=-1;i<=1;i+=2)
@@ -93,7 +93,11 @@ void main(){
       }
       float crust=texture(uNoise,xz*.18).r;
       float powder=texture(uNoise,xz*.74).g;
-      float fur=cos((xz.y+xz.x*.16)*11.4+1.21*grain.r);
+      // Snow settles unevenly in the remnants of parallel plough lines.
+      float till=dot(xz,vec2(.31,.95))+.18*broad+.06*variation;
+      float fur=cos(till*8.15+1.21*grain.r);
+      float fallow=smoothstep(.27,.75,noise(xz*.036)+.32*(broad-.5));
+      float rows=(1.-smoothstep(.064,.22,uMetres))*smoothstep(.22,.74,fields-.15*variation)*(1.-smoothstep(.48,.84,crust));
       float drift=texture(uNoise,xz*.0078).r;
       float earth=.93*rough+.22*(broad-.5)+.28*(variation-1.)+.33*(drift-.5);
       float shoulder=1.-smoothstep(4.5,8.,track+2.7*(crust-.5));
@@ -105,12 +109,17 @@ void main(){
       float ridge=1.-smoothstep(.014,.089,abs(rut-.28));
       vec2 grit=texture(uNoise,xz*.46).gb-.5;
       float fidelity=1.-smoothstep(125.,530.,uSpan);
-      vec3 snow=vec3(.826,.865,.923)*(.94+.21*(rough-.5)+.036*fur+.088*(powder-.5)+.17*(drift-.5)+.17*(fields-.85));
+      vec3 snow=vec3(.826,.865,.923)*(.94+.21*(rough-.5)+.028*fur*fallow+.088*(powder-.5)+.17*(drift-.5)+.17*(fields-.85));
       snow*=.84+.16*smoothstep(.27,.75,surface.r);
       snow*=1.-.19*smoothstep(.5,.8,grain.r*.55+crust*.45+fur*.09);
       snow=mix(snow,mix(vec3(.19,.16,.15),vec3(.52,.46,.41),crust),mud);
       snow*=1.-shoulder*(.11+.14*rough)-wheel*(.15+.21*lug+.061*crust);
       snow+=vec3(.067,.08,.105)*ridge;
+      snow*=1.-.106*rows*fallow*(1.-shoulder)*smoothstep(.25,1.,fur);
+      snow+=.029*rows*fallow*sin(till*8.15+1.21*grain.r);
+      float cut=smoothstep(.30,.65,wheel+.18*grit.y);
+      snow=mix(snow,vec3(.39,.34,.31)*(.65+.88*crust),cut*(.41+.38*lug));
+      snow+=.065*(1.-smoothstep(.025,.19,abs(rut-.39)))*crust;
       albedo=mix(base,snow,fidelity*(1.-smoothstep(.035,.18,surface.g-surface.r)));
       float ripple=(.14+.24*mud+.25*lug)*fidelity;
       n=normalize(n+vec3(grit.x,0.,grit.y)*ripple+vec3(.09,0.,-.13)*(crust-.5));
@@ -118,7 +127,19 @@ void main(){
       float fade=1.-smoothstep(.42,.497,max(abs(uvBoot.x-.5),abs(uvBoot.y-.5)));
       float sole=texture(uBoots,uvBoot).r;
       float bank=textureOffset(uBoots,uvBoot,ivec2(-1,1)).r-sole;
-      albedo*=1.-fade*(sole*(.28+.22*crust)-.18*bank);
+      albedo*=1.-fade*(sole*(.42+.26*crust)-.29*bank);
+      // Pockets of older damage show through windblown snow along churned ground.
+      vec2 cell=xz/2.95, tile=floor(cell);
+      vec2 pocket=fract(cell)-.5+.45*(vec2(hash(tile+6.),hash(tile+2.))-.5);
+      float worn=smoothstep(.57,.81,.45*earth+.12*shoulder+.65*hash(tile+19.));
+      float size=.086+.385*hash(tile+64.);
+      float radius=length(pocket)*2.95/size+.64*(powder-.5)+.57*(crust-.5);
+      float scar=worn*fidelity*(1.-smoothstep(.20,.28,length(pocket)));
+      float pit=scar*(1.-smoothstep(.24,1.08,radius));
+      float lip=scar*(1.-smoothstep(.0,.48,abs(radius-1.)));
+      albedo=mix(albedo,vec3(.31,.245,.201)*(.52+.92*crust),pit);
+      albedo+=.085*lip;
+      n=normalize(n-vec3(pocket.x,0.,pocket.y)*(3.1*lip+pit));
       sheen=.048+.12*wheel+.17*smoothstep(.82,.99,powder);
       if(uSpan<425.){
         for(int i=0;i<uHullCount;i++){
@@ -131,29 +152,43 @@ void main(){
         }
         for(int i=0;i<uMarkCount;i++){
           vec3 mark=uMark[i];
-          float d=distance(p.xz,mark.xy)/max(.001,mark.z)+.49*(grain.r-.5);
-          float ejecta=texture(uNoise,p.xz*.19).g;
-          float scar=1.-smoothstep(.72,1.42,d+.17*(ejecta-.5));
-          float spray=smoothstep(.54,.91,ejecta+grain.r*.22)*(1.-smoothstep(.8,2.31,d));
-          albedo=mix(albedo,vec3(.19,.132,.087),spray*.78);
-          albedo=mix(albedo,vec3(.23,.18,.15)*(.46+rough),scar);
-          ao*=1.-.66*(1.-smoothstep(.21,.91,d));
           vec2 away=(p.xz-mark.xy)/max(.001,mark.z);
+          if(dot(away,away)>10.)continue;
+          float radius=length(away);
+          vec2 ray=away/max(.1,radius);
+          vec3 soil=textureLod(uNoise,p.xz*.31,0.).rgb;
+          float fingers=textureLod(uNoise,ray*.14+mark.xy*.012,1.).g;
+          float radial=.38*(fingers-.5)+.57*(grain.r-.5)+.44*(soil.r-.5);
+          float d=radius+radial;
+          float scar=1.-smoothstep(.85,1.21,d);
+          float spray=smoothstep(.56,.72,soil.g+.31*fingers+.16*(grain.r-.5)-.14*radius)
+              *(1.-smoothstep(1.13,2.94,d));
+          float dust=1.-smoothstep(.64,2.29,d);
+          vec3 earth=vec3(.284,.237,.204)*(.25+.49*rough+.8*soil.b);
+          albedo=mix(albedo,earth,.36*dust+.61*spray);
+          albedo=mix(albedo,earth,scar);
+          ao*=1.-.62*(1.-smoothstep(.18,.96,d));
+          n=normalize(n+vec3(soil.r-.5,0.,soil.g-.5)*(scar+spray)*1.3);
           float rim=smoothstep(.34,.81,d)-smoothstep(.8,1.24,d);
           n=normalize(n+vec3(away.x,0.,away.y)*rim*(.81+1.25*(speck-.5)));
         }
       }
     }else albedo=base;
-    float scar=smoothstep(.16,.91,vLocal.y+.87*(rough-.5)+.57*(1.-n.y));
-    albedo=mix(albedo,vec3(.36,.321,.28)*(.52+rough),scar);
+    float scar=smoothstep(.08,.99,vLocal.y+1.39*(rough-.5)+.53*(1.-n.y));
+    vec3 scree=texture(uNoise,p.xz*.47).rgb;
+    float crustBreak=smoothstep(.22,.74,scar+.68*(scree.r-.5)+.43*(grain.r-.5));
+    albedo=mix(albedo,vec3(.31,.27,.25)*(.25+.68*rough+.83*scree.b),crustBreak);
+    n=normalize(n+vec3(scree.r-.5,0.,scree.g-.5)*crustBreak);
     ao*=1.-.33*scar;
     // Worn boards and muddy verges are part of the cut itself.
     vec2 local=xz-vec2(${sectors.F2.at[0]}.,${sectors.F2.at[1]}.);
-    if(abs(local.x)<36.&&abs(local.y)<124.){
+    if(abs(local.x)<44.&&abs(local.y)<135.){
       float t=local.y, side=sign(local.x);
       float u=local.x-side*(21.+5.25*sin(t*.097+side)+2.*sin(t*.177));
       float trench=(1.-smoothstep(1.66,2.52,abs(u)+.32*(variation-1.)))*
         smoothstep(8.,11.,abs(t))*(1.-smoothstep(115.,119.,abs(t)));
+      float lip = smoothstep(1.22,1.66,abs(u))*(1.-smoothstep(3.2,5.1,abs(u)+.65*(scree.r-.5)));
+      ao*=1.-.44*lip*trench-.34*lip*smoothstep(10.,17.,abs(t))*(1.-smoothstep(112.,120.,abs(t)));
       float v=3.78*t+.04*u+.013*(grain.b-.5);
       float row=floor(v);
       float rim=abs(fract(v)-.5);
@@ -164,7 +199,16 @@ void main(){
       float pin=length(vec2(abs(u)-.61,(fract(v)-.5)*.24));
       wood*=.63+.37*smoothstep(.011,.026,pin);
       vec3 dirt=vec3(.24,.194,.155)*(.58+.44*rough+.21*variation);
-      albedo=mix(albedo,mix(dirt,wood,timber),trench);
+      float verge=(1.-smoothstep(3.,7.7,abs(u)+1.62*(variation-1.)+2.55*(grain.r-.5)))
+        *smoothstep(5.,14.,abs(t))*(1.-smoothstep(114.,126.,abs(t)));
+      float churn=smoothstep(.32,.68,.39*scree.r+.42*grain.g+.43*rough);
+      albedo=mix(albedo,dirt*(.66+.85*scree.g),verge*(.15+.81*churn));
+      float spoil=verge*smoothstep(.31,.82,rough+.74*(scree.r-.25)+.19*variation);
+      albedo=mix(albedo,dirt*(.53+.66*scree.b),.66*spoil);
+      n=normalize(n+spoil*.97*(scree-.5));
+      float wet=.55+.54*scree.b+.24*grain.r;
+      timber*=.72+.28*smoothstep(.34,.59,churn+.28*speck);
+      albedo=mix(albedo,mix(dirt,wood,timber)*wet,trench);
       ao*=1.-trench*(.09+.34*smoothstep(1.,1.61,abs(u)));
     }
  }else if(uSpan<245.){
@@ -190,9 +234,9 @@ void main(){
    float d=dot(offset,offset);
    shadow*=1.-plume.w*(1.-smoothstep(.06,1.08,d+.24*(variation-1.)));
  }
- float lit=shadow*(1.-.21*cover);
- vec3 ambient=mix(vec3(.34,.36,.41),vec3(.621,.688,.808),n.y*.5+.5);
- vec3 rgb=albedo*(ambient*ao+vec3(.76,.618,.404)*max(dot(n,uSun[2]),0.)*lit);
+ float lit=shadow*(1.-.155*cover);
+ vec3 ambient=mix(vec3(.32,.31,.34),vec3(.49,.54,.665),n.y*.5+.5);
+ vec3 rgb=albedo*(ambient*ao+vec3(1.298,1.143,.878)*max(dot(n,uSun[2]),0.)*lit);
  if(sheen>0.){
     ${SPECULAR("rgb")}
  }
@@ -256,8 +300,8 @@ vec3 smoke(vec3 rgb,vec2 uv,float jitter){
      float grain=texture(uVolume,uvw*2.46).r;
      float mass=clamp(.83-falloff+(density.x-.4)*.97+.39*(grain-.5),0.,1.);
      float flame=exp(-age*3.48)*smoothstep(.12,.86,mass+.32*grain);
-     float light=.49+.51*density.y+.21*grain+.24*q.y/r;
-     vec3 soot=mix(vec3(.146,.125,.11),vec3(.59,.62,.65),.37+.49*(1.-mass))*light;
+     float light=.34+.72*density.y+.19*grain+dot(q,vec3(-.51,.35,-.24))/r;
+     vec3 soot=mix(vec3(.146,.125,.11),vec3(.76,.73,.695),.32+.54*(1.-mass))*light;
      soot+=flame*vec3(6.,2.34,.34);
      float opacity=mass*smoothstep(1.7,4.8,age)*(1.-smoothstep(5.,32.,age))*.71;
      rgb=mix(rgb,soot,1.-pow(1.-opacity,1.375));
@@ -292,14 +336,14 @@ void main(){
      soft+=texture(uImage,uv+offset*(.94+.0043*blur/pixel.y)).rgb;
      glow+=max(vec3(0.),texture(uImage,uv+offset*(.011/pixel.y)).rgb-1.08);
    }
-   rgb=mix(rgb,soft/11.,detail*(.38+.62*blur))+glow*.052;
+   rgb=mix(rgb,soft/11.,detail*(.23+.6*blur))+min(glow,vec3(19.,12.,6.))*.038;
    rgb*=1.-occ;
  }
  if(uPlumes[0].w>=1.7)rgb=smoke(rgb,uv,g);
  vec2 p=uv-.5;
- rgb=(rgb-.42)*1.103+.417;
+ rgb=(rgb-.42)*1.115+.42;
  rgb*=1.-.51*dot(p,p);
- rgb+=vec3(-.005,.004,.011)+(g-.5)*(.022+.34*glitch);
+ rgb+=vec3(.002,.003,.001)+(g-.5)*(.019+.34*glitch);
  // Long-lens contrast loss and a small sensor footprint. Keep HUD sharp.
  if(optical>0.){
    vec3 low=vec3(0.);
@@ -307,17 +351,64 @@ void main(){
      float a=1.0472*float(i);
      low+=texture(uImage,uv+vec2(cos(a),sin(a))*pixel*(1.+optical*1.35)).rgb;
    }
-   rgb=mix(rgb,low/6.,optical*.28);
-   rgb=mix(rgb,vec3(.69,.75,.80),optical*.092)+(g-.5)*optical*.045;
+   rgb=mix(rgb,low/6.,optical*.16);
+   rgb=mix(rgb,vec3(.69,.75,.80),optical*.043)+(g-.5)*optical*.032;
  }
  // Compress bright cores without clipping the orange penumbra to white.
  vec3 high=max(vec3(0.),rgb-.85);
  color=vec4(min(rgb,vec3(.85))+.15*(1.-exp(-high/.23)),1.);
 }`;
 
-function details(trees, cam) {
+// Cache small rim clods and stubble with the near forest. Sample the live
+// ground so a later impact cannot leave clumps suspended over the new pit.
+function rimDetails(group, cam, craters, floor) {
+  for (const [x, z, r] of craters) {
+    if (Math.abs(x - cam.x) > 210 || Math.abs(z - cam.z) > 210) continue;
+    const random = mulberry32(Math.floor(x * 781 + z * 573));
+    for (let i = 0; i < 42; i++) {
+      const angle = i * 2.39 + random(),
+        spread = random();
+      const d = r * (0.83 + spread * spread * 1.36),
+        u = x + d * Math.cos(angle),
+        v = z + d * Math.sin(angle);
+      const size = (0.08 + random() ** 3 * 0.4) * (1 - 0.52 * spread);
+      const h = floor(u, v);
+      group.add(
+        "plate",
+        u,
+        h,
+        v,
+        size * 1.45,
+        size * 0.76,
+        size,
+        i % 3 ? 0x594638 : 0x352f2d,
+        angle,
+        random() - 0.5,
+        random() - 0.5,
+      );
+      if (i % 8 === 0 && d > r) {
+        for (let j = 0; j < 4; j++) {
+          const a = angle + j * 1.71;
+          const dx = Math.cos(a) * random() * 0.24,
+            dz = Math.sin(a) * random() * 0.26;
+          group.beam(
+            [u, h - 0.045, v],
+            [u + dx, h + 0.14 + random() * 0.35, v + dz],
+            0.023,
+            0.022,
+            0x645239,
+            0,
+            "cone",
+          );
+        }
+      }
+    }
+  }
+}
+function details(trees, cam, craters, floor) {
   const { sin, cos } = Math;
   const group = batch();
+  if (cam.span < 193) rimDetails(group, cam, craters, floor);
   const range = cam.span * (cam.ratio * 0.5 + 1.1) + 85;
   const nearby = [];
   for (const tree of trees) {
@@ -519,7 +610,7 @@ export function aerial(gl) {
   let area, forestDirty, buildings, defences;
 
   const sunSize = 1536,
-    sun = basis(-2.2, 0.77);
+    sun = basis(-1.99, 0.447);
   function target(w, h, depthOnly = false) {
     const fbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -577,8 +668,14 @@ export function aerial(gl) {
       groundField.refresh();
       gl.bindVertexArray(null);
       gl.bindBuffer(gl.ARRAY_BUFFER, shapes.ground.v);
-      terrain.update(dynamic.impacts, groundField.height, (start, data) =>
-        gl.bufferSubData(gl.ARRAY_BUFFER, 4 * start, data),
+      terrain.update(
+        dynamic.impacts,
+        groundField.height,
+        (start, data) => gl.bufferSubData(gl.ARRAY_BUFFER, 4 * start, data),
+        (capacity, base) => {
+          gl.bufferData(gl.ARRAY_BUFFER, capacity * 4, gl.DYNAMIC_DRAW);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, base);
+        },
       );
       lastImpact = event;
       const forestState = groundField.damage.forest;
@@ -625,10 +722,11 @@ export function aerial(gl) {
         Math.round(cam.z / 22),
         Math.ceil(cam.span / 20),
         cam.span < 193,
+        cam.span < 193 ? dynamic.impacts.length : 0,
         cam.ratio,
       ].join("/");
       if (key !== treeCache) {
-        near.upload(details(standing, cam));
+        near.upload(details(standing, cam, land.craters, groundField.height));
         treeCache = key;
       }
     }

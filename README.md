@@ -23,13 +23,13 @@
 
 ---
 
-## New in #54 · Winter Front
+## New in #54 · Winter Command
 
-[![Winter Front](./docs/thumbs/winter-command.jpg)](https://gamedevpl.github.io/gdc/winter-command/)
+[![Winter Command](./docs/thumbs/winter-command.jpg)](https://gamedevpl.github.io/gdc/winter-command/)
 
-Send the troops at the crossroads to a flank, bring a reserve platoon up from headquarters and mark targets for the battery. Hold five sectors in D–I at 15:00, including at least three in D–G.
+Start at the F2 crossroads. Mark the western trench for a rocket salvo and order an assault. Watch the infantry wait for the last rocket, then fight for a foothold in the trench. Press Home to command the rest of the front. Hold five sectors in D–I at 15:00, including at least three in D–G.
 
-[Play Winter Front](https://gamedevpl.github.io/gdc/winter-command/) · [Controls and simulation notes](./docs/src/entries/winter-command/)
+[Play Winter Command](https://gamedevpl.github.io/gdc/winter-command/) · [Controls and simulation notes](./docs/src/entries/winter-command/)
 
 ## #53 · Knight Arena
 
@@ -356,9 +356,9 @@ Click any card to play it in your browser — no login, no install — or open *
 <table>
   <tr>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/gdc/winter-command/"><img src="./docs/thumbs/winter-command.jpg" width="260" alt="Winter Front"></a><br>
-      <b><a href="https://gamedevpl.github.io/gdc/winter-command/">#54 · Winter Front</a></b><br>
-      <sub>Advance in G5, then call the infantry back to cover.</sub><br>
+      <a href="https://gamedevpl.github.io/gdc/winter-command/"><img src="./docs/thumbs/winter-command.jpg" width="260" alt="Winter Command"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/winter-command/">#54 · Winter Command</a></b><br>
+      <sub>Order an assault in F2, then call the infantry back to cover.</sub><br>
       <sub><a href="./docs/src/entries/winter-command/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">

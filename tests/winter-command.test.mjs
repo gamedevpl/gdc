@@ -1,3 +1,6 @@
+import { flights } from "../docs/src/entries/winter-command/support.js";
+import { arc, liftAt } from "../docs/src/entries/winter-command/assault.js";
+import { report, focus, spottedColumn } from "../docs/src/entries/winter-command/dispatch-view.js";
 import { Ground, groundFor, walkTo, clear } from "../docs/src/entries/winter-command/navigation.js";
 import { resolution } from "../docs/src/entries/winter-command/resolution.js";
 import { worldGeometry, height, relief } from "../docs/src/entries/winter-command/landscape.js";
@@ -5,7 +8,7 @@ import { observe, intel } from "../docs/src/entries/winter-command/intelligence.
 import { obstruction, muzzle, smokeBetween } from "../docs/src/entries/winter-command/sight.js";
 import { artillery, visible } from "../docs/src/entries/winter-command/contact-fire.js";
 import { rally } from "../docs/src/entries/winter-command/posts.js";
-import { trenchSlot, wallContact, nearTrench } from "../docs/src/entries/winter-command/trench.js";
+import { onTrenchFloor, trenchSlot, wallContact, nearTrench } from "../docs/src/entries/winter-command/trench.js";
 import { Road, cellAt, front, goal, sectors } from "../docs/src/entries/winter-command/routes.js";
 import { blastDamage, topple } from "../docs/src/entries/winter-command/blowdown.js";
 import test from "node:test";
@@ -1285,4 +1288,460 @@ test("the 05:45 opening can win both objectives with the available reserves", ()
   op.advance(duration - op.time);
   assert.equal(op.phase, "won");
   assert.ok(op.owned >= goal && op.advanced >= 3);
+});
+
+test("support opens a real opportunity in F2 and the enemy uses its field reserves", () => {
+  const opening = () => {
+    const op = new Operation();
+    op.command("start");
+    op.advance(345);
+    return op;
+  };
+  const attack = (op) => op.command("objective", "F2", "push");
+  const unsupported = opening();
+  assert.ok(attack(unsupported));
+  unsupported.advance(100);
+  assert.ok(unsupported.orders.F2.lastWithdrawal);
+  assert.equal(unsupported.status("F2").owner, "red");
+
+  const op = opening();
+  assert.ok(op.command("artillery", "F2", { x: 2589, z: 783, rounds: 6 }));
+  assert.ok(attack(op));
+  assert.deepEqual(report(op, "F2"), { stage: "waiting", n: 27 });
+  const platoon = op.blue.find((g) => g.to === "F2");
+  op.advance(26);
+  assert.ok(platoon.members.every((m) => m.post < rally));
+  const held = op.status("F2").activity;
+  assert.ok(held.suppressed >= 5);
+  assert.ok(op.impacts.some((e) => e.source === "shell" && !e.hits));
+  op.advance(1);
+  assert.ok(platoon.members.some((m) => m.post >= rally));
+  assert.equal(report(op, "F2").stage, "rush");
+  let grenade, relief;
+  op.advance(73, () => {
+    grenade ??= op.grenades.find((b) => b.key === "F2" && b.side === "blue");
+    relief ??= op.red.find((g) => g.transfer?.key === "F2");
+  });
+  assert.ok(grenade);
+  assert.deepEqual(arc(grenade, 0), grenade.from);
+  assert.ok(arc(grenade, 0.5)[1] > grenade.from[1] + 1);
+  assert.ok(groundFor(op.impacts).height(grenade.to[0], grenade.to[2]) < grenade.to[1]);
+  assert.ok(relief && relief.boarding > 0 && relief.to !== "F2");
+  assert.equal(op.status("F2").owner, "blue");
+  assert.ok(op.status("F2").front > 12);
+  assert.equal(op.status("F2").enemy, 0);
+});
+test("abort, distant fire and orders to hold do not leave a queued rush", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  const target = { x: 2599, z: 762, rounds: 3 };
+  op.command("artillery", "F2", target);
+  op.command("air", "F2", target);
+  op.command("objective", "F2", "push");
+  assert.equal(liftAt(op, "F2"), 369);
+  op.command("abort", "F2", "shell");
+  assert.equal(liftAt(op, "F2"), 364);
+  op.command("abort", "F2", "air");
+  assert.equal(liftAt(op, "F2"), 0);
+  op.command("artillery", "F2", { x: 2940, z: 560, rounds: 6 });
+  assert.equal(liftAt(op, "F2"), 0);
+  op.command("objective", "F2", "hold");
+  op.advance(32);
+  assert.ok(op.blue.find((g) => g.to === "F2").members.every((m) => m.post === m.home));
+});
+
+test("ramp reveal is interruptible and close focus respects the current order", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  const cam = new Drone({});
+  cam.openOn(
+    op.blue.find((g) => g.to === "F2"),
+    sectors.F2.at,
+  );
+  cam.reveal(2);
+  assert.ok(cam.span < 20);
+  cam.home(true);
+  cam.reveal(6);
+  assert.equal(cam.span, cam.wide);
+  op.command("artillery", "F2", { x: 2599, z: 762, rounds: 3 });
+  focus(op, cam, "F2", true);
+  cam.step(2, 0);
+  assert.deepEqual([cam.x, cam.z], [2599, 762]);
+  assert.equal(cam.span, 48);
+});
+
+test("burning wrecks retain their detached assemblies and cool on the simulation clock", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(84);
+  const p = convoyPoint(op.red[0]);
+  const cam = new Drone({});
+  cam.fly([p.x, p.z], 26);
+  cam.step(2, 0);
+  artillery(op, "F2", { x: p.x, z: p.z });
+  const shot = () => forces(op, cam, columns(op));
+  op.advance(12);
+  const a = shot();
+  assert.ok(a.fires.some((f) => f.wreck));
+  assert.ok(a.sprites.length && a.lights[3] > 0);
+  assert.deepEqual(shot().sprites, a.sprites);
+  assert.ok(a.mesh.round.every(Number.isFinite));
+  op.advance(70);
+  assert.ok(!shot().fires.some((f) => f.wreck && f.at === 84));
+});
+
+test("a relief column needs a current sighting near the objective before it can draw the camera", () => {
+  const op = new Operation();
+  const drone = new Drone({});
+  const [x, z] = sectors.F2.at;
+  const r = { key: "F2", x: x - 196, z, landed: false };
+  drone.reports = new Map([[0, r]]);
+  drone.live = new Set();
+  assert.equal(spottedColumn(op, drone, "F2"), undefined);
+  drone.live.add(0);
+  assert.equal(spottedColumn(op, drone, "G5"), undefined);
+  assert.equal(spottedColumn(op, drone, "F2"), r);
+  focus(op, drone, "F2", true);
+  drone.step(2, 0);
+  assert.deepEqual([drone.x, drone.z], [r.x, r.z]);
+  r.x -= 250;
+  assert.equal(spottedColumn(op, drone, "F2"), undefined);
+  r.x = x;
+  r.landed = true;
+  assert.equal(spottedColumn(op, drone, "F2"), undefined);
+});
+
+function stormAt(t) {
+  const op = new Operation({ storm: true });
+  op.command("start");
+  op.advance(t);
+  return op;
+}
+
+test("rocket ripples and the return pass share their actual release time with the assault", () => {
+  const op = stormAt(345);
+  const mark = { x: 2589, z: 783 };
+  assert.ok(op.command("rockets", "F2", mark));
+  assert.ok(op.command("heli", "F2", mark));
+  assert.ok(op.command("objective", "F2", "push"));
+  assert.equal(liftAt(op, "F2"), 365);
+  const rockets = op.rockets.points.slice();
+  assert.equal(rockets.length, 12);
+  op.advance(13);
+  assert.equal(op.impacts.filter((e) => e.source === "rockets").length, 3);
+  assert.ok(op.command("abort", "F2", "heli"));
+  assert.equal(liftAt(op, "F2"), 361);
+  assert.ok(!op.command("heli", "F2", mark));
+  op.advance(3);
+  assert.equal(op.rockets, null);
+  assert.deepEqual(
+    op.impacts.filter((e) => e.source === "rockets").map((e) => e.points[0]),
+    rockets,
+  );
+  assert.ok(op.blue.find((g) => g.to === "F2").members.some((m) => m.post >= rally));
+  assert.ok(op.storm.exits.some((j) => j.kind === "heli" && j.exit === 358));
+});
+
+test("FPV follows a moving vehicle, destroys the hull and triggers one secondary explosion", () => {
+  const op = stormAt(84);
+  const enemy = op.red[0],
+    p = convoyPoint(enemy);
+  assert.ok(op.command("fpv", "G5", p));
+  op.advance(5);
+  assert.ok(Math.hypot(op.fpv.x - p.x, op.fpv.z - p.z) > 28);
+  assert.equal(op.fpv.lock.group, enemy.id);
+  op.advance(3);
+  assert.equal(op.fpv, null);
+  assert.ok(enemy.lostCars.includes(0));
+  assert.equal(op.wrecks.length, 1);
+  op.advance(6);
+  assert.equal(op.blasts.filter((b) => b.source === "secondary").length, 1);
+  assert.equal(op.wrecks.length, 1);
+});
+
+test("an early FPV cancels the battery and a late FPV cannot recall rockets already airborne", () => {
+  for (const [launch, count] of [
+    [417, 0],
+    [430, 6],
+  ]) {
+    const op = stormAt(launch);
+    const { site, at, points } = op.incoming;
+    assert.equal(at, 439);
+    assert.ok(site?.reported);
+    assert.equal(points.length, 12);
+    assert.ok(op.command("fpv", site.key, site));
+    op.advance(8);
+    assert.equal(site.destroyed, launch + 8);
+    assert.equal(op.incoming?.points.length ?? 0, count);
+    assert.ok(op.events.some((e) => e.type === "launcher" && e.n === 12 - count));
+    op.advance(446 - op.time);
+    assert.equal(op.impacts.filter((e) => e.weapon === "rockets" && e.red).length, count);
+    assert.equal(op.incoming, null);
+  }
+});
+
+test("gunship, mortar and smoke remain finite in both camera passes and while paused", () => {
+  const op = stormAt(352);
+  assert.ok(op.storm.strikes.some((j) => j.kind === "mortar" && j.crew));
+  const cam = new Drone({});
+  cam.fly([2514, 766], 133);
+  cam.step(2, 0);
+  for (const t of [359.6, 362.9, 367.6]) {
+    op.advance(t - op.time - op.fraction);
+    const frame = forces(op, cam, columns(op));
+    assert.ok(frame.aircraft.some((p) => p.heli));
+    assert.ok(frame.sprites.length > 0 && frame.sprites.every(Number.isFinite));
+    assert.ok(Object.values(frame.mesh).every((a) => a.every(Number.isFinite)));
+    assert.deepEqual(forces(op, cam, columns(op)).sprites, frame.sprites);
+  }
+});
+
+test("late barrages grow the ground buffer without dropping the earlier tiles or breaking reset", () => {
+  const mesh = relief(),
+    world = { x: 3000, z: 2000, radius: Infinity };
+  const base = mesh.select(world).length;
+  let capacity = mesh.capacity,
+    first,
+    restored = false;
+  const impacts = Array.from({ length: 115 }, (_, i) => ({
+    time: i,
+    points: [{ x: 60 + (i % 40) * 120, z: 3400 + Math.floor(i / 40) * 100 }],
+  }));
+  const write = (offset, array) => {
+    if (first == null) first = offset;
+    else if (first === offset) restored = true;
+    assert.ok(offset + array.length <= capacity);
+  };
+  mesh.update(impacts.slice(0, 1), height, write);
+  mesh.update(impacts, height, write, (next, original) => {
+    assert.ok(next > capacity && original === mesh.vertices);
+    capacity = next;
+  });
+  assert.equal(capacity, mesh.capacity);
+  assert.ok(restored && mesh.select(world).length > base);
+  mesh.update([], height, write);
+  assert.equal(mesh.select(world).length, base);
+});
+
+test("Storm keeps pressure on an idle player and the northern rocket assault can win", () => {
+  const idle = stormAt(duration);
+  assert.equal(idle.phase, "lost");
+  assert.ok(idle.wrecks.length >= 2);
+  assert.ok(idle.impacts.some((e) => e.red && e.weapon === "rockets"));
+  assert.ok(idle.impacts.some((e) => e.red && e.weapon === "heli"));
+  const op = stormAt(345);
+  assert.ok(op.command("rockets", "F2", { x: 2589, z: 783 }));
+  assert.ok(op.command("objective", "F2", "push"));
+  for (const k of ["G4", "H2", "I7"]) assert.ok(op.command("objective", k, "hold"));
+  for (const k of ["G5", "F2"]) assert.ok(op.command("add", k, "support"));
+  op.advance(duration - op.time);
+  assert.equal(op.phase, "won");
+  assert.equal(op.orders.F2.owner, "blue");
+});
+
+test("the escort crosses the former cut-off and leaves the battlefield before cleanup", () => {
+  const op = stormAt(368);
+  const escort = (t) => flights(op, t).find((p) => p.heli && !p.red && p.job.at === 360);
+  const before = escort(368.99);
+  op.advance(1);
+  const after = escort(369);
+  assert.ok(after && Math.hypot(before.x - after.x, before.z - after.z) < 0.3);
+  assert.ok(after.job.exit === 369);
+  op.advance(12);
+  assert.ok(escort(381).x > after.x + 260);
+  assert.ok(escort(381).h > after.h);
+  op.advance(50);
+  assert.ok(escort(431).x > 5000);
+  op.advance(52);
+  assert.equal(escort(483), undefined);
+});
+
+test("aborting on approach keeps the helicopter visible but cancels the strike", () => {
+  const op = stormAt(345);
+  assert.ok(op.command("heli", "F2", { x: 2589, z: 783 }));
+  op.advance(6.25);
+  const pose = () => flights(op, op.time + op.fraction).find((p) => p.heli && p.job.at === 356);
+  const from = pose();
+  assert.ok(op.command("abort", "F2", "heli"));
+  const to = pose();
+  for (const field of ["x", "z", "h", "yaw", "bank"]) assert.equal(to[field], from[field]);
+  op.advance(2);
+  assert.ok(pose().x < from.x - 20);
+  op.advance(9);
+  assert.ok(!op.impacts.some((e) => e.weapon === "heli" && e.time >= 356 && e.time < 360));
+});
+
+test("Storm trench entry draws short-range bursts from both sides and clears the firing steps", () => {
+  const op = stormAt(345);
+  assert.ok(op.command("rockets", "F2", { x: 2589, z: 783 }));
+  assert.ok(op.command("objective", "F2", "push"));
+  const bursts = new Set();
+  let incoming = false,
+    outgoing = false,
+    halt = false,
+    hit = false;
+  op.advance(73, () => {
+    const now = op.time;
+    for (const g of op.blue.filter((g) => g.to === "F2" && g.members)) {
+      for (const [i, m] of g.members.entries()) {
+        if (!m.yielding || !m.aim?.close || m.aim.at !== now) continue;
+        const a = locate(g, i, now),
+          b = locate(g, i, now + 0.8);
+        if (a && b && Math.hypot(b.x - a.x, b.z - a.z) < 0.05) halt = true;
+      }
+    }
+    for (const e of op.fire)
+      if (e.close && e.key === "F2") {
+        assert.notEqual(e.id >= 512, e.target >= 512);
+        bursts.add(e);
+        if (e.id >= 512) incoming = true;
+        else outgoing = true;
+        hit ||= e.lethal;
+      }
+  });
+  assert.ok(halt && incoming && outgoing && hit);
+  assert.ok(bursts.size >= 10);
+  assert.equal(op.status("F2").owner, "blue");
+  for (let i = 0; i < 4; i++) {
+    const a = trenchSlot(-1, 0, i),
+      b = trenchSlot(-1, 0, i, true);
+    assert.ok(distance(a, b) > 0.8);
+  }
+});
+
+test("late rocket exhaust drifts after impact, cools and expires with no new shells", () => {
+  const op = stormAt(345);
+  const x = 2589,
+    z = 783;
+  const cam = new Drone({});
+  cam.fly([x, z], 130);
+  cam.step(2, 0);
+  assert.ok(op.command("rockets", "F2", { x, z }));
+  op.advance(16.2);
+  assert.equal(op.rockets, null);
+  assert.ok(op.storm.exits.some((j) => j.kind === "rockets"));
+  const frame = () => forces(op, cam, columns(op)).sprites;
+  const sprites = frame();
+  assert.ok(sprites.every(Number.isFinite));
+  assert.deepEqual(frame(), sprites);
+  let plume = false,
+    ejecta = false;
+  for (let i = 0; i < sprites.length; i += 11) {
+    if (sprites[i + 9] === 6) ejecta = true;
+    if (sprites[i + 4] === 2 && Math.abs(sprites[i + 6] - 0.91) < 0.0001) plume = true;
+  }
+  assert.ok(plume && ejecta);
+  op.advance(3);
+  assert.ok(!op.storm.exits.some((j) => j.kind === "rockets"));
+  assert.equal(op.impacts.filter((e) => e.source === "rockets").length, 12);
+});
+
+test("the F2 breach team separates, then one bounds while the partner fires", () => {
+  const op = stormAt(345);
+  op.command("rockets", "F2", { x: 2584, z: 783 });
+  op.command("objective", "F2", "push");
+  op.advance(54);
+  const squad = op.blue[0],
+    field = groundFor(op.impacts);
+  const left = (t) => locate(squad, 12, t),
+    right = (t) => locate(squad, 13, t);
+  const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  const start = op.time;
+  assert.ok(gap(left(start), right(start)) < 1);
+  assert.ok(gap(left(start + 1), right(start + 1)) > 1.2);
+  assert.ok(left(start + 0.4).kneel > 0.8);
+  for (let i = 1; i <= 10; i++) {
+    const a = left(start + i / 10),
+      prev = left(start + (i - 1) / 10);
+    assert.ok(!field.blocked(a.x, a.z));
+    assert.ok(gap(a, prev) < 0.24);
+  }
+  op.advance(3);
+  assert.ok(gap(left(op.time), right(op.time)) > 3);
+  assert.ok(op.fire.some((e) => e.id === right(op.time).id && e.close && e.at >= op.time - 1));
+});
+
+test("a rocket ripple can be interrupted between two impacts without resetting the launcher", () => {
+  const op = stormAt(345);
+  op.command("rockets", "F2", { x: 2584, z: 783 });
+  const rounds = () => op.impacts.filter((e) => e.source === "rockets");
+  op.advance(12.6);
+  assert.equal(rounds().length, 1);
+  assert.ok(rounds()[0].time > 357 && rounds()[0].time < 357.6);
+  assert.ok(op.command("abort", "F2", "rockets"));
+  op.advance(4);
+  assert.equal(rounds().length, 1);
+  assert.ok(op.cooldown.rockets > op.time);
+});
+
+test("a pinned partner pulls the forward soldier out of the hit, leaving a track", () => {
+  const op = stormAt(345);
+  op.command("rockets", "F2", { x: 2584, z: 783 });
+  op.command("objective", "F2", "push");
+  op.advance(21);
+  const squad = op.blue[0];
+  const at = (i) => locate(squad, i, op.time + op.fraction);
+  const before = at(4);
+  op.advance(1.2);
+  assert.ok(at(4).stumble > 0.8 && at(2).aid > 0.8);
+  assert.ok(op.trails.some((q) => q[3] === 2));
+  op.advance(1);
+  const after = at(4);
+  assert.ok(Math.hypot(after.x - before.x, after.z - before.z) > 1.5);
+  assert.ok(!after.stumble);
+});
+
+test("fresh suppression interrupts both members of the F2 breach team", () => {
+  const op = stormAt(345);
+  op.command("rockets", "F2", { x: 2589, z: 783 });
+  op.command("objective", "F2", "push");
+  // The sentries now catch this pair as it reaches the entrance.
+  op.advance(53);
+  const squad = op.blue[0];
+  for (const i of [12, 13]) {
+    const start = locate(squad, i, op.time);
+    const end = locate(squad, i, op.time + 0.7);
+    assert.ok(squad.members[i].halt);
+    assert.ok(Math.hypot(start.x - end.x, start.z - end.z) < 0.1);
+  }
+});
+
+test("an advance from G2 meets return fire and cannot capture a manned trench from the road", () => {
+  const op = stormAt(274);
+  assert.ok(op.command("direction", "F2", "fallback"));
+  op.advance(1);
+  assert.ok(op.command("direction", "G2", "advance"));
+  assert.equal(op.selected, "F2");
+  op.advance(70);
+  assert.equal(op.blue[0].arrived, 345);
+  assert.ok(op.command("rockets", "F2", { x: 2584, z: 783 }));
+  const shots = new Set(),
+    guards = new Set();
+  let challenged = false;
+  op.advance(72, () => {
+    const occupants = (troops) =>
+      troops
+        .filter((g) => g.to === "F2" && !g.back && g.members && g.role === "line")
+        .flatMap((g) => g.members.map((_, i) => locate(g, i, op.time)))
+        .filter((a) => a?.ready && onTrenchFloor(a.x, a.z, -1));
+    if (occupants(op.red).some((a) => a.settled) && occupants(op.blue).length < 2 && op.orders.F2.control >= 30) {
+      assert.notEqual(op.orders.F2.owner, "blue");
+      challenged = true;
+    }
+    for (const e of op.fire) {
+      if (e.key !== "F2" || e.id < 512 || !e.close || e.at < 345) continue;
+      if (Math.hypot(e.from[0] - e.to[0], e.from[2] - e.to[2]) >= 7) continue;
+      if (!onTrenchFloor(e.from[0], e.from[2], -1)) continue;
+      assert.ok(e.target < 512);
+      guards.add(e.id);
+      shots.add(e);
+    }
+  });
+  assert.ok(challenged);
+  assert.ok(guards.size >= 3);
+  assert.ok(shots.size >= 10);
+  assert.ok([...shots].some((e) => e.lethal));
+  assert.equal(op.orders.F2.owner, "blue");
 });

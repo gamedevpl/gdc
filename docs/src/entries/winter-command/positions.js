@@ -81,25 +81,17 @@ export function dismount(g, impacts = [], claimed = []) {
   g.members = Array.from({ length: g.seats }, (_, i) => ({ ...route(g, i, field, claimed), delay: 0, halt: false }));
 }
 const progress = (m, age, f) => min(m.walk, age - m.start - m.delay + (m.halt || m.yielding ? 0 : f));
-export function boardingTime(g, now, fraction = 0) {
-  if (!g.members) return 0;
-  return Math.ceil(
-    1 +
-      fraction +
-      Math.max(0, ...g.members.map((m, i) => (g.dead.includes(i) ? 0 : progress(m, now - g.arrived, fraction)))),
-  );
-}
-export function recall(g, now, fraction = 0, impacts = []) {
-  g.boarding = boardingTime(g, now, fraction);
-  for (const [i, m] of g.members.entries()) {
-    if (g.dead.includes(i)) continue;
+// Use the path back to the ramp for both the ETA and departure. The
+// outward path includes stops and may have crossed the sector several times.
+export function boardingPlan(g, now, fraction, impacts) {
+  const field = groundFor(impacts);
+  let boarding = 1;
+  const members = g.members.map((m, i) => {
+    if (g.dead.includes(i)) return null;
     const current = locate(g, i, now + fraction);
-    m.turnFrom = current?.dir;
-    m.motion = null;
-    m.returnFrom = progress(m, now - g.arrived, fraction);
-    if (current && m.returnFrom > 2.65) {
-      const field = groundFor(impacts),
-        ramp = m.path[1],
+    const leg = { turnFrom: current?.dir, returnFrom: progress(m, now - g.arrived, fraction), returnPath: null };
+    if (current && leg.returnFrom > 2.65) {
+      const ramp = m.path[1],
         end = [current.x, current.z];
       const path = m.path.slice(0, 2);
       for (const q of g.to === "F2" ? trenchPath(ramp.p, end) : [end]) {
@@ -109,19 +101,25 @@ export function recall(g, now, fraction = 0, impacts = []) {
         }
       }
       if (distance(path.at(-1).p, end) < 0.01) {
-        // Stagger the queue at the rear gate.
-        const last = path.at(-1);
-        const finish = last.end + 0.35 * (i % 8);
-        path.push({ p: end, end: finish });
-        m.returnPath = path;
-        m.returnFrom = finish;
-        g.boarding = Math.max(g.boarding, Math.ceil(finish + fraction + 1));
+        leg.returnFrom = path.at(-1).end + 0.35 * (i % 8);
+        path.push({ p: end, end: leg.returnFrom });
+        leg.returnPath = path;
       }
     }
+    boarding = max(boarding, Math.ceil(leg.returnFrom + fraction + 1));
+    return leg;
+  });
+  return { boarding, members };
+}
+export function recall(g, now, fraction = 0, impacts = [], returnTrip = boardingPlan(g, now, fraction, impacts)) {
+  g.boarding = returnTrip.boarding;
+  for (const [i, m] of g.members.entries()) {
+    if (!returnTrip.members[i]) continue;
+    Object.assign(m, returnTrip.members[i]);
+    m.motion = null;
     m.halt = m.yielding = false;
     m.aim = m.watch = null;
   }
-
   g.recall = now + fraction;
 }
 
@@ -204,7 +202,14 @@ export function planned(g, i, time) {
   // Offset each lookout's brief rise above cover.
   const scan = sin(time * 0.95 + m.id * 37);
   const observe = settled && !m.halt ? smoothstep(0.62, 0.97, scan) : 0;
-  const kneel = brace * ((1 - aim) * (0.88 + 0.1 * sin(time * 1.28 + m.id) - 0.55 * observe) + 0.22 * aim);
+  let kneel = brace * ((1 - aim) * (0.88 + 0.1 * sin(time * 1.28 + m.id) - 0.55 * observe) + 0.22 * aim);
+  // Use one stance for muzzle, line of sight, animation and casualties.
+  let shoulder = 0;
+  if (m.aim?.close && !moving && !m.halt && !g.back) {
+    const reload = smoothstep(1, 1.31, aimAge) * (1 - smoothstep(1.7, 2, aimAge));
+    kneel = max(kneel, 0.95 * reload);
+    shoulder = 0.19 * reload * sin(m.id * 13 + time * 0.8);
+  }
   // Alternate which guard scans, relaxes the rifle or leans to look out.
   const alert = m.watch ? smoothstep(0, 0.27, time - m.watch.at) * (1 - smoothstep(3, 8, time - m.watch.at)) : 0;
   const rest = stop * (1 - aim * smoothstep(0, 0.19, aimAge)) * (1 - alert) * (1 - observe) * (m.halt ? 0 : 1);
@@ -214,7 +219,10 @@ export function planned(g, i, time) {
   return {
     id: m.id,
     lowReady,
-    leanOut: !rest ? 0 : rest * sin(17 * m.id + 0.63 * time) * 0.132,
+    throwing:
+      m.throwAt == null ? 0 : smoothstep(-0.18, 0, time - m.throwAt) * (1 - smoothstep(0.03, 0.46, time - m.throwAt)),
+    swing: m.throwAt == null ? 0 : smoothstep(-0.12, 0.14, time - m.throwAt),
+    leanOut: shoulder + rest * sin(17 * m.id + 0.63 * time) * 0.132,
     x,
     z,
     dir,
@@ -255,6 +263,21 @@ function interpolate(motion, time, a) {
     const x = first.x + u * (last.x - first.x),
       z = first.z + u * (last.z - first.z);
     if (!a) return { x, z };
+    if (motion.pull) {
+      const { at, dx, dz, patient } = motion.pull,
+        t = time - at;
+      const w = smoothstep(0, 0.32, t) * (1 - smoothstep(1.69, 2, t));
+      a.pull = motion.pull;
+      a.stumble = patient ? w : 0;
+      a.aid = patient ? 0 : w;
+      if (!patient) {
+        a.reach = [x - dx * 0.57 - dz * 0.17, 0, z - dz * 0.57 + dx * 0.17];
+        a.kneel *= 1 - 0.62 * w;
+        a.phase += t * 9.4;
+        a.pace = 0.66 * w;
+      }
+    }
+    if (motion.side) a.sideStep = motion.side * (time - motion.at);
     a.x = x;
     a.z = z;
     a.dir = first.dir + u * Math.atan2(sin(last.dir - first.dir), cos(last.dir - first.dir));
@@ -297,7 +320,7 @@ export function relocate(troops, index, now, impacts = []) {
       index === m.home
         ? m.homePoint
         : g.to === "F2" && (index < 12 || index >= breach)
-          ? trenchSlot(site.sign, index >= breach ? index - breach : index, i % 4)
+          ? trenchSlot(site.sign, index >= breach ? index - breach : index, i % 4, index >= breach)
           : [site.x + sin(site.yaw) * lane + site.sign * (i % 2), site.z + cos(site.yaw) * lane];
     // A counter-order can arrive in the middle of a bound. Retain the
     // travelled portion for recall, without jumping to the old destination.

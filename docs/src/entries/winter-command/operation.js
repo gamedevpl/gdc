@@ -3,7 +3,7 @@ import { dispatch, pendingOrder, resumePost, cancelOrder } from "./orders.js";
 import { groundFor } from "./navigation.js";
 import { movement } from "./movement.js";
 import { traffic, releaseRoad, parkHere, approach, advancePath } from "./traffic.js";
-import { dismount, recall, advanceTeam, boardingTime, pathTime } from "./positions.js";
+import { dismount, recall, advanceTeam, boardingPlan, pathTime } from "./positions.js";
 import { support, abort, requestSupport } from "./support.js";
 import { contact, resolveFire } from "./contact-fire.js";
 import {
@@ -56,7 +56,7 @@ export const clock = (t) =>
   String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 
 export class Operation {
-  constructor() {
+  constructor({ storm = false } = {}) {
     this.time = 0;
     this.sequence = 0;
     this.fraction = 0;
@@ -67,18 +67,39 @@ export class Operation {
     this.cooldown = { air: 0, scout: 0 };
     this.air = this.scout = this.incoming = null;
     this.nextStrike = 370;
+    this.storm = storm
+      ? {
+          nextMortar: 351,
+          nextRaid: 415,
+          turn: 0,
+          raid: 0,
+          sites: [],
+          exits: [],
+          strikes: [],
+          rewards: new Set(),
+          secondary: [],
+          processed: 0,
+        }
+      : null;
+    if (storm) {
+      Object.assign(this.cooldown, { rockets: 0, heli: 0, fpv: 0 });
+      this.rockets = this.heli = this.fpv = null;
+      this.blasts = [];
+    }
     this.strikeNumber = 0;
     this.gunsReady = 0;
     this.shell = null;
     this.events = [];
     this.impacts = [];
     this.fire = [];
+    this.grenades = [];
     this.pending = [];
     this.wrecks = [];
     this.nextWave = 92;
     this.split = false;
     this.falls = [];
     this.trails = [];
+    this.scuffs = [];
     this.orders = Object.fromEntries(
       keys.map((k) => [k, { until: duration, threshold: 0.5, stance: "hold", control: 0, owner: null }]),
     );
@@ -150,6 +171,8 @@ export class Operation {
     g.maxSpeed = null;
     g.slot = slot;
     g.route = null;
+    g.leaving = null;
+    if (!g.to) g.spent = [];
     g.start = 0;
     g.transfer = null;
     g.back = false;
@@ -198,20 +221,25 @@ export class Operation {
       via[0][0] < convoyPoint(g).x - 120 &&
       this.red.some((e) => e.to === g.to && e.members && e.strength);
     const p = convoyPoint(g);
-    const plan = this.plan(g, key, departure ? [[p.x, p.z + Math.sign(via[0][1] - p.z || 1) * 193], ...via] : via);
+    // Leave on the friendly side of the road before turning across the settlement.
+    const plan = this.plan(g, key, departure ? [[p.x + 58, p.z + Math.sign(via[0][1] - p.z || 1) * 193], ...via] : via);
     if (!plan) return false;
     dispatch(this, [g], fromBase ? null : from, key);
     this.move(g, plan);
     return true;
   }
-  plan(g, key, via) {
+  plan(g, key, via, fraction = this.fraction) {
     const points = !g.to ? [hq] : routeOf(g).prefix(Math.max(0, g.position - leadGap(g, g.position)));
     const start = new Road(points).length;
     const route = new Road([...points, ...via.map((p) => p.slice()), sectors[key].at]);
-    const boarding = g.transfer ? g.boarding : boardingTime(g, this.time, this.fraction);
-    if (this.time + boarding + Math.ceil((route.length - start) / travelSpeed(g)) >= this.orders[key].until)
+    const returnTrip = g.members && !g.transfer ? boardingPlan(g, this.time, fraction, this.impacts) : undefined;
+    const boarding = g.transfer ? g.boarding : (returnTrip?.boarding ?? 0);
+    if (
+      this.time + boarding + Math.ceil((route.length - start) / travelSpeed(g)) >=
+      (g.side === "blue" ? this.orders[key].until : duration)
+    )
       return false;
-    return { key, start, route };
+    return { key, start, route, returnTrip };
   }
   move(g, plan) {
     if (g.transfer) {
@@ -221,7 +249,7 @@ export class Operation {
         g.dispatch = null;
       } else g.transfer = plan;
     } else if (g.members) {
-      recall(g, this.time, this.fraction, this.impacts);
+      recall(g, this.time, this.fraction, this.impacts, plan.returnTrip);
       g.back = true;
       g.transfer = plan;
     } else this.depart(g, plan, this.fraction);
@@ -272,7 +300,9 @@ export class Operation {
       if (g.mounts?.[i]) mounts[next] = g.mounts[i];
       next++;
     }
+    const leaving = g.members ? g.to : null;
     this.deploy(g, key);
+    g.leaving = leaving;
     g.driveDamage = damaged;
     g.mounts = mounts;
     g.maxSpeed = maxSpeed;
@@ -282,6 +312,43 @@ export class Operation {
     g.start = start;
     g.route = route;
     g.committed = g.strength;
+  }
+  // A retreating platoon radios its last contact. A neighbouring garrison
+  // can abandon its own sector and approach from a flank, at normal speed.
+  relieve(key) {
+    const [x, z] = sectors[key].at;
+    const reserves = this.red.filter(
+      (g) =>
+        g.to &&
+        g.to !== key &&
+        g.members &&
+        !g.back &&
+        g.strength >= 18 &&
+        this.time - g.arrived > 55 &&
+        this.orders[g.to].owner === "red" &&
+        !this.blue.some((b) => b.strength && b.members && b.to === g.to),
+    );
+    const range = (g) => distance(sectors[g.to].at, [x, z]);
+    for (const g of reserves.sort((a, b) => range(a) - range(b))) {
+      if (range(g) > 1850) break;
+      const sign = Math.sign(sectors[g.to].at[1] - z) || 1;
+      const plan = this.plan(
+        g,
+        key,
+        [
+          [x - 195, z + 155 * sign],
+          [x - 90, z + 133 * sign],
+        ],
+        0,
+      );
+      if (!plan) continue;
+      recall(g, this.time, 0, this.impacts, plan.returnTrip);
+      g.back = true;
+      g.transfer = plan;
+      this.nextRelief = this.time + 140;
+      this.event("relief", key, g.strength);
+      return;
+    }
   }
   // A column entering a hostile perimeter deploys for local combat.
   // Check entry only, so a platoon can also break out of a contested cell.
@@ -388,6 +455,9 @@ export class Operation {
         break;
       case "abort":
         return abort(this, value);
+      case "rockets":
+      case "heli":
+      case "fpv":
       case "air":
       case "scout":
         return requestSupport(this, type, value);
@@ -449,6 +519,7 @@ export class Operation {
     this.time++;
     const field = groundFor(this.impacts);
     field.now = this.time;
+    this.grenades = this.grenades.filter((b) => this.time < b.at + b.flight + 4);
     this.fire = this.fire.filter((e) => this.time - e.at < 2.8);
     // Prefer gaps adjacent to the line, then react to lightly defended advances.
     if (this.time >= this.nextWave && this.time < 665 && this.red.length < 15) {
@@ -482,12 +553,23 @@ export class Operation {
     for (const g of this.forces)
       if (g.to && g.strength && !g.members && !g.back && !g.wait) {
         const key = roadContact(this, g);
+        if (key === g.leaving && g.position - g.start < perimeter) continue;
         if (key) encounters.set(g, key);
       }
     for (const g of this.forces) {
       if (!g.strength || !g.to) continue;
       const road = routeOf(g);
-      if (g.side === "red" && !g.back && g.strength <= g.committed * 0.48) this.withdraw(g, 0);
+      if (g.side === "red" && !g.back && g.strength <= g.committed * 0.48) {
+        const contested = g.members && this.blue.some((b) => b.to === g.to && b.members && b.strength && !b.back);
+        if (
+          contested &&
+          this.time >= (this.nextRelief ?? 0) &&
+          this.orders[g.to].activity?.inside >= 2 &&
+          !this.red.some((u) => u !== g && active(u, g.to) && (!eta(u) || eta(u) < 110))
+        )
+          this.relieve(g.to);
+        this.withdraw(g, 0);
+      }
       if (g.side === "blue" && !g.back) {
         const { until, threshold } = this.orders[g.to];
         if ((until < duration && this.time >= until) || g.strength <= g.committed * (1 - threshold)) {
@@ -578,20 +660,33 @@ export class Operation {
     const present = (g) => g.to === key && g.strength > 0 && g.members && (!g.back || g.boarding);
     const blue = this.blue.filter(present),
       red = this.red.filter(present);
-    const [defenders, attackers] = contact(this, key, blue, red);
-    const balance = defenders - attackers;
-    if ((!defenders && order.owner === "blue") || (!attackers && order.owner === "red")) {
+    const prior = order.owner;
+    const field = contact(this, key, blue, red);
+    const balance = field.blue - field.red;
+    if ((!field.blue && order.owner === "blue") || (!field.red && order.owner === "red")) {
       order.owner = null;
       order.control = 0;
       this.event("vacant", key);
     }
     if (Math.abs(balance) > 0.35) {
-      order.control = Math.max(-40, Math.min(40, order.control + Math.sign(balance) * Math.min(3, Math.abs(balance))));
+      const limit = balance > 0 ? field.holdsWest : field.holdsEast;
+      const progress = Math.sign(balance) * order.control;
+      const cap = limit ? Math.max(progress, 30) : 40;
+      order.control = Math.sign(balance) * Math.min(cap, progress + Math.min(3, Math.abs(balance)));
       const owner = order.control === 40 ? "blue" : order.control === -40 ? "red" : null;
       if (owner && owner !== order.owner) {
         order.owner = owner;
         this.event(owner, key);
+        if (this.storm && owner === "blue" && this.time >= 345 && sectors[key].front && !this.storm.rewards.has(key)) {
+          this.storm.rewards.add(key);
+          const rounds = Math.min(3, stock - this.ammo - (this.shell?.points.length || 0));
+          if (rounds > 0) {
+            this.ammo += rounds;
+            this.event("resupply", key, rounds);
+          }
+        }
       }
     }
+    if (prior === "blue" && order.owner !== "blue") this.event("lostSector", key);
   }
 }
