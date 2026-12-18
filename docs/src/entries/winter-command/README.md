@@ -8,11 +8,11 @@
 
 ### Command from the drone
 
-- Tap any cell in the tactical view. Give a defend order with the shield (1) or a capture order with the chevrons (2). An empty destination calls up one available infantry platoon. Repeating the order changes its stance. Sections advance in turns or fall back behind cover.
+- Tap a sector and use the chevrons (2) to assault it on foot. Sections move in succession through the centre and into enemy positions. Machine guns provide cover. Suppression can slow the attack and the sector's loss limit can trigger withdrawal. The shield (1) orders the infantry back to its defensive positions. Either order calls up a platoon if the sector is empty.
 - Tap an assigned sector to show orders on the ground. The shield holds. The straight amber arrow advances one sector toward enemy headquarters. Curved arrows turn onto the adjacent flanks. The double arrow falls back one sector toward home and takes up a defensive position. By default the whole sector moves together, including attached machine guns. When two line platoons are assigned, tap the small infantry badge marked 1 before a direction to send just the strongest platoon. Units return to their vehicles before moving. The arrival timer includes boarding.
 - Select the source or destination and use the curved undo arrow above the rail (Z) to cancel the most recent active order. Soldiers still boarding return to their posts. A column already on the road has to drive back. Cancelling a reinforcement returns it to reserve after the return trip. A completed movement requires a new order.
 - Watch for red rings around reported enemy positions. A drone close-up or a nearby friendly patrol reveals enemy strengths. A question mark shows a last report for up to 50 seconds. The blue counter shows people on the ground, with ↑ for reinforcements or ↓ for those returning to the carriers. Crossing the perimeter of an enemy-held position interrupts the trip. The platoon dismounts there to fight. Use a flank order to approach from a different sector. Your positions can also intercept enemy columns.
-- Mint and coral shading show control. A dashed marker means troops are on their way. Watch the counter beside the clock. Enemy reinforcements respond to exposed positions.
+- Mint and coral shading show control. A dashed marker means troops are on their way. The marker below the selected sector moves from red to mint as control changes. The counters beside the clock track both objectives. Enemy reinforcements respond to exposed positions.
 - Drag the terrain or use WASD to fly. Wheel, pinch or use +/− to change altitude. Right-drag or use Q/E to turn. Use the magnifier to inspect it. Home or the folded map shows the entire front. The full view rotates on portrait screens.
 - Open the truck (3) for reserves. Each row of numbers shows committed and available strength. Send a platoon or a machine gun team, recall a group, cycle a deadline and loss limit, or withdraw the sector. A returning group becomes available when it reaches headquarters.
 - Select the gun (F), choose 1, 3 or 6 rounds, then tap the ground. Tap again to correct the mark. The circles show the potential hit area of each shell. A red warning checks friendly positions now and estimates where they will be when each shell lands. Future orders, route changes and delays can change the outcome. Confirm with the burst icon or Enter. Escape or a right click cancels an unconfirmed mark.
@@ -21,6 +21,10 @@
 - Red reticles mark incoming enemy artillery or airstrikes. The enemy targets a reported contact, with 21 seconds of warning. The mark stays fixed even if the troops move.
 - Below 135 m the drone automatically climbs away from hostile fire. The camera keeps the same target in frame and looks down from a shallower angle. The amber readout shows the lens magnification. Crossfire can bring it down before it climbs clear. The next drone streams immediately from headquarters and flies back to your last view. You can still issue ground orders and mark targets during the return.
 - P or Space pauses the clock. You can still move the camera and issue orders. Cycle 1×, 5× and 15× beside the clock. R restarts and M toggles sound. The question mark opens the guide.
+
+### First win
+
+Pause at 05:45. Select G5 and send one machine gun team (+8) from the truck. Close the panel, then select G4, G3 and H9 in that order, pressing 2 in each. Resume and watch both counters until 15:00. Orders issued later can change the outcome. Shells can weaken a defence, but only infantry can take the ground.
 
 ### Experiment
 

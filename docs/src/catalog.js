@@ -29,12 +29,12 @@ export const CODEX_ENTRIES = [
       pl: "Które pięć sektorów utrzymasz do 15:00?",
     },
     note: {
-      en: "Hold five sectors in D–I at 15:00, including three in D–G. The mint line marks G’s edge. Tap your sector. The straight arrow advances, the curved arrows move to either flank, the chevrons fall back and the shield defends. Select empty ground and use the lower rail to call reserves.",
-      pl: "O 15:00 utrzymaj pięć sektorów w kolumnach D–I, w tym trzy w D–G. Miętowa linia wyznacza granicę G. Kliknij swój sektor. Prosta strzałka prowadzi naprzód, zakrzywione na flanki, podwójna do tyłu. Tarcza oznacza obronę. Na puste pole możesz wysłać odwody z dolnej belki.",
+      en: "Hold five sectors in D–I at 15:00, including three in D–G. The mint line marks G’s edge. Tap a sector. Assault (2) sends infantry across it on foot. Defend (1) brings them back to cover. Both call reserves on empty ground. Arrows on the map transfer forces between sectors. The truck sets the loss limit for withdrawal.",
+      pl: "O 15:00 utrzymaj pięć sektorów w kolumnach D–I, w tym trzy w D–G. Miętowa linia wyznacza granicę G. Kliknij sektor. Szturm (2) wysyła piechotę na pozycje wroga. Broń (1) przywraca ją za osłony. Na pustym polu oba rozkazy wzywają odwody. Strzałki przenoszą siły między sektorami. W panelu ciężarówki zmienisz próg strat do odwrotu.",
     },
     hint: {
-      en: "Magnifier to zoom · Drag to fly · Home for map · 1 defend · 2 capture · 3 reserves · F artillery, airstrike or recon · Z cancel order · × abort support",
-      pl: "Lupa przybliża · Przeciągnij, żeby lecieć · Home mapa · 1 broń · 2 zajmij · 3 odwody · F artyleria, nalot lub zwiad · Z anuluj rozkaz · × odwołaj wsparcie",
+      en: "Magnifier to zoom · Drag to fly · Home for map · 1 defend · 2 assault · 3 reserves · F artillery, airstrike or recon · Z cancel order · × abort support",
+      pl: "Lupa przybliża · Przeciągnij, żeby lecieć · Home mapa · 1 broń · 2 szturm · 3 odwody · F artyleria, nalot lub zwiad · Z anuluj rozkaz · × odwołaj wsparcie",
     },
   },
   {

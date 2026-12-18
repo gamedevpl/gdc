@@ -278,7 +278,7 @@ export function createEntry(gl, host) {
     getActions(lang) {
       return ["push", "hold"].map((id, i) => ({
         id,
-        label: (lang === "pl" ? ["Natarcie", "Obrona"] : ["Advance", "Hold"])[i],
+        label: (lang === "pl" ? ["Szturm", "Obrona"] : ["Assault", "Hold"])[i],
         pressed: state.op.orders[state.op.selected].stance === id,
       }));
     },

@@ -3,7 +3,7 @@ import { groundFor, walkTo } from "./navigation.js";
 import { convoyPoint, distance } from "./routes.js";
 import { smoothstep, clamp } from "./gl-utils.js";
 
-import { post } from "./posts.js";
+import { post, breach } from "./posts.js";
 export { post, facing } from "./posts.js";
 const { cos, sin, atan2, PI, min, max, floor } = Math;
 function route(g, i, field, claimed) {
@@ -290,18 +290,20 @@ export function relocate(troops, index, now, impacts = []) {
   const field = groundFor(impacts),
     claimed = [];
   for (const { g, i, m } of troops) {
+    m.homePoint ??= m.path.at(-1).p;
     const site = post(g.to, g.side, index);
     const lane = ((i % 4) - 1.5) * 2.1;
     const goal =
       index === m.home
-        ? (m.homePoint ?? m.path[m.approach - 1].p)
-        : g.to === "F2" && index < 12
-          ? trenchSlot(site.sign, index, i % 4)
+        ? m.homePoint
+        : g.to === "F2" && (index < 12 || index >= breach)
+          ? trenchSlot(site.sign, index >= breach ? index - breach : index, i % 4)
           : [site.x + sin(site.yaw) * lane + site.sign * (i % 2), site.z + cos(site.yaw) * lane];
     // A counter-order can arrive in the middle of a bound. Retain the
     // travelled portion for recall, without jumping to the old destination.
     const t = progress(m, now - g.arrived, 0);
     if (t < m.walk) {
+      if (m.path.length <= m.approach || t <= m.path[m.approach - 1].end) m.interrupted = true;
       const a = locate(g, i, now);
       while (m.path.at(-1).end >= t) m.path.pop();
       m.path.push({ p: [a.x, a.z], end: t });
@@ -318,6 +320,10 @@ export function relocate(troops, index, now, impacts = []) {
       }
     claimed.push(m.path.at(-1).p);
     m.aim = m.watch = null;
+    if (index === m.home && m.interrupted) {
+      m.approach = m.path.length;
+      m.interrupted = false;
+    }
     m.post = index;
     m.shifted = now;
   }

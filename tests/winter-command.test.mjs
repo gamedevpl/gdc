@@ -4,7 +4,8 @@ import { worldGeometry, height, relief } from "../docs/src/entries/winter-comman
 import { observe, intel } from "../docs/src/entries/winter-command/intelligence.js";
 import { obstruction, muzzle, smokeBetween } from "../docs/src/entries/winter-command/sight.js";
 import { artillery, visible } from "../docs/src/entries/winter-command/contact-fire.js";
-import { trenchSlot, wallContact } from "../docs/src/entries/winter-command/trench.js";
+import { rally } from "../docs/src/entries/winter-command/posts.js";
+import { trenchSlot, wallContact, nearTrench } from "../docs/src/entries/winter-command/trench.js";
 import { Road, cellAt, front, goal, sectors } from "../docs/src/entries/winter-command/routes.js";
 import { blastDamage, topple } from "../docs/src/entries/winter-command/blowdown.js";
 import test from "node:test";
@@ -126,6 +127,7 @@ test("loss limits recall a damaged platoon while fresh platoons stay on station"
   // Check when the first platoon actually crosses its threshold.
   while (op.time < 650 && !op.blue.some((g) => g.to === "F2" && g.back)) op.advance(1);
   assert.ok(op.blue.some((g) => g.to === "F2" && g.back && g.strength === 18));
+  assert.deepEqual(op.orders.F2.lastWithdrawal, { time: op.time, limit: 0.25 });
   assert.ok(op.status("F2").front > 0);
 });
 test("machine guns need infantry to take ground", () => {
@@ -1254,4 +1256,33 @@ test("head-on columns exchange fire, brake together and deploy without crossing 
   op.advance(3);
   assert.deepEqual(convoyPoint(b), a);
   assert.deepEqual(convoyPoint(r), e);
+});
+
+test("F2 assault commits the platoon, reaches the far trench and obeys hold", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  assert.ok(op.command("objective", "F2", "push"));
+  op.advance(25);
+  const g = op.blue.find((g) => g.to === "F2" && g.members);
+  const active = () => g.members.filter((m, i) => !g.dead.includes(i));
+  assert.ok(active().filter((m) => m.post >= rally).length > g.seats / 2);
+  op.advance(25);
+  const men = g.members.map((_, i) => locate(g, i, op.time)).filter(Boolean);
+  assert.ok(men.some((a) => a.x < sectors.F2.at[0] && nearTrench(a.x, a.z)));
+  assert.ok(op.command("objective", "F2", "hold"));
+  op.advance(1);
+  assert.ok(!g.back && active().length > 0);
+  assert.ok(active().every((m) => m.post === m.home));
+});
+
+test("the 05:45 opening can win both objectives with the available reserves", () => {
+  const op = new Operation();
+  op.command("start");
+  op.advance(345);
+  assert.ok(op.command("add", "G5", "support"));
+  for (const key of ["G4", "G3", "H9"]) assert.ok(op.command("objective", key, "push"));
+  op.advance(duration - op.time);
+  assert.equal(op.phase, "won");
+  assert.ok(op.owned >= goal && op.advanced >= 3);
 });

@@ -176,6 +176,23 @@ function paint(c, state, cam) {
       c.fillRect(a - 13, b + 13, (26 * Math.abs(control)) / 40, 3);
     }
   }
+  // Allow for the narrow margin on a rotated portrait map.
+  c.save();
+  c.font = "bold 11px ui-monospace,Menlo,monospace";
+  c.textAlign = "center";
+  function mark(col, row, txt, highlight) {
+    const [x, y] = cam.screen(col * cellWidth, row * cellHeight);
+    if (x < 0 || x > cam.width || y < 0 || y > cam.height) return;
+    const u = Math.max(9, Math.min(cam.width - 9, x));
+    const v = Math.max(9, Math.min(cam.height - 9, y));
+    c.fillStyle = "#132831d6";
+    c.fillRect(u - 8, v - 8, 16, 15);
+    c.fillStyle = highlight ? mint : "#e5eff0";
+    c.fillText(txt, u, v + 3);
+  }
+  for (let i = 0; i < cols; i++) mark(i + 0.5, -0.17, String.fromCharCode(65 + i), i >= 3 && i <= 6);
+  for (let j = 0; j < rows; j++) mark(-0.16, j + 0.5, j + 1, false);
+  c.restore();
   if (directions) {
     c.save();
     for (const key of keys) {

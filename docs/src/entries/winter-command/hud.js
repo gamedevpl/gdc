@@ -23,6 +23,8 @@ const words = {
   "dir-rightFlank": ["Prawa flanka", "Right flank"],
   "dir-defend": ["Broń tutaj", "Hold here"],
   inspect: ["Zbliżenie", "Inspect"],
+  losses: ["Odwrót po stratach", "Withdrawal at loss limit"],
+  expired: ["Odwrót o wyznaczonej porze", "Scheduled withdrawal"],
   blocked: ["Zatrzymani w", "Stopped at"],
   failed: ["Brak wolnej piechoty lub czasu na dojazd", "No spare infantry or time to reach this sector"],
   catalog: ["Katalog GDC", "GDC catalog"],
@@ -35,8 +37,16 @@ const words = {
   plus: ["Przybliż", "Zoom in"],
   minus: ["Oddal", "Zoom out"],
   map: ["Cały front · Home", "Entire front · Home"],
-  push: ["Zajmij sektor", "Capture sector"],
-  hold: ["Broń pozycji", "Hold ground"],
+  push: ["Szturm piechoty · 2", "Infantry assault · 2"],
+  attack: ["Szturm", "Assault"],
+  guard: ["Broń", "Defend"],
+  control: ["Kontrola sektora", "Sector control"],
+  objective: [
+    "O 15:00 utrzymaj piechotą 5 sektorów D–I, w tym 3 w D–G.",
+    "At 15:00 hold 5 sectors in D–I with infantry, including 3 in D–G.",
+  ],
+  resume: ["▶ Wznów · P", "▶ Resume · P"],
+  hold: ["Broń pozycji · 1", "Hold ground · 1"],
   gun: ["Artyleria, nalot i rozpoznanie · F", "Artillery, airstrike and recon · F"],
   units: ["Odwody i warunki odwrotu", "Reserves and fallback orders"],
   line: ["Wyślij piechotę", "Send infantry"],
@@ -112,9 +122,15 @@ export function mountHud(host, dispatch) {
       );
     return (
       plate(
-        button("inspect", "inspect", "<span></span>", "sector") + '<div class="strength"><b></b><small></small></div>',
+        button("inspect", "inspect", "<span></span>", "sector") +
+          '<div class="strength"><b></b><small></small></div><i class="control" role="meter" aria-valuemin="-40" aria-valuemax="40"></i>',
       ) +
-      plate(button("hold", "shield") + button("push") + "<hr>" + button("units", "truck", "<b></b>", "reserves")) +
+      plate(
+        button("hold", "shield", "<b>" + word("guard") + "</b>", "order") +
+          button("push", "push", "<b>" + word("attack") + "</b>", "order") +
+          "<hr>" +
+          button("units", "truck", "<b></b>", "reserves"),
+      ) +
       plate(button("gun", "gun", '<b></b><i class="meter"></i>', "gun"))
     );
   }
@@ -235,7 +251,7 @@ export function mountHud(host, dispatch) {
       order = op.orders[selected];
     const stats = op.status(selected);
     compass(state, stats);
-    text(find(".beacons"), op.owned + "/" + goal + " · D–G " + op.advanced + "/3");
+    text(find(".beacons"), "D–I " + op.owned + "/" + goal + " · D–G " + op.advanced + "/3");
     const total = (role) => op.available.filter((g) => !role || g.role === role).reduce((s, g) => s + g.strength, 0);
     const banner = find(".banner");
     let message = "",
@@ -270,6 +286,16 @@ export function mountHud(host, dispatch) {
         stats.present + (stats.inbound ? " ↑" + stats.inbound : "") + (stats.departing ? " ↓" + stats.departing : ""),
       );
       text(find(".strength small"), report.current ? report.count : report.seen ? "~" + report.count : "?");
+      const bar = find(".control");
+      bar.hidden = !(stats.present || order.owner === "blue" || report.current);
+      if (!bar.hidden) {
+        const value = Math.round(order.control);
+        label(bar, word("control") + " · " + selected);
+        if (bar.getAttribute("aria-valuenow") !== String(value)) {
+          bar.setAttribute("aria-valuenow", String(value));
+          bar.style.setProperty("--position", 50 + value * 1.25 + "%");
+        }
+      }
       for (const name of ["push", "hold"]) {
         const b = btn(name);
         pressed(b, stats.line > 0 && name === order.stance);
@@ -331,6 +357,12 @@ export function mountHud(host, dispatch) {
       btn("withdraw").disabled = !(stats.line || stats.support);
       message = selected + "   + " + clock(stats.travel);
     }
+    const withdrawal = order.lastWithdrawal;
+    if (mode === "normal" && withdrawal && op.time - withdrawal.time < 7 * Math.sqrt(op.rate)) {
+      message =
+        selected + " · " + (withdrawal.limit ? word("losses") + " " + withdrawal.limit * 100 + "%" : word("expired"));
+      warn = true;
+    }
     if (mode === "normal" && op.blocked && op.time - op.blocked.time < 6 * Math.sqrt(op.rate)) {
       message = word("blocked") + " " + op.blocked.key;
       warn = true;
@@ -345,6 +377,10 @@ export function mountHud(host, dispatch) {
       message = op.blocked?.time === op.time ? word("blocked") + " " + op.blocked.key : word("failed");
       warn = true;
     }
+    const brief =
+      !message && mode === "normal" && paused && !help && !op.finished && (innerWidth >= 1160 || !op.sequence);
+    if (brief) message = word("objective") + "  " + word("resume");
+    banner.classList.toggle("brief", brief);
     if (drone.inbound && !message) message = word("lost") + " · " + clock(drone.inbound);
     if (op.finished) {
       message =

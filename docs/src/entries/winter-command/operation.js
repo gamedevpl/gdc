@@ -491,6 +491,7 @@ export class Operation {
       if (g.side === "blue" && !g.back) {
         const { until, threshold } = this.orders[g.to];
         if ((until < duration && this.time >= until) || g.strength <= g.committed * (1 - threshold)) {
+          this.orders[g.to].lastWithdrawal = { time: this.time, limit: this.time >= until ? null : threshold };
           this.event("withdraw", g.to, g.strength);
           this.withdraw(g, 0);
           if (!g.to) continue;

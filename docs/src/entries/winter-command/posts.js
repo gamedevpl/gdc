@@ -61,18 +61,33 @@ const forward = [
   [-19, 79],
 ];
 export const facing = (side) => (side === "blue" ? 1 : -1);
+// Each lane has a rally point and a position across the objective.
+export const rally = 60,
+  breach = 72;
 export function post(key, side, index) {
   const [x, z] = sectors[key].at,
     sign = facing(side);
-  const place = index >= 60 ? forward[index - 60] : sites[key]?.[side][index];
+  const lane = (index - rally) % 12;
+  const place = index >= rally ? forward[lane % 6] : sites[key]?.[side][index];
   let [u, v] = place || [
     sign * (65 + index * 5 + sin(index * 7) * 24),
     (index % 2 ? 1 : -1) * (26 + index * 5 + 13 * cos(index)),
   ];
+  if (index >= rally) {
+    if (lane >= 6) {
+      v += 11;
+      u += 12;
+    }
+    if (index >= breach) {
+      if (key === "F2") return trenchPost(-sign, lane);
+      u = -sign * (29 + 8 * (lane % 3));
+      v *= 0.79;
+    }
+  }
   if (key === "F2") {
     if (index < 12) return trenchPost(sign, index);
     // Stagger the assault positions in the ground between the two banks.
-    if (index >= 60) u = sign * (-3 + 3.1 * sin(index * 3.4));
+    if (index >= rally) u = sign * (-3 + 3.1 * sin(index * 3.4));
   }
   if (!place && key !== "F2") {
     // Keep outlying sections in loose knots along the field boundaries.

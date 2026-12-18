@@ -1,4 +1,5 @@
 import { hitArmour, launch } from "./armour.js";
+import { rally, breach } from "./posts.js";
 import { groundFor } from "./navigation.js";
 import { visible, shielded, blastShield, muzzle, obstruction, smokeBetween } from "./sight.js";
 export { visible } from "./sight.js";
@@ -199,37 +200,52 @@ export function artillery(op, key, point) {
   op.event("impact", key, hits);
 }
 
-// Keep the machine guns and half the line covering the approach. Each
-// bound needs an intact fire team and a vacant piece of forward cover.
+// Commit successive fire teams on foot. Each move follows the same
+// ground paths and ramp clearances as the original dismount.
 function maneuver(left, right, now, push, impacts) {
-  const teams = new Map();
+  const teams = new Map(),
+    reserved = new Set();
   for (const t of left) {
     if (t.g.back || t.g.role !== "line" || t.g.dead.includes(t.i)) continue;
-    if (!teams.has(t.m.post)) teams.set(t.m.post, []);
-    teams.get(t.m.post).push(t);
+    const id = t.g.id * 32 + t.m.home;
+    if (!teams.has(id)) teams.set(id, []);
+    teams.get(id).push(t);
+    if (t.m.post >= rally) reserved.add(t.m.post);
   }
-  if (!push) {
-    for (const [postId, team] of teams) if (postId >= 60) relocate(team, team[0].m.home, now, impacts);
-    return;
-  }
-  const moving = [...teams.keys()].filter((n) => n >= 60).length;
-  if (moving >= Math.ceil(teams.size / 2)) return;
-  const choices = [];
-  for (const [n, team] of teams) {
-    if (n >= 60 || team.some((t) => t.m.halt || !t.a.settled)) continue;
-    const { g, a } = team[0];
-    for (let p = 60; p < 66; p++) {
-      if (teams.has(p)) continue;
-      const goal = post(g.to, g.side, p);
-      const threat = right.reduce((v, t) => v + max(0, 40 - hypot(goal.x - t.a.x, goal.z - t.a.z)), 0);
-      const field = groundFor(impacts);
-      const screened = right.filter((t) => shielded(goal, t.a.x, t.a.z, field)).length;
-      const cost = hypot(a.x - goal.x, a.z - goal.z) + 2 * threat - team.length * 4 - screened * 1.65;
-      choices.push({ cost, team, p });
+  const options = [];
+  for (const team of teams.values()) {
+    const { g, m } = team[0];
+    const current = Math.max(...team.map((t) => t.m.post));
+    if (!push) {
+      const retreat = team.filter((t) => t.m.post >= rally);
+      if (retreat.length) relocate(retreat, m.home, now, impacts);
+      continue;
+    }
+    const ready = team.filter((t) => t.a.settled || now - g.arrived - t.m.start - t.m.delay >= 8);
+    if (current >= rally) {
+      const late = ready.filter((t) => t.m.post < current);
+      if (late.length) relocate(late, current, now, impacts);
+    }
+    if (current >= breach) continue;
+    const first = current < rally;
+    const available = ready.filter((t) => !t.m.halt && (first || t.a.settled));
+    if (!available.length || (!first && available.length < Math.ceil(team.length / 2))) continue;
+    const { a } = available[0];
+    for (let i = 0; i < 12; i++) {
+      const index = (first ? rally : breach) + i;
+      if (reserved.has(index)) continue;
+      const goal = post(g.to, g.side, index);
+      let risk = 0;
+      for (const enemy of right) {
+        const d = hypot(goal.x - enemy.a.x, goal.z - enemy.a.z);
+        risk += max(0, 12 - d) * (enemy.m.halt ? 0.35 : 1);
+      }
+      const cost = hypot(goal.x - a.x, goal.z - a.z) + risk * 2 - available.length * 5 + (first ? 0 : 19);
+      options.push({ cost, team: ready, index });
     }
   }
-  const best = choices.sort((a, b) => a.cost - b.cost)[0];
-  if (best) relocate(best.team, best.p, now, impacts);
+  const best = options.sort((a, b) => a.cost - b.cost)[0];
+  if (best) relocate(best.team, best.index, now, impacts);
 }
 
 // Reinforce the most exposed flank. A section pinned in place cannot move up.
@@ -295,7 +311,8 @@ export function contact(op, key, blue, red) {
   if (left.length) gunfire(op, left, adjacent("red", right), key, field);
   if (right.length) gunfire(op, right, adjacent("blue", left), key, field);
   const push = op.orders[key].stance === "push";
-  if (!push || now % 7 === 0) maneuver(left, right, now, push, op.impacts);
+  const assaulting = left.some((t) => t.m.post >= rally);
+  if (push ? !assaulting || now % 3 === 0 : assaulting) maneuver(left, right, now, push, op.impacts);
   if (now % 7 === 0) reinforce(key, right, left, now, op.impacts);
   const [x, z] = sectors[key].at;
   function presence(troops) {
