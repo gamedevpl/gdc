@@ -5,11 +5,12 @@ import { Ground, groundFor, walkTo, clear } from "../docs/src/entries/winter-com
 import { resolution } from "../docs/src/entries/winter-command/resolution.js";
 import { worldGeometry, height, relief } from "../docs/src/entries/winter-command/landscape.js";
 import { observe, intel } from "../docs/src/entries/winter-command/intelligence.js";
-import { obstruction, muzzle, smokeBetween } from "../docs/src/entries/winter-command/sight.js";
+import { obstruction, muzzle, smokeBetween, shielded } from "../docs/src/entries/winter-command/sight.js";
 import { artillery, visible } from "../docs/src/entries/winter-command/contact-fire.js";
 import { rally } from "../docs/src/entries/winter-command/posts.js";
 import { onTrenchFloor, trenchSlot, wallContact, nearTrench } from "../docs/src/entries/winter-command/trench.js";
-import { Road, cellAt, front, goal, sectors } from "../docs/src/entries/winter-command/routes.js";
+import { hullOverlap } from "../docs/src/entries/winter-command/traffic.js";
+import { Road, cellAt, front, goal, sectors, roadPoint } from "../docs/src/entries/winter-command/routes.js";
 import { blastDamage, topple } from "../docs/src/entries/winter-command/blowdown.js";
 import test from "node:test";
 import { advanceTeam, locate, makeRoom } from "../docs/src/entries/winter-command/positions.js";
@@ -140,6 +141,7 @@ test("machine guns need infantry to take ground", () => {
   op.command("start");
   op.advance(290);
   assert.equal(op.status("G5").front, 8);
+  assert.deepEqual(report(op, "G5"), { stage: "needInfantry" });
   assert.equal(op.status("G5").owner, null);
 });
 
@@ -1525,19 +1527,45 @@ test("late barrages grow the ground buffer without dropping the earlier tiles or
   assert.equal(mesh.select(world).length, base);
 });
 
+function northernAssault() {
+  const op = stormAt(345);
+  assert.ok(op.command("rockets", "F2", { x: 2589, z: 783 }));
+  assert.ok(op.command("objective", "F2", "push"));
+  for (const k of ["G4", "H2", "I7"]) assert.ok(op.command("objective", k, "hold"));
+  for (const k of ["G5", "F2"]) assert.ok(op.command("add", k, "support"));
+  return op;
+}
+
+test("unopposed relief reaches G5 and can reverse a successful northern assault", () => {
+  const op = northernAssault();
+  op.advance(755 - op.time);
+  assert.equal(op.orders.F2.owner, "blue");
+  assert.equal(op.orders.G5.owner, "blue");
+  const relief = op.red.filter((g) => g.to === "G5" && !g.back && !g.members && g.strength);
+  assert.ok(relief.length >= 2);
+  op.advance(duration - op.time);
+  assert.ok(relief.every((g) => g.arrived >= 755 && g.arrived < 800));
+  assert.equal(op.orders.G5.owner, "red");
+  assert.equal(op.phase, "lost");
+});
+
 test("Storm keeps pressure on an idle player and the northern rocket assault can win", () => {
   const idle = stormAt(duration);
   assert.equal(idle.phase, "lost");
   assert.ok(idle.wrecks.length >= 2);
   assert.ok(idle.impacts.some((e) => e.red && e.weapon === "rockets"));
   assert.ok(idle.impacts.some((e) => e.red && e.weapon === "heli"));
-  const op = stormAt(345);
-  assert.ok(op.command("rockets", "F2", { x: 2589, z: 783 }));
-  assert.ok(op.command("objective", "F2", "push"));
-  for (const k of ["G4", "H2", "I7"]) assert.ok(op.command("objective", k, "hold"));
-  for (const k of ["G5", "F2"]) assert.ok(op.command("add", k, "support"));
+  const op = northernAssault();
+  // The relief column no longer stalls behind its unloading point.
+  // Stop the two late approaches to the junction while holding F2.
+  op.advance(755 - op.time);
+  assert.equal(op.orders.F2.owner, "blue");
+  assert.ok(op.status("G5").incoming >= 24);
+  assert.ok(op.command("rockets", "G5", { x: 3048, z: 2026 }));
+  assert.ok(op.command("artillery", "G5", { x: 3030, z: 2168, rounds: 6 }));
   op.advance(duration - op.time);
   assert.equal(op.phase, "won");
+  assert.equal(op.orders.G5.owner, "blue");
   assert.equal(op.orders.F2.owner, "blue");
 });
 
@@ -1638,15 +1666,25 @@ test("late rocket exhaust drifts after impact, cools and expires with no new she
   assert.equal(op.impacts.filter((e) => e.source === "rockets").length, 12);
 });
 
+function attackFromG2() {
+  const op = stormAt(274);
+  assert.ok(op.command("direction", "F2", "fallback"));
+  op.advance(1);
+  assert.ok(op.command("direction", "G2", "advance"));
+  assert.equal(op.selected, "F2");
+  op.advance(70);
+  assert.equal(op.blue[0].arrived, 345);
+  assert.ok(op.command("rockets", "F2", { x: 2584, z: 783 }));
+  return op;
+}
+
 test("the F2 breach team separates, then one bounds while the partner fires", () => {
-  const op = stormAt(345);
-  op.command("rockets", "F2", { x: 2584, z: 783 });
-  op.command("objective", "F2", "push");
-  op.advance(54);
+  const op = attackFromG2();
+  op.advance(58);
   const squad = op.blue[0],
     field = groundFor(op.impacts);
-  const left = (t) => locate(squad, 12, t),
-    right = (t) => locate(squad, 13, t);
+  const left = (t) => locate(squad, 5, t),
+    right = (t) => locate(squad, 6, t);
   const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
   const start = op.time;
   assert.ok(gap(left(start), right(start)) < 1);
@@ -1697,10 +1735,9 @@ test("fresh suppression interrupts both members of the F2 breach team", () => {
   const op = stormAt(345);
   op.command("rockets", "F2", { x: 2589, z: 783 });
   op.command("objective", "F2", "push");
-  // The sentries now catch this pair as it reaches the entrance.
-  op.advance(53);
+  op.advance(44);
   const squad = op.blue[0];
-  for (const i of [12, 13]) {
+  for (const i of [0, 1]) {
     const start = locate(squad, i, op.time);
     const end = locate(squad, i, op.time + 0.7);
     assert.ok(squad.members[i].halt);
@@ -1709,14 +1746,7 @@ test("fresh suppression interrupts both members of the F2 breach team", () => {
 });
 
 test("an advance from G2 meets return fire and cannot capture a manned trench from the road", () => {
-  const op = stormAt(274);
-  assert.ok(op.command("direction", "F2", "fallback"));
-  op.advance(1);
-  assert.ok(op.command("direction", "G2", "advance"));
-  assert.equal(op.selected, "F2");
-  op.advance(70);
-  assert.equal(op.blue[0].arrived, 345);
-  assert.ok(op.command("rockets", "F2", { x: 2584, z: 783 }));
+  const op = attackFromG2();
   const shots = new Set(),
     guards = new Set();
   let challenged = false;
@@ -1878,4 +1908,114 @@ test("jets and scouts keep their position on abort and leave the battlefield bef
     op.advance(80);
     assert.ok(!op.storm.exits.includes(job));
   }
+});
+
+test("a short interception does not put the unloading bay behind the convoy", () => {
+  const route = new Road([
+    [2800, 2020],
+    [3000, 2020],
+    [3180, 2020],
+  ]);
+  const g = { id: 2, side: "red", to: "G5", route, start: 200, slot: 2 };
+  for (let i = 0; i < 3; i++) {
+    let last = -Infinity;
+    for (let position = g.start; position <= route.length; position += 2) {
+      const { x } = roadPoint({ ...g, position }, 0, i);
+      assert.ok(x >= last);
+      last = x;
+    }
+  }
+});
+
+test("crossing columns clear parked hulls and both platoons reach F5", () => {
+  assert.ok(hullOverlap({ x: 0, z: 0, yaw: 0 }, { x: 4, z: 0, yaw: Math.PI / 2 }) > 0);
+  assert.ok(hullOverlap({ x: 0, z: 0, yaw: 0 }, { x: 0, z: 3.1, yaw: 0 }) < 0);
+  const op = new Operation({ storm: true });
+  op.command("start");
+  function check() {
+    const tanks = [];
+    for (const g of op.forces) {
+      if (!g.to || g.wait || !g.strength || !g.drive) continue;
+      g.drive.frames.forEach((path, i) => {
+        if (!g.lostCars.includes(i)) tanks.push(path);
+      });
+    }
+    for (const [i, a] of tanks.entries())
+      for (let j = i + 1; j < tanks.length; j++) {
+        const b = tanks[j];
+        if (a.length === 1 && b.length === 1) continue;
+        for (let k = 1; k < Math.max(a.length, b.length); k++) {
+          const p = a[k] ?? a[0],
+            q = b[k] ?? b[0];
+          if (Math.abs(p.x - q.x) > 8 || Math.abs(p.z - q.z) > 8) continue;
+          assert.ok(hullOverlap(p, q) < 0.05, "hull overlap at " + op.time);
+        }
+      }
+  }
+  op.advance(345, check);
+  assert.ok(op.command("direction", "G5", "advance"));
+  op.advance(290, check);
+  for (const g of op.blue.slice(2, 4)) {
+    assert.equal(g.to, "F5");
+    assert.ok(g.arrived);
+  }
+});
+
+test("under fire, a runner finds real shelter and a teammate stops to fire without shooting through allies", () => {
+  const op = stormAt(345),
+    field = groundFor(op.impacts);
+  op.command("rockets", "F2", { x: 2584, z: 783 });
+  op.command("objective", "F2", "push");
+  let shelter = false,
+    cover = false,
+    withheld = false;
+  for (let t = 345; t < 420; t++) {
+    // Inspect each round before the next tick replaces the resolved paths.
+    op.advance(0.97);
+    const squad = op.blue[0];
+    for (const [i, m] of squad.members.entries()) {
+      withheld ||= m.maskedAt >= t;
+      if (m.motion?.cover && !squad.dead.includes(i)) {
+        const start = locate(squad, i, t),
+          end = locate(squad, i, t + 1);
+        assert.ok(!shielded(start, m.threat.x, m.threat.z, field));
+        assert.ok(shielded(end, m.threat.x, m.threat.z, field));
+        assert.ok(!field.blocked(end.x, end.z));
+        shelter = true;
+      }
+    }
+    for (const e of op.fire) {
+      if (e.key !== "F2" || e.vehicle || e.at < t) continue;
+      const [x, y, z] = e.from,
+        dx = e.to[0] - x,
+        dz = e.to[2] - z,
+        d = Math.hypot(dx, dz);
+      if (e.id < squad.members.length) {
+        const m = squad.members[e.id];
+        if (m.aim?.covering && m.aim.at === t && m.yielding) {
+          const a = locate(squad, e.id, t),
+            b = locate(squad, e.id, e.at);
+          if (
+            a &&
+            b &&
+            Math.hypot(a.x - b.x, a.z - b.z) < 0.05 &&
+            squad.members.some((p) => p.home === m.home && p !== m && p.halt && p.threat?.id === e.target)
+          )
+            cover = true;
+        }
+      }
+      const troops = e.id >= 512 ? op.red : op.blue;
+      for (const g of troops.filter((g) => g.to === "F2" && g.members && (!g.back || g.boarding)))
+        for (const [i, m] of g.members.entries()) {
+          const a = locate(g, i, e.at);
+          if (!a || m.id === e.id) continue;
+          const along = ((a.x - x) * dx + (a.z - z) * dz) / d;
+          if (along < 0 || along >= Math.min(d, 10) || Math.abs((a.x - x) * dz - (a.z - z) * dx) > 0.32 * d) continue;
+          const height = y + ((e.to[1] - y) * along) / d - field.height(a.x, a.z) - 0.712 * a.ramp;
+          assert.ok(height < 0 || height >= 1.62 - 0.39 * a.kneel);
+        }
+    }
+    op.advance(0.03);
+  }
+  assert.ok(shelter && cover && withheld);
 });

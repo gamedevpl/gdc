@@ -38,6 +38,66 @@ function steer(v, q, limit) {
     return { x: p.x + run * cos(mid), z: p.z - run * sin(mid), yaw };
   return { x: q.x, z: q.z, yaw: p.yaw + clamp(angle(q.yaw - p.yaw), run / 6.2) };
 }
+// Signed overlap along the separating axes of the two hulls.
+export function hullOverlap(p, q) {
+  const x = q.x - p.x,
+    z = q.z - p.z;
+  const a = abs(cos(p.yaw - q.yaw)),
+    b = abs(sin(p.yaw - q.yaw));
+  const along = 3.25 * (1 + a) + 1.5 * b,
+    across = 1.5 * (1 + a) + 3.25 * b;
+  const axis = (yaw) => min(along - abs(x * cos(yaw) - z * sin(yaw)), across - abs(x * sin(yaw) + z * cos(yaw)));
+  return min(axis(p.yaw), axis(q.yaw));
+}
+function fallen(field, tree) {
+  return field.impacts.some((hit) =>
+    hit.points.some((p) => abs(p.x - tree.x) < tree.radius && hypot(p.x - tree.x, p.z - tree.z) < tree.radius),
+  );
+}
+// Choose a verge before the nose reaches a parked column.
+function passingLane(q, fixed, field, detour) {
+  const c = cos(q.yaw),
+    s = sin(q.yaw);
+  const blocks = [];
+  let urgency = 0;
+  function obstacle(p, width) {
+    const dx = p.x - q.x,
+      dz = p.z - q.z;
+    if (abs(dx) > 40 || abs(dz) > 40) return;
+    const ahead = dx * c - dz * s,
+      side = dx * s + dz * c;
+    if (ahead < -24 || ahead > 36 || abs(side) > 14) return;
+    const weight = min(1, (ahead + 24) / 14, (36 - ahead) / 22);
+    blocks.push({ side, width, weight });
+    if (abs(side) < width) urgency = max(urgency, weight);
+  }
+  for (const p of fixed) obstacle(p, 5.6);
+  if (!urgency && !detour) return;
+  const seen = new Set();
+  for (const d of [0, 14, 28])
+    for (const w of [-7, 7]) {
+      for (const o of field.near(q.x + d * c + w * s, q.z - d * s + w * c)) {
+        if (o.type !== "tree" || seen.has(o)) continue;
+        seen.add(o);
+        if (!fallen(field, o)) obstacle(o, 2.4);
+      }
+    }
+  if (!urgency) return;
+  let offset = 0,
+    best = Infinity;
+  for (let n = 0; n <= 12; n++)
+    for (const side of [-n, n]) {
+      let cost = n;
+      for (const b of blocks) cost += max(0, b.width - abs(b.side - side)) * b.weight * 9;
+      if (cost < best) {
+        best = cost;
+        offset = side;
+      }
+    }
+  const shift = offset * urgency * urgency * (3 - 2 * urgency);
+  q.x += s * shift;
+  q.z += c * shift;
+}
 const id = (g, i) => g.id * 4 + i + (g.side === "red" ? 256 : 0);
 export function releaseRoad(g, fraction = 0) {
   if (!g.to) return;
@@ -104,7 +164,17 @@ export function traffic(op) {
         path.push(v.p);
         continue;
       }
-      const limit = (g.driveDamage?.[i]?.wheels || g.driveDamage?.[i]?.engine ? 10 : 12) / cuts;
+      passingLane(q, fixed, field, g.route);
+      let limit = (g.driveDamage?.[i]?.wheels || g.driveDamage?.[i]?.engine ? 10 : 12) / cuts;
+      // A following driver brakes before reaching the preceding bumper.
+      for (const other of moving) {
+        if (other.g !== g || other.i >= i || cos(p.yaw - other.p.yaw) < 0.9) continue;
+        const u = other.p.x - p.x,
+          w = other.p.z - p.z;
+        if (abs(u * sin(p.yaw) + w * cos(p.yaw)) > 3.1) continue;
+        const ahead = u * cos(p.yaw) - w * sin(p.yaw);
+        if (ahead > 0 && ahead < 13) limit = min(limit, max(0, (ahead - 9) * 0.58));
+      }
       let { x, z, yaw } = steer(v, q, limit);
       const c = cos(yaw),
         s = -sin(yaw);
@@ -136,8 +206,7 @@ export function traffic(op) {
               if (abs(o.x - x) > o.w + o.d + 8 || abs(o.z - z) > o.w + o.d + 8) continue;
               obstacles.add(o);
               if (o.type === "tree") {
-                if (field.impacts.some((hit) => hit.points.some((pt) => hypot(pt.x - o.x, pt.z - o.z) < o.radius)))
-                  continue;
+                if (fallen(field, o)) continue;
                 clearances.push([o.x, o.z, 1.93, true]);
                 if (local(o.x, o.z)[0] > 0) avoid(o.x, o.z, 6.8, 2.4, false);
               } else {
@@ -161,13 +230,13 @@ export function traffic(op) {
         }
       for (const other of fixed)
         if (abs(other.x - x) < 12 && abs(other.z - z) < 12) {
-          clearances.push([other.x, other.z, 6.35]);
+          clearances.push([other.x, other.z, 6.35, false, other]);
           avoid(other.x, other.z, 9.7, 6.45, false);
         }
       for (const b of moving) {
         if (v === b || abs(b.p.x - x) > 9 || abs(b.p.z - z) > 9) continue;
         const parallel = abs(cos(yaw - b.p.yaw)) > 0.92;
-        clearances.push([b.p.x, b.p.z, parallel ? 4.7 : 6.42]);
+        clearances.push([b.p.x, b.p.z, parallel ? 4.7 : 6.42, false, b.p]);
         if (!parallel) avoid(b.p.x, b.p.z, 8.5, 6.6, false);
         avoid(b.p.x, b.p.z, parallel ? 7 : 6.25, parallel ? 3.5 : 5.95, true);
       }
@@ -196,7 +265,11 @@ export function traffic(op) {
           let cost = 0;
           const c = cos(q.yaw),
             s = -sin(q.yaw);
-          for (const [a, b, r, trunk] of clearances) {
+          for (const [a, b, r, trunk, hull] of clearances) {
+            if (hull && abs(q.x - a) < 8 && abs(q.z - b) < 8) {
+              const overlap = hullOverlap(q, hull);
+              if (overlap > 0) cost += 10000 + 20000 * overlap;
+            }
             const along = trunk ? max(-2.45, min(2.45 + look, (a - q.x) * c + (b - q.z) * s)) : 0;
             const d = hypot(a - q.x - along * c, b - q.z - along * s);
             if (d < r) cost += 1000 * (r - d) + 300;
