@@ -1745,3 +1745,137 @@ test("an advance from G2 meets return fire and cannot capture a manned trench fr
   assert.ok([...shots].some((e) => e.lethal));
   assert.equal(op.orders.F2.owner, "blue");
 });
+
+test("a rocket ripple centred on the parked F2 column damages the flanks and wrecks the middle hull", () => {
+  const op = stormAt(345);
+  const g = op.red.find((g) => g.to === "F2" && g.strength);
+  const mark = convoyPoint(g, 0, 1);
+  assert.ok(op.command("rockets", "F2", mark));
+  const preview = op.rockets.points.slice();
+  op.advance(17);
+  const impacts = op.impacts.filter((e) => e.source === "rockets");
+  assert.deepEqual(
+    impacts.flatMap((e) => e.points),
+    preview,
+  );
+  const damage = impacts.flatMap((e) => e.armour ?? []).filter((hit) => hit.side === "red" && hit.group === g.id);
+  assert.deepEqual(new Set(damage.map((h) => h.car)), new Set([0, 1, 2]));
+  assert.deepEqual(
+    damage.filter((h) => h.result === "wreck").map((h) => h.car),
+    [1],
+  );
+  assert.ok(g.lostCars.includes(1));
+  assert.equal(g.strength, 24); // Already in the trench, clear of the parked column.
+});
+
+test("blast distance follows the oriented hull at impact, including between ticks", () => {
+  const op = stormAt(100);
+  const g = op.blue[0];
+  const p = convoyPoint(g, 0.83);
+  const x = p.x + 5 * Math.cos(p.yaw),
+    z = p.z - 5 * Math.sin(p.yaw);
+  const first = artillery(op, g.to, { x, z }, 1, "shell", op.time + 0.83);
+  assert.ok(first.armour.some((t) => t.side === g.side && t.group === g.id && t.car === 0 && t.result === "wreck"));
+  const wreck = op.wrecks.at(-1);
+  assert.equal(wreck.x, p.x);
+  assert.equal(wreck.z, p.z);
+  assert.ok(g.dead.every((i) => i < 8) && g.dead.length === 8);
+  const n = op.wrecks.length;
+  artillery(op, g.to, { x, z }, 1, "shell", op.time + 0.9);
+  assert.equal(op.wrecks.length, n);
+});
+
+test("glancing fragments cannot undo a broken engine and repeated hits silence the gun", () => {
+  const op = stormAt(100);
+  const g = op.blue[0],
+    p = convoyPoint(g);
+  const near = (d) => artillery(op, g.to, { x: p.x + d * Math.sin(p.yaw), z: p.z + d * Math.cos(p.yaw) });
+  near(20);
+  assert.equal(g.driveDamage[0], undefined);
+  near(6);
+  const part = g.driveDamage[0];
+  assert.ok(part.engine && part.wheels && !part.disabled);
+  near(12);
+  assert.ok(part.engine && part.wheels && !part.disabled);
+  near(12);
+  assert.ok(part.disabled && !g.lostCars.includes(0));
+  const burnAt = part.burnAt;
+  near(6);
+  assert.ok(g.lostCars.includes(0));
+  assert.equal(part.burnAt, burnAt);
+});
+
+test("wheel travel and steering follow actual movement through congested bends", () => {
+  const op = new Operation();
+  op.command("start");
+  let count = 0;
+  op.advance(345, () => {
+    for (const g of op.forces)
+      if (g.to && g.drive && !g.members && !g.wait && g.strength) {
+        for (const path of g.drive.frames) {
+          if (!path) continue;
+          for (let i = 1; i < path.length; i++) {
+            const a = path[i - 1],
+              b = path[i],
+              yaw = (a.yaw + b.yaw) * 0.5;
+            const dx = b.x - a.x,
+              dz = b.z - a.z;
+            assert.ok(Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)) < 0.35);
+            assert.ok(Math.abs(Math.abs((b.travel ?? 0) - (a.travel ?? 0)) - Math.hypot(dx, dz)) < 1e-8);
+            count++;
+          }
+        }
+      }
+  });
+  assert.ok(count > 1000);
+  assert.ok(
+    columns(op)
+      .filter((c) => c.age >= 0)
+      .every((c) => c.cars.every((p) => !p.speed)),
+  );
+});
+
+test("exposed sentries duck before a grenade lands and survivors recover", () => {
+  const op = stormAt(345);
+  op.command("rockets", "F2", { x: 2584, z: 783 });
+  op.command("objective", "F2", "push");
+  const seen = new Map();
+  op.advance(48, () => {
+    for (const g of op.red.filter((g) => g.to === "F2" && g.members))
+      for (const [i, m] of g.members.entries()) {
+        if (m.braceAt > op.time && m.braceUntil > op.time + 0.65 && !g.dead.includes(i)) {
+          const a = locate(g, i, op.time + 0.6);
+          if (!a) continue;
+          assert.ok(a.duck > 0.9 && a.kneel > 0.9);
+          assert.ok(m.pinUntil >= m.braceUntil);
+          assert.ok(!m.aim);
+          seen.set(m.id, { g, i });
+        }
+      }
+  });
+  assert.ok(seen.size > 0);
+  op.advance(2);
+  const survivors = [...seen.values()].map(({ g, i }) => locate(g, i, op.time)).filter(Boolean);
+  assert.ok(survivors.length > 0 && survivors.every((a) => a.duck === 0));
+});
+
+test("jets and scouts keep their position on abort and leave the battlefield before cleanup", () => {
+  for (const kind of ["air", "scout"]) {
+    const op = stormAt(50);
+    assert.ok(op.command(kind, "G5", { x: 3200, z: 2000 }));
+    op.advance(4.5);
+    const now = op.time + op.fraction;
+    const pick = (t) => flights(op, t).find((f) => !f.red && !f.heli && !!f.scout === (kind === "scout"));
+    const before = pick(now);
+    assert.ok(op.command("abort", "G5", kind));
+    assert.deepEqual(pick(now), before);
+    const next = pick(now + 0.05);
+    assert.ok(Math.hypot(next.x - before.x, next.z - before.z) < 5);
+    const job = op.storm.exits.find((j) => j.kind === kind);
+    assert.ok(job);
+    op.advance(26);
+    assert.ok(op.storm.exits.includes(job));
+    op.advance(80);
+    assert.ok(!op.storm.exits.includes(job));
+  }
+});

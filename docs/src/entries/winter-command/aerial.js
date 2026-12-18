@@ -21,7 +21,7 @@ import {
 import { standingBuildings } from "./damage.js";
 import { groundFor } from "./navigation.js";
 import { damaged } from "./fieldworks.js";
-import { relief, landscape, forestMesh, nearbyRoads, height } from "./landscape.js";
+import { relief, landscape, distantPine, forestMesh, nearbyRoads, height } from "./landscape.js";
 
 // The terrain mesh stores churned soil in the length of its input normal.
 const vertex = meshVertex("12000.", true);
@@ -279,7 +279,7 @@ vec3 smoke(vec3 rgb,vec2 uv,float jitter){
    if(age<0.)break;
    if(age<=1.7)continue;
    float t=1.-exp(-age*1.75);
-   vec3 drift=vec3(age*.91,1.+5.3*t+age*.9,-age*.21);
+   vec3 drift=vec3(age*2.85,1.+4.7*t+age*.61,age*1.35);
    vec3 delta=plume.xyz+drift-center;
    float r=2.+4.4*t+age*.33;
    float depth=dot(delta,ray);
@@ -292,7 +292,7 @@ vec3 smoke(vec3 rgb,vec2 uv,float jitter){
      float along=(float(j)+jitter-8.)*stepSize;
      if(along+depth<z)continue;
      vec3 q=off+ray*along;
-     q.xz-=vec2(.31,-.13)*q.y;
+     q.xz-=vec2(.43,.17)*q.y;
      float falloff=length(q*vec3(1.,.72,1.))/r;
      if(falloff>1.68)continue;
      vec3 uvw=(q+plume.xyz+vec3(0.,-.46*age,0.))*.053;
@@ -303,7 +303,7 @@ vec3 smoke(vec3 rgb,vec2 uv,float jitter){
      float light=.34+.72*density.y+.19*grain+dot(q,vec3(-.51,.35,-.24))/r;
      vec3 soot=mix(vec3(.146,.125,.11),vec3(.76,.73,.695),.32+.54*(1.-mass))*light;
      soot+=flame*vec3(6.,2.34,.34);
-     float opacity=mass*smoothstep(1.7,4.8,age)*(1.-smoothstep(5.,32.,age))*.71;
+     float opacity=mass*smoothstep(1.7,4.8,age)*(1.-smoothstep(4.,24.,age))*.24;
      rgb=mix(rgb,soot,1.-pow(1.-opacity,1.375));
    }
  }
@@ -423,12 +423,19 @@ function details(trees, cam, craters, floor) {
       tree: [x, y, z, h],
     },
   ] of nearby.entries()) {
-    if (i < 140 && d < 167 && cam.span < 193) {
+    // Vary the transition per tree. The final band uses exactly the
+    // same crown and snow cap as the cached overview.
+    const blend = 0.5 + 0.5 * sin(x * 31 + z * 13);
+    if (cam.span >= 310 + blend * 95) {
+      distantPine(group, x, y, z, h);
+      continue;
+    }
+    if (i < 140 && d < 150 + blend * 34 && cam.span < 166 + blend * 54) {
       pine(group.add, mulberry32((x * 313 + z * 681) | 0), () => y, x, z, h);
       group.add("cone", x, y + h * 0.54, z, h * 0.23, h * 0.74, h * 0.25, 0x243b36);
       continue;
     }
-    if (d < 334) {
+    if (d < 304 + blend * 62 && cam.span < 248 + blend * 78) {
       group.add("cone", x, y + h * 0.54, z, h * 0.39, h * 0.91, h * 0.39, 0x293d39);
       for (let j = 0; j < 25; j++) {
         const a = j * 2.39 + z,

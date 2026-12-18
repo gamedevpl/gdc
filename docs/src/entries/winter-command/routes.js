@@ -204,6 +204,7 @@ export function convoyPoint(g, fraction = 0, index = 0) {
     b = path[Math.ceil(t)],
     u = t % 1;
   return {
+    travel: (a.travel ?? 0) + ((b.travel ?? 0) - (a.travel ?? 0)) * u,
     x: a.x + (b.x - a.x) * u,
     z: a.z + (b.z - a.z) * u,
     yaw: a.yaw + Math.atan2(sin(b.yaw - a.yaw), cos(b.yaw - a.yaw)) * u,

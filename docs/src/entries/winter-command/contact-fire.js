@@ -1,6 +1,6 @@
 import { onTrenchFloor } from "./trench.js";
 import { strikeBattery } from "./launchers.js";
-import { hitArmour, launch } from "./armour.js";
+import { blastHull, hitArmour, launch } from "./armour.js";
 import { assault, throwGrenade } from "./assault.js";
 import { groundFor } from "./navigation.js";
 import { visible, shielded, blastShield, muzzle, obstruction, smokeBetween } from "./sight.js";
@@ -60,7 +60,7 @@ function gunfire(op, side, other, key, field, covering) {
   for (const { g, m, a, i } of side) {
     const seed = now * 99991 + m.id * 8713,
       mg = g.role === "support";
-    if (m.halt || (g.back && a.pace)) continue;
+    if (m.halt || m.braceUntil > now || (g.back && a.pace)) continue;
     // A sentry can watch an approach while runners concentrate on the next step.
     const holding = op.storm && a.settled && !covering && !g.back;
     const close = op.storm && !g.back && immediateThreat(a, other, field, holding ? 10 : 7);
@@ -175,6 +175,7 @@ function shoot(op, job, field) {
   const to = stop ?? goal;
   const flight = 0.028 + hypot(...to.map((p, j) => p - from[j])) / 740;
   const e = { key, from, to, at, mg, id, target, n, flight, close, lethal: false };
+  t.m.lastShot = at;
   op.fire.push(e);
   op.pending.push({ at: at + flight, impact: e, seed, aim: aim && !stop });
 }
@@ -242,38 +243,20 @@ export function artillery(op, key, point, power = 1, source = null, at = op.time
   const field = groundFor(op.impacts);
   let hits = 0,
     friendly = 0;
+  const armour = [];
   for (const g of op.forces) {
-    if (!g.strength) continue;
+    if (!g.strength && !(g.to && g.arrived != null)) continue;
+    const destroyed = new Set();
     if (g.to)
       for (let car = 0; car < Math.ceil(g.seats / 8); car++) {
-        if (g.lostCars?.includes(car)) continue;
-        const p = convoyPoint(g, 0, car),
-          d = hypot(x - p.x, z - p.z);
-        if (d > 10 * power) continue;
-        (g.driveDamage ??= {})[car] = {
-          ...g.driveDamage?.[car],
-          at,
-          engine: d < 7,
-          ramp: d < 5,
-          wheels: d < 8,
-        };
-        if (d >= 4.2 && d < 8) g.maxSpeed = Math.min(g.maxSpeed ?? Infinity, d < 7 ? 5.5 : 7.5);
-        if (d < 4.2 * power) {
-          (g.lostCars ??= []).push(car);
-          const wreck = {
-            ...p,
-            at,
-            side: g.side,
-            kick: atan2(p.z - z, p.x - x) + 0.32,
-            bearing: g.mounts?.[car]?.aim || 0,
-          };
-          op.wrecks.push(wreck);
-          field.wreck(wreck);
-        }
+        const result = blastHull(op, g, car, at, key, point, power, field);
+        if (!result) continue;
+        armour.push({ side: g.side, group: g.id, car, result });
+        if (result === "wreck") destroyed.add(car);
       }
     for (let i = 0; i < g.seats; i++) {
       if (g.dead.includes(i)) continue;
-      const { actor: a, x: u, z: v } = exposed(g, i, at);
+      const { actor: a, x: u, z: v } = exposed(g, i, at, at - op.time);
       const d = hypot(u - x, v - z);
       if (d >= 58 * power) continue;
       const blocked = a && blastShield(a, x, z, field);
@@ -281,7 +264,7 @@ export function artillery(op, key, point, power = 1, source = null, at = op.time
         ? (blocked ? 0.13 : 1) * (a.settled ? 0.82 : 1) * max(0, (blastRadius * power - d) / 12)
         : max(0, 0.84 * (1 - d / (blastRadius * power)));
       const seed = Math.ceil(at) * 9781 + g.id * 32 + i + (g.side === "red" ? 512 : 0);
-      if (roll(seed) < risk || (!a && g.to && g.lostCars?.includes(floor(i / 8)))) {
+      if (roll(seed) < risk || (!a && destroyed.has(floor(i / 8)))) {
         const dir = atan2(v - z, u - x);
         down(op, g, i, a, [cos(dir), sin(dir)], true, at);
         if (g.side === "blue") friendly++;
@@ -293,7 +276,13 @@ export function artillery(op, key, point, power = 1, source = null, at = op.time
         const shock = (power - d / 58) * (blocked ? 0.69 : 1);
         const repeat = m.shaken > at;
         const hold = 1.2 + shock * (5 + roll(a.id) * 5);
-        if (d < 36 * power) react(m, at, a, x, z, min(1, 0.32 + shock), hold);
+        if (d < 36 * power) {
+          const halted = m.halt;
+          react(m, at, a, x, z, min(1, 0.32 + shock), hold);
+          // Mid-tick strikes cannot rewind a stride already on screen.
+          if (at > op.time) m.halt = halted;
+          m.pinUntil = max(m.pinUntil ?? 0, at + hold);
+        }
         const until = at + shock * 28 + (repeat ? 8 : 0);
         m.shaken = min(at + 43, max(m.shaken || 0, until, repeat ? m.shaken + shock * 10 : 0));
         m.aim = null;
@@ -303,6 +292,7 @@ export function artillery(op, key, point, power = 1, source = null, at = op.time
   }
   if (op.storm) strikeBattery(op, point, power);
   const event = { key, time: at, points: [point], hits, friendly };
+  if (armour.length) event.armour = armour;
   if (source) event.source = source;
   if (power !== 1) event.power = power;
   // Fragments can hit exposed troops without excavating a full shell crater.
@@ -313,6 +303,33 @@ export function artillery(op, key, point, power = 1, source = null, at = op.time
   }
   op.event("impact", key, hits);
   return event;
+}
+
+// The last part of the arc gives nearby troops a chance to take cover.
+// Runners clear the danger area instead of freezing mid-stride.
+function incomingGrenade(op, key, troops, field) {
+  for (const bomb of op.grenades) {
+    const until = bomb.at + bomb.flight,
+      left = until - op.time;
+    if (bomb.key !== key || left <= 0.35 || left > 1.35) continue;
+    const [x, , z] = bomb.to;
+    for (const { a, m, g } of troops) {
+      if (
+        a.pace ||
+        m.halt ||
+        g.back ||
+        m.braceUntil === until ||
+        hypot(x - a.x, z - a.z) > 7.5 ||
+        blastShield(a, x, z, field)
+      )
+        continue;
+      m.braceAt = op.time + 0.04 + roll(m.id + op.time) * 0.18;
+      m.braceUntil = until;
+      m.pinUntil = max(m.pinUntil ?? 0, until);
+      m.aim = null;
+      m.watch = { at: op.time, from: a.dir, dir: atan2(a.z - z, x - a.x) };
+    }
+  }
 }
 
 function detonate(op, bomb, at, field) {
@@ -327,12 +344,13 @@ function detonate(op, bomb, at, field) {
       if (d > 15) continue;
       const covered = blastShield(a, x, z, field);
       const m = g.members[i];
+      const braced = m.braceUntil === at && a.kneel > 0.84;
       if (!covered && d < 6 && roll(a.id * 671 + floor(at * 103)) < 1 - d / 6) {
         const dir = atan2(a.z - z, a.x - x);
         down(op, g, i, a, [cos(dir), sin(dir)], true, at);
       } else {
         const halt = m.halt;
-        react(m, at, a, x, z, covered ? 0.38 : 0.93, covered ? 1.6 : 4.6);
+        react(m, at, a, x, z, covered ? 0.38 : braced ? 0.71 : 0.93, covered ? 1.6 : braced ? 3.8 : 4.6);
         m.halt = halt;
         m.pinUntil = at + 1;
         m.shaken = max(m.shaken || 0, at + (covered ? 3 : 8));
@@ -401,6 +419,10 @@ export function contact(op, key, blue, red) {
       )
       .flatMap((g) => ready(g, now))
       .concat(local);
+  if (op.grenades.length) {
+    incomingGrenade(op, key, left, field);
+    incomingGrenade(op, key, right, field);
+  }
   const { attack, counter } = assault(op, key, left, right);
   if (!counter && now % 7 === 0) reinforce(key, right, left, now, op.impacts);
   if (attack) throwGrenade(op, key, left, right, field);

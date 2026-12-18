@@ -37,9 +37,9 @@ export function requestFire(op, aim) {
   op.event("called", key, rounds);
   return true;
 }
-export function exposed(g, i, now) {
+export function exposed(g, i, now, fraction = 0) {
   const actor = locate(g, i, now);
-  const { x, z } = actor || convoyPoint(g, 0, Math.floor(i / 8));
+  const { x, z } = actor || convoyPoint(g, fraction, Math.floor(i / 8));
   return { actor, x, z };
 }
 export function forecast(g, i, now, dt) {

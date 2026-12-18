@@ -196,7 +196,11 @@ export function planned(g, i, time) {
     const facing = rotate(m.aim.from, m.aim.dir, smoothstep(0, 0.24, aimAge));
     dir = rotate(dir, facing, aim);
   }
-  const duck = 1 - smoothstep(0.15, 1.14, t);
+  const cover =
+    m.braceUntil && !g.back
+      ? smoothstep(0, 0.27, time - m.braceAt) * (1 - smoothstep(0, 0.32, time - m.braceUntil))
+      : 0;
+  const duck = max(cover, 1 - smoothstep(0.15, 1.14, t));
   const pace = moving ? 1 - stop : 0;
   const brace = m.halt ? 1 : resting ? smoothstep(0, 0.27, min(t - start, end - t)) : stop;
   // Offset each lookout's brief rise above cover.
@@ -213,12 +217,18 @@ export function planned(g, i, time) {
   // Alternate which guard scans, relaxes the rifle or leans to look out.
   const alert = m.watch ? smoothstep(0, 0.27, time - m.watch.at) * (1 - smoothstep(3, 8, time - m.watch.at)) : 0;
   const rest = stop * (1 - aim * smoothstep(0, 0.19, aimAge)) * (1 - alert) * (1 - observe) * (m.halt ? 0 : 1);
+  kneel = max(kneel, cover);
   const lowReady = !rest
     ? 0
     : rest * smoothstep(-0.7, 0.73, sin(time * (0.39 + 0.074 * sin(m.id * 29)) + m.id * 4.137));
   return {
     id: m.id,
     lowReady,
+    // Settle the stock before the next round in a burst.
+    kick:
+      m.lastShot == null
+        ? 0
+        : smoothstep(0, 0.024, time - m.lastShot) * (1 - smoothstep(0.024, 0.088, time - m.lastShot)),
     throwing:
       m.throwAt == null ? 0 : smoothstep(-0.18, 0, time - m.throwAt) * (1 - smoothstep(0.03, 0.46, time - m.throwAt)),
     swing: m.throwAt == null ? 0 : smoothstep(-0.12, 0.14, time - m.throwAt),
@@ -263,6 +273,15 @@ function interpolate(motion, time, a) {
     const x = first.x + u * (last.x - first.x),
       z = first.z + u * (last.z - first.z);
     if (!a) return { x, z };
+    // Match stride to the resolved step. A blocked runner plants both feet.
+    if (a.pace && !a.ramp && !motion.pull) {
+      const prev = motion.frames[max(0, lo - 1)] ?? first;
+      const next = motion.frames[min(motion.steps, lo + 1)] ?? last;
+      const speed =
+        (Math.hypot(next.x - prev.x, next.z - prev.z) * motion.steps) / (lo === 0 || lo === motion.steps ? 1 : 2);
+      a.stepWeight = smoothstep(0.05, 1.55, speed);
+      a.stride = clamp((speed * PI) / 25.4, 0.15, 0.46);
+    }
     if (motion.pull) {
       const { at, dx, dz, patient } = motion.pull,
         t = time - at;

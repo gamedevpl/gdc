@@ -61,9 +61,9 @@ export function track(op, job) {
   job.points[0] = { x, z };
 }
 export function exitFlight(op, job, exit = op.time) {
-  if (job.kind === "heli" || job.kind === "air" || job.kind === "rockets") {
+  if (job.kind === "heli" || job.kind === "air" || job.kind === "scout" || job.kind === "rockets") {
     if (op.storm) op.storm.exits.push({ ...job, exit });
-    else op.flyout = job;
+    else (op.flyouts ??= []).push({ ...job, exit });
   }
 }
 export function resolveMission(op, job) {

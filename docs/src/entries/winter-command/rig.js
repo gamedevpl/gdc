@@ -39,7 +39,7 @@ export function pose(actor, reaction = null, t = 0) {
   const stagger = sin(PI * smoothstep(0.06, 0.31, age)) * flinch;
   const airborne = smoothstep(0.05, 0.46, actor.drop || 0);
   const kneel = max(actor.kneel, stumble, flinch * 0.63, (actor.land || 0) * 0.62, airborne * 0.32);
-  const run = pace * (1 - kneel);
+  const run = pace * (actor.stepWeight ?? 1) * (1 - kneel);
   const push = reaction?.axis || [0, 0, 0];
   const turn = flinch * 0.47 * (push[2] * cos(dir) + push[0] * sin(dir));
   const fwd = [cos(dir + turn), 0, -sin(dir + turn)],
@@ -88,7 +88,9 @@ export function pose(actor, reaction = null, t = 0) {
     waist = min(waist, foot[1] - base + Math.sqrt(max(0.15, 0.88 ** 2 - span ** 2)));
     feet.push(foot);
   }
+  const shot = actor.kick || 0;
   const lean =
+    -shot * 0.034 +
     0.82 * stumble +
     0.65 * aid +
     lerp(0.075 + 0.122 * run + 0.251 * flinch + 0.021 * cos(phase * 0.5) * (1 - run), 0.59, duck);
@@ -118,12 +120,16 @@ export function pose(actor, reaction = null, t = 0) {
     const guard = duck * (s > 0 ? 0.085 : 0.16);
     const grip = plus(
       plus(
-        plus(chest, fwd, (s > 0 ? 0.258 : 0.465) - guard - lowReady * (s > 0 ? 0.023 : 0.076)),
+        plus(chest, fwd, (s > 0 ? 0.258 : 0.465) - shot * 0.041 - guard - lowReady * (s > 0 ? 0.023 : 0.076)),
         side,
         0.045 + s * 0.021,
       ),
       torso,
-      -0.107 - lowReady * (s > 0 ? 0.094 : 0.21) - 0.034 * duck + 0.027 * run * cos(phase * 2),
+      -0.107 +
+        shot * (s < 0 ? 0.032 : 0.009) -
+        lowReady * (s > 0 ? 0.094 : 0.21) -
+        0.034 * duck +
+        0.027 * run * cos(phase * 2),
     );
     const protect =
       s < 0

@@ -1,6 +1,6 @@
 import { cellAt, duration, convoyPoint } from "./routes.js";
 import { exitFlight, lock, raid, resolveMission, stormTick } from "./storm.js";
-import { heavy, intervals, offset, strikePattern, gunship, departure } from "./ordnance.js";
+import { heavy, intervals, offset, strikePattern, gunship, departure, fixedWing, airborne } from "./ordnance.js";
 import { onMap, dangerClose, canLoad, fireDelay, pattern, reload } from "./battery.js";
 import { locate } from "./positions.js";
 const { sin, cos, hypot } = Math;
@@ -45,7 +45,7 @@ export function abort(op, kind) {
   if (!Object.hasOwn(delays, kind) || !op[kind] || !op.running) return false;
   const { key, at, points } = op[kind];
   const fired = Math.max(0, op.time - at + 1) || Number(!!op[kind].started);
-  if (kind === "heli") exitFlight(op, op[kind], op.time + op.fraction);
+  if (["air", "scout", "heli"].includes(kind)) exitFlight(op, op[kind], op.time + op.fraction);
   if (kind === "shell") {
     op.ammo += points.length - fired;
     op.gunsReady = fired ? op.time + reload : 0;
@@ -110,7 +110,11 @@ function enemyMission(op) {
 }
 export function support(op) {
   if (op.time >= op.nextStrike && op.time <= duration - 25) enemyMission(op);
-  if (op.scout && op.time >= op.scout.at + patrolTime) op.scout = null;
+  if (op.flyouts) op.flyouts = op.flyouts.filter((job) => airborne(job, op.time));
+  if (op.scout && op.time >= op.scout.at + patrolTime) {
+    exitFlight(op, op.scout);
+    op.scout = null;
+  }
   for (const name of ["shell", "air", ...heavy, "incoming"]) {
     const job = op[name];
     if (job && resolveMission(op, job)) op[name] = null;
@@ -123,7 +127,8 @@ export function flights(op, time) {
     op.air,
     op.heli,
     op.incoming,
-    op.flyout,
+    op.scout,
+    ...(op.flyouts ?? []),
     ...(op.storm?.strikes ?? []),
     ...(op.storm?.exits ?? []),
   ]) {
@@ -133,28 +138,7 @@ export function flights(op, time) {
       list.push({ ...pose, job });
       continue;
     }
-    if (job?.kind !== "air") continue;
-    const t = time - job.at;
-    if (t < -12 || t > 13) continue;
-    const dir = job.red ? 1 : -1;
-    list.push({
-      x: job.x + t * 39 * dir,
-      z: job.z + t * 11 * dir,
-      h: 51 + 2 * t,
-      yaw: Math.atan2(-11 * dir, 39 * dir),
-      red: job.red,
-    });
-  }
-  if (op.scout) {
-    const t = time - op.scout.at,
-      a = t * 0.22;
-    list.push({
-      x: op.scout.x + 91 * cos(a) + Math.max(0, -t) * 64,
-      z: op.scout.z + 91 * sin(a),
-      h: 68,
-      yaw: t < 0 ? Math.PI : -a - Math.PI / 2,
-      scout: true,
-    });
+    if (job?.kind === "air" || job?.kind === "scout") list.push(fixedWing(job, time));
   }
   return list;
 }

@@ -88,8 +88,13 @@ export function hitArmour(op, { at, armour: e, group, car }) {
   e.hit = true;
   // Most glancing rounds spark off the hull. A rocket always penetrates.
   if (!e.rocket && sin(e.at * 71 + e.id * 11 + e.target * 67) < 0.7) return;
-  const state = (g.driveDamage[car] ??= {});
-  state.hits = (state.hits || 0) + (e.rocket ? 5 : 1);
+  e.breach = damageHull(op, g, car, at, e.key, e.rocket ? 5 : 1);
+}
+
+// Penetrations and blast fragments accumulate on the same hull.
+function damageHull(op, g, car, at, key, amount) {
+  const state = ((g.driveDamage ??= {})[car] ??= {});
+  state.hits = (state.hits || 0) + amount;
   state.at = at;
   if (state.hits >= 5) {
     state.engine = true;
@@ -98,9 +103,49 @@ export function hitArmour(op, { at, armour: e, group, car }) {
   if (state.hits >= 10 && !state.disabled) {
     state.disabled = true;
     state.burnAt = at;
-    e.breach = true;
-    op.event("disabled", e.key);
+    // A turret may have scheduled a burst for later in this tick.
+    const id = identifier(g, car);
+    const cancelled = new Set(op.fire.filter((e) => e.vehicle && e.id === id && e.at > at));
+    if (cancelled.size) {
+      op.fire = op.fire.filter((e) => !cancelled.has(e));
+      op.pending = op.pending.filter((j) => !cancelled.has(j.armour ?? j.impact));
+    }
+
+    op.event("disabled", key);
+    return true;
   }
+  return false;
+}
+
+export function blastHull(op, g, car, at, key, { x, z }, power, field) {
+  if (g.lostCars?.includes(car)) return;
+  const p = convoyPoint(g, at - op.time, car);
+  const c = cos(p.yaw),
+    s = sin(p.yaw);
+  const u = (x - p.x) * c - (z - p.z) * s;
+  const v = (x - p.x) * s + (z - p.z) * c;
+  const range = hypot(max(0, abs(u) - 3.25), max(0, abs(v) - 1.5)) / power;
+  if (range >= 14) return;
+  const amount = range < 3.45 ? 14 : range < 6.6 ? 7 : range < 10 ? 4 : 2;
+  damageHull(op, g, car, at, key, amount);
+  const state = g.driveDamage[car];
+  if (range < 10) state.wheels = true;
+  if (range < 5 && u < 0) state.ramp = true;
+  if (state.wheels) g.maxSpeed = min(g.maxSpeed ?? 10, state.engine ? 5.5 : 7.5);
+  if (state.hits < 14) return state.disabled ? "disabled" : "damaged";
+  (g.lostCars ??= []).push(car);
+  const wreck = {
+    ...p,
+    at,
+    side: g.side,
+    group: g.id,
+    serial: g.id * 4 + car,
+    kick: atan2(p.z - z, p.x - x) + 0.32,
+    bearing: mountAngle(g.mounts?.[car], at - op.time),
+  };
+  op.wrecks.push(wreck);
+  field.wreck(wreck);
+  return "wreck";
 }
 function launcher(op, field, g, enemies) {
   if (!g.members || g.back || op.time < (g.nextRocket ?? 0) || !enemies.length) return;
