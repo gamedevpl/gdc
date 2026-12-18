@@ -584,6 +584,9 @@ export function worldGeometry() {
             0.27,
             i % 3 ? 0x2a373a : 0xfbb760,
             yaw,
+            0,
+            0,
+            16,
           );
         }
       }

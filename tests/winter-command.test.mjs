@@ -6,7 +6,11 @@ import { playTo, simulate, checkpoint, restore } from "../docs/src/entries/winte
 import { canOrder, fieldTick, winch } from "../docs/src/entries/winter-command/theatre.js";
 import { arrivalPlanner, predict } from "../docs/src/entries/winter-command/arrival-planner.js";
 import { farm, farmPoint, crossing, crossingHold } from "../docs/src/entries/winter-command/crossroads.js";
-import { chassis, runningGear } from "../docs/src/entries/winter-command/motor-pool.js";
+import { batch, primitives } from "../docs/src/entries/winter-command/primitives.js";
+import { drawStrike } from "../docs/src/entries/winter-command/strike-aircraft.js";
+import { airCombat } from "../docs/src/entries/winter-command/air-cavalry.js";
+import { drawBattery } from "../docs/src/entries/winter-command/launchers.js";
+import { chassis, runningGear, truck } from "../docs/src/entries/winter-command/motor-pool.js";
 import { flyPast } from "../docs/src/entries/winter-command/audio.js";
 import { flightLimit } from "../docs/src/entries/winter-command/wreckage.js";
 import { flights } from "../docs/src/entries/winter-command/support.js";
@@ -2333,4 +2337,59 @@ test("all visible impacts retain drifting smoke across a camera cell change", ()
   assert.equal(before.size, 27);
   cam.x += 23;
   assert.deepEqual(clouds(), before);
+});
+
+function materialCount(stream, kind) {
+  let count = 0;
+  for (let i = 15; i < stream.length; i += 16) if (Math.floor(stream[i]) === kind) count++;
+  return count;
+}
+
+test("flat glass belongs to cab and house windows and disappears on burnt wrecks", () => {
+  for (const destroyed of [false, true]) {
+    const transport = batch(),
+      launcher = batch();
+    truck(
+      transport,
+      {
+        age: destroyed ? 5 : -1,
+        x: 0,
+        offset: 0,
+        band: 0x33b6e4,
+        sections: new Set(destroyed ? [1, 4, 6] : []),
+        lost: new Set(),
+      },
+      75,
+    );
+    drawBattery({ x: 0, z: 0, yaw: 0, destroyed: destroyed ? 0 : null }, null, launcher, () => 0, 15, [], []);
+    assert.equal(materialCount(transport.data.box, 16), destroyed ? 0 : 3);
+    assert.equal(materialCount(launcher.data.box, 16), destroyed ? 0 : 1);
+  }
+  const { objects, lots } = worldGeometry();
+  const { first, end } = lots[0][4];
+  assert.equal(materialCount(objects.box.slice(first, end), 16), 6);
+});
+
+test("curved flight glazing has outward unit normals and follows both aircraft", () => {
+  const models = primitives();
+  const op = new Operation({ combined: true });
+  op.command("start");
+  const target = { x: 2514, z: 758 };
+  assert.ok(op.command("air", "F2", target));
+  assert.ok(op.command("heli", "F2", target));
+  const mesh = batch(),
+    time = op.heli.at,
+    visible = () => true;
+  drawStrike(mesh, op.air, time, height, visible, []);
+  airCombat(op, mesh, flights(op, time), height, time, [], [], visible);
+  for (const shape of ["canopy", "windscreen"]) {
+    const { vertices } = models[shape];
+    for (let i = 0; i < vertices.length; i += 6) {
+      const [x, y, z, nx, ny, nz] = vertices.slice(i, i + 6);
+      assert.ok(Math.abs(Math.hypot(nx, ny, nz) - 1) < 1e-5);
+      assert.ok(x * nx + y * ny + z * nz > 0);
+    }
+    assert.ok(mesh.data[shape].every(Number.isFinite));
+    assert.ok(materialCount(mesh.data[shape], 11) > 0);
+  }
 });

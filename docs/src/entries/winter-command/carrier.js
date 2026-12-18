@@ -60,6 +60,7 @@ export function fittings(add, state) {
       y -= sag + 0.09 * sin(ax * 13 + z);
       rz += 0.08 * sin(ax * 6.8 + z * 2);
       rx += 0.074 * cos(ax * 11);
+      if (kind === 11 || kind === 16) kind = 2;
       if (kind === 2) c = y > 1.3 ? 0x383432 : 0x282728;
     }
     if (kind === 3 && age >= 0) c = 0x302a22;
@@ -414,7 +415,7 @@ export function patrolCarrier(mesh, state, pixels) {
   if (mid) {
     for (const s of [-1, 1]) {
       box(-0.13, 1.34, s * 1.34, 6.28, 0.19, 0.28, trim);
-      box(2.66, 1.85, s * 0.66, 0.53, 0.092, 0.47, 0x243337, 0, -0.5);
+      box(2.66, 1.85, s * 0.66, 0.53, 0.092, 0.47, 0x243337, 0, -0.5, 0, 11);
       box(3.21, 1.3, s * 0.92, 0.17, 0.13, 0.21, 0xffe6ba, 0, 0, 0, 3);
       box(-3.2, 1.37, s * 1.07, 0.08, 0.23, 0.17, 0xab4436);
       for (const x of axles) {

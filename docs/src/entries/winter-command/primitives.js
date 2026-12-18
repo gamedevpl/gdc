@@ -186,6 +186,15 @@ function wing() {
   }
   return shape;
 }
+// A rounded cross-section prevents a single highlight lighting the entire roof.
+function canopy(exponent) {
+  const profile = Array.from({ length: 17 }, (_, i) => {
+    const a = (i * PI) / 16,
+      c = cos(a);
+    return [-0.5 * Math.sign(c) * abs(c) ** exponent, i === 16 ? 0 : 0.5 * sin(a) ** exponent];
+  });
+  return mould(32, profile, exponent);
+}
 export function primitives(ground) {
   return {
     ground,
@@ -210,6 +219,8 @@ export function primitives(ground) {
       ],
       0.54,
     ),
+    canopy: canopy(1),
+    windscreen: canopy(0.67),
     lens: mould(16, [
       [-0.5, 0],
       [-0.38, 0.33],
@@ -281,7 +292,7 @@ export function batch() {
   const data = {};
   // Optional yaw, local roll and local pitch. Kind 1 receives a snow cap,
   // 2 is APC paint, 3 emissive, 4 earth, 5 canvas, 6 camouflage, 7 flare,
-  // 8 debris, 9 rubber, 10 bare steel, 11 optics, 12 goggles, 13 fir.
+  // 8 debris, 9 rubber, 10 bare steel, 11 optics, 12 goggles, 13 fir, 16 flat glass.
   function add(shape, x, y, z, w, h, d, col, ry = 0, rz = 0, rx = 0, kind = 0) {
     const a = cos(ry),
       b = sin(ry),

@@ -18,14 +18,15 @@ function airframe(mesh, p, local, time, job, smoke) {
     mesh.add(type, ...local(x, y, z), w, h, d, color, p.yaw, p.pitch + tilt, p.bank + roll, mat);
   const beam = (a, b, w, d, color, shape = "round", kind = 2) =>
     mesh.beam(local(...a), local(...b), w, d, color, kind, shape);
-  // Long radome, stepped canopy and dorsal spine.
+  // Long radome, bubble canopy and dorsal spine.
   part("pad", 0.12, 0, 0, 10.6, 1.34, 1.77);
   part("pad", -0.9, 0.53, 0, 7.63, 0.65, 0.95, edge);
   beam([4.3, 0, 0], [7.94, -0.13, 0], 1.28, 1.4, edge, "cone");
   beam([6.9, -0.08, 0], [8.65, -0.15, 0], 0.065, 0.065, dark);
-  part("ball", 3.17, 0.71, 0, 3.8, 1.15, 1.29, 0x163545, -0.09, 0, 11);
-  part("ball", 3.78, 0.74, 0, 2.1, 1.12, 1.14, 0x356076, -0.16, 0, 11);
-  part("pad", 2.63, 0.91, 0, 0.098, 0.78, 1.28, edge, -0.25);
+  part("canopy", 3.17, 0.71, 0, 3.8, 1.24, 1.35, 0x163545, -0.09, 0, 11);
+  // A slim arch follows the curved glazing above the cockpit.
+  const hoop = (a) => [2.62 - 0.14 * Math.sin(a), 0.73 + 0.67 * Math.sin(a), 0.663 * Math.cos(a)];
+  for (let i = 0; i < 12; i++) beam(hoop((i * Math.PI) / 12), hoop(((i + 1) * Math.PI) / 12), 0.071, 0.066, edge);
   for (const s of [-1, 1]) {
     // Swept planform, flaperons, stabilators and canted twin fins.
     part("wing", -0.47, 0.04, s * 0.47, 5.75, 0.39, 6.12 * s);

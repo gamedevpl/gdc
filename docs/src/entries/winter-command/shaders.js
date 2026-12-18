@@ -29,6 +29,12 @@ void main() {
   vWorld=vec3(axisX.w,axisY.w,axisZ.w)+m*point;
   vec3 len2=vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
   vNormal=normalize(m*(normal/max(len2,vec3(1e-8))));
+  // A slight bow across a flat pane keeps the reflection continuous
+  // in an orthographic view, even on a single rectangular face.
+  if(floor(material.a)==16.){
+    vec3 curvature=point*(1.-abs(normal));
+    vNormal=normalize(vNormal+.23*m*(curvature/max(sqrt(len2),vec3(.001))));
+  }
   // Face coordinates and half-extents in metres, independent of world pose.
   vec3 size=sqrt(len2), q=point*size, a=abs(normal);
   vFace=a.y>max(a.x,a.z)?vec4(q.xz,size.xz*.5):
@@ -44,7 +50,7 @@ precision highp float;
 void main() {}`;
 
 export const MATERIAL_INPUTS = `  vec2 uv=p.xz+vec2(.31,.52)*p.y;
-  bool vehicle=mat==2. || mat==9. || mat==10. || mat==11.;
+  bool vehicle=mat==2. || mat==9. || mat==10.;
   if(vehicle) uv=vFace.xy+fract(vMat.w)*vec2(8.7,4.2);
   if(mat==9.) uv=vLocal.xz+.6*vLocal.y;
   if(mat==6. || mat==12.) uv=vLocal.xy+vec2(.76,-.58)*vLocal.z;
@@ -137,10 +143,6 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
           albedo=mix(albedo,vec3(.64,.65,.66),frost*mix(.44,.108,mud));
           sheen=.096;
           edge=0.;
-        }else if(mat==11.){
-          float fresnel=pow(1.-clamp(dot(viewDir,n),0.,1.),3.);
-          albedo=mix(albedo,vec3(.58,.85,.96),.28+.57*fresnel);
-          sheen=.6;
         }else{
           float fleck=grit.y*.4+grit.r*.6;
           float chip=smoothstep(.683,.834,scrape*.67+fleck*.33+.29*edge);
@@ -156,8 +158,42 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
         }
       }
 `;
+// A winter sky and snowfield sampled along the reflected world ray.
+// Reflections survive in shade. Only the solar highlight needs direct light.
+export const GLAZING = `
+vec3 glazing(vec3 p,vec3 n,vec3 eye,vec3 tint,float sunlight,bool flatPane){
+  float fresnel=pow(1.-clamp(dot(eye,n),0.,1.),4.);
+  vec3 ray=reflect(-eye,n);
+  vec2 at=ray.xz/(.36+abs(ray.y));
+  vec2 skyUV=at*.24+p.xz*.00036;
+  float clouds=textureLod(uNoise,skyUV,0.).r*.72+textureLod(uNoise,skyUV*3.43,0.).r*.28;
+  // An oblique bank of bright cloud sweeps across the curved canopies.
+  float bank=ray.y+.29*ray.x-.18*ray.z-.39*(clouds-.5);
+  float brightSide=smoothstep(-.63,.69,dot(ray.xz,uSun[2].xz));
+  vec3 sky=mix(vec3(.84,.92,1.03),vec3(.07,.17,.27),smoothstep(.06,.68,ray.y));
+  sky+=mix(vec3(.18,.22,.26),vec3(1.48,1.37,1.25),brightSide)*(1.-smoothstep(.01,.17,abs(bank-.57)));
+  sky+=vec3(.29,.32,.36)*smoothstep(.42,.64,clouds);
+  // A low camera sees a dark treeline. A high camera sees the snow
+  // beyond it, particularly in the lower half of a vertical windshield.
+  vec2 snowUV=(p.xz+at*9.)*.015;
+  float drift=textureLod(uNoise,snowUV,1.).r;
+  vec3 snow=mix(vec3(.29,.44,.55),vec3(.94,1.04,1.12),smoothstep(.22,.72,drift));
+  snow+=vec3(.32,.3,.28)*brightSide;
+  float trees=textureLod(uNoise,ray.xz*.82+p.xz*.005,1.).r;
+  float skyline=.09+.22*(trees-.5);
+  float lower=(flatPane ? -.42 : -.18)+.14*(trees-.5)+.1*ray.z;
+  vec3 scene=mix(snow,vec3(.038,.088,.112),smoothstep(lower-.16,lower+.08,ray.y));
+  scene=mix(scene,sky,smoothstep(skyline-.045,skyline+.067,ray.y));
+  float sun=clamp(dot(ray,uSun[2]),0.,1.);
+  float glint=7.*pow(sun,225.)+1.65*pow(sun,23.);
+  vec3 reflection=scene*vec3(.91,.97,1.)+vec3(1.,.876,.63)*glint*sunlight;
+  vec3 interior=tint*(flatPane ? .66 : .33);
+  float reflectance=mix(flatPane ? .49 : .58,.88,fresnel);
+  return mix(interior,reflection,reflectance);
+}
+`;
 export const SPECULAR = (out = "color") => `    vec3 halfVector=normalize(uSun[2]+viewDir);
-    float gloss=pow(clamp(dot(n,halfVector),0.,1.),(mat==11. || mat==12.)?74.:24.);
+    float gloss=pow(clamp(dot(n,halfVector),0.,1.),mat==12.?74.:24.);
     float grazing=pow(1.-clamp(dot(n,viewDir),0.,1.),3.);
     ${out}+=sheen*(vec3(.94,.82,.62)*gloss*lit+.27*vec3(.54,.72,.95)*grazing*ao);
     ${out}+=edge*vec3(.22,.23,.24)*(.48+.52*lit);

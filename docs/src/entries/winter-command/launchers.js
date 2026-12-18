@@ -76,11 +76,14 @@ export function drawBattery(p, job, mesh, height, time, smoke, shots) {
   const paint = destroyed ? 0x282420 : 0x626046,
     black = 0x262524;
   const at = (u, v, w) => [x + c * u + s * w, y + v, z - s * u + c * w];
-  const box = (u, v, w, l, h, d, col = paint) =>
-    mesh.add("box", ...at(u, v, w), l, h, d, destroyed ? black : col, yaw, 0, 0, 2);
+  const box = (u, v, w, l, h, d, col = paint, kind = 2) =>
+    mesh.add("box", ...at(u, v, w), l, h, d, destroyed ? black : col, yaw, 0, 0, destroyed ? 2 : kind);
   box(0, 0.98, 0, 8.75, 0.48, 2.52, 0x353834);
   box(3.19, 1.96, 0, 2.3, 1.76, 2.52);
-  box(3.48, 2.41, 0, 1.87, 0.66, 2.58, 0x192a30);
+  box(3.47, 2.4, 0, 1.86, 0.75, 2.555, black);
+  box(3.48, 2.41, 0, 1.87, 0.66, 2.58, 0x192a30, 16);
+  box(4.427, 2.41, 0, 0.07, 0.69, 0.085);
+  for (const s of [-1, 1]) box(4.344, 2.41, s * 1.268, 0.15, 0.69, 0.095);
   box(3.24, 2.86, 0, 2.46, 0.21, 2.69);
   box(4.36, 1.59, 0, 0.12, 0.58, 1.28, black);
   box(2.42, 2.99, 0, 0.31, 0.05, 2.55, 0xd35838);

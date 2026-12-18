@@ -16,6 +16,7 @@ import {
   MATERIAL_INPUTS,
   OBJECT_FINISH,
   SPECULAR,
+  GLAZING,
   CONTACT,
 } from "./shaders.js";
 import { isFarm, crossing, farm } from "./crossroads.js";
@@ -50,6 +51,7 @@ uniform vec3 uCenter;
 uniform float uSpan,uShadowRange,uTime;
 uniform float uThermal,uMoving,uCombined;
 uniform vec4 uRoad[8];
+${GLAZING}
 out vec4 color;
 float hash(vec2 p){
  vec3 t=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
@@ -237,6 +239,9 @@ void main(){
       albedo=mix(albedo,mix(dirt,wood,timber)*wet,trench);
       ao*=1.-trench*(.09+.34*smoothstep(1.,1.61,abs(u)));
     }
+ }else if(mat==11.||mat==16.){
+    // Leave the glazing free of the paint, snow and mud finish.
+    albedo=base;
  }else if(uSpan<245.){
     float deck=0.,nearest=1e8;
     if(vehicle)for(int i=0;i<8;i++){
@@ -263,13 +268,20 @@ void main(){
  float lit=shadow*(1.-.155*cover);
  vec3 ambient=mix(vec3(.32,.31,.34),vec3(.49,.54,.665),n.y*.5+.5);
  vec3 rgb=albedo*(ambient*ao+vec3(1.298,1.143,.878)*max(dot(n,uSun[2]),0.)*lit);
+ bool glass=(mat==11.||mat==16.) && uThermal<.5;
+ if(glass)rgb=glazing(p,n,viewDir,base,lit,mat==16.);
  if(sheen>0.){
     ${SPECULAR("rgb")}
  }
  if(uSpan<650.) for(int i=0;i<4;i++){
     vec4 light=uFlash[i];
     vec3 d=light.xyz-p;
-    emit+=vec3(1.,.415,.116)*light.w/(1.3+dot(d,d));
+    float bounce=1.;
+    if(glass && light.w>0.){
+      float sunward=max(0.,dot(reflect(-viewDir,n),d*inversesqrt(max(.001,dot(d,d)))));
+      bounce=.1+7.*pow(sunward,33.);
+    }
+    emit+=vec3(1.,.415,.116)*light.w*bounce/(1.3+dot(d,d));
  }
  rgb+=emit;
  rgb=mix(rgb,vec3(.66,.73,.79),smoothstep(80.,2900.,length(p-uCenter))*.22);
