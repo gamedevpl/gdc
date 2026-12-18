@@ -1,4 +1,4 @@
-# Winter Command · Burza · #54
+# Winter Command · Przełamanie · #54
 
 [Open the lab](https://gamedevpl.github.io/gdc/winter-command/) · [All 54 GDC mini-games](https://gamedevpl.github.io/gdc/)
 
@@ -6,9 +6,25 @@
 
 **Hold five sectors in D–I at 15:00, including at least three in D–G.** The 12 × 9 grid covers six by four kilometres. All 108 sectors take orders. The 54 in columns D through I count toward the objective. Occupation requires dismounted infantry. The central **Start** button, Enter, P or Space launches the action at 05:45 on the F2 ramp. Use **Plan while paused** to mark a target and order an assault before anyone moves. Press P or Space to resume. The camera follows the dismount, then an escort helicopter attacking the far side of the road. Move the camera at any time to take over. Reset for the first convoys at 00:00.
 
-### Burza
+### Przełamanie / Breakthrough
 
-The lab opens with the expanded battle. Add `&battle=classic` to the language URL for the original scenario. For a headless match use `new Operation({ storm: true })`. The no-argument constructor retains the classic simulation for comparison.
+The default battle starts on the F2 ramp. Pause, mark the western trench with rockets, then order an assault. Watch the D–G counter while you move reserves on the map. A tank can suppress defenders but only infantry hold a sector. The red force probes one approach, attacks another and chooses where to commit its reserve as the front changes.
+
+Open reserves with **3** or the truck icon. The upper row sends one tank or a repair truck from headquarters, lays a smoke screen, fortifies a position or jams an incoming air attack. The truck carries up to six replacement shells, repairs surviving hulls in its sector and can winch a disabled vehicle over a short clear stretch. A disabled convoy can dismount early. A support platoon can intercept aircraft. Enemy batteries can interrupt FPV and scout missions.
+
+| Order | Availability | Effect |
+| --- | --- | --- |
+| Smoke | Every 65 s | A moving screen obscures both sides for 32 s. |
+| Fortify | Every 74 s | Keep infantry in place on defence for 12 s to build a barricade and lay five mines. Explosions can clear the position. |
+| Jam | Every 90 s | Protect a sector with deployed troops from air attacks for 42 s. |
+
+In **G5**, zoom in on the western farmhouse to see the firing positions. The roof opens for inspection. A strike on the eastern bridge can hold up approaching convoys for up to 36 seconds. A supply truck at the crossing shortens the repair. During the snowstorm and at dusk, press **T** or tap the eye for a thermal view. This changes the drone display only. Troops still need a clear line of sight.
+
+At the end, the graph tracks sectors held in D–I and the subset in D–G. Casualty and wreck counts cover both sides. Replay the orders from the opening or just the final minute. The camera remains free. The replay stays in memory until reset. It records player commands, so camera motion and frame timing can differ.
+
+Use `?battle=storm` for Burza or `?battle=classic` for the original scenario. For headless simulation use `new Operation({ combined: true })`, `new Operation({ storm: true })` or `new Operation()` respectively. The simulation uses one-second decisions and continuous movement and shot times. A module worker predicts dismount routes and reconstructs replays. The live simulation computes missing or invalidated routes itself. Run `node --test tests/winter-command.test.mjs` from the repository root.
+
+### Burza
 
 Press **C** to toggle automatic observation. While active, the [director](director.js) moves the drone **and selects the sector** at the next attack or engagement. It issues no orders. Movement, aiming or giving an order returns control to you. Tap a report to visit a specific fight.
 
@@ -39,11 +55,13 @@ Both sides can fire three-round mortar missions from deployed pairs. Escorts can
 - Select the source or destination and use the curved undo arrow above the rail (Z) to cancel the most recent active order. Soldiers still boarding return to their posts. A column already on the road has to drive back. Cancelling a reinforcement returns it to reserve after the return trip. A completed movement requires a new order.
 - Watch for red rings around reported enemy positions. A drone close-up or a nearby friendly patrol reveals enemy strengths. A question mark shows a last report for up to 50 seconds. The blue counter shows people on the ground, with ↑ for reinforcements or ↓ for those returning to the carriers. Crossing the perimeter of an enemy-held position interrupts the trip. The platoon dismounts there to fight. Use a flank order to approach from a different sector. Your positions can also intercept enemy columns.
 - Mint and coral shading show control. A dashed marker means troops are on their way. The marker below the selected sector moves from red to mint as control changes. The counters beside the clock track both objectives. Enemy reinforcements respond to exposed positions.
-- Drag the terrain or use WASD to fly. Wheel, pinch or use +/− to change altitude. Right-drag or use Q/E to turn. Use the magnifier to inspect it. Home or the folded map shows the entire front. The full view rotates on portrait screens.
+- Drag the terrain or use WASD to move. Wheel, pinch or +/− changes the field of view. In a live feed Q/E turns the camera at the aircraft. Right-drag also tilts it. The ground aim moves more slowly at long zoom. **Home** shows the staff map, where Q/E rotates the map around its centre.
+- In Breakthrough, a held sector or one with a deployed group has its own feed. Click a turquoise quadcopter on the map to return to its saved framing. **HQ** covers other ground. An amber countdown means a replacement is on its way. Home and the other feeds remain available. Revisiting a lost channel gives radio contacts until it recovers.
+- **V** marks a reconnaissance patrol. Pick a point and press Enter. Press V again to view the patrol. Its **ISR** feed covers a 240 m radius for 65 seconds after a seven-second approach. Boxes indicate vehicles and lightning marks launchers. **FPV** is a separate single attack. A cyan bracket shows which target it can track within 52 m. Without confirmation it can still acquire a target in the circle at launch. Otherwise it attacks the marked point.
 - Open the truck (3) for reserves. Each row of numbers shows committed and available strength. Send a platoon or a machine gun team, recall a group, cycle a deadline and loss limit, or withdraw the sector. A returning group becomes available when it reaches headquarters.
 - Select the gun (F), choose 1, 3 or 6 rounds, then tap the ground. Tap again to correct the mark. The circles show the potential hit area of each shell. A red warning checks friendly positions now and estimates where they will be when each shell lands. Future orders, route changes and delays can change the outcome. Confirm with the burst icon or Enter. Escape or a right click cancels an unconfirmed mark.
 - The first round lands after 22 simulation seconds. A round follows every second. The battery carries 24 rounds and reloads for 36 seconds after the last impact. Use the × next to the countdown above the rail to cancel a mission. Only unused rounds return to stock.
-- The same support rail includes an aircraft and a scout drone. The aircraft makes a fixed four-impact pass starting after 16 seconds. The drone arrives after seven seconds and reveals enemy groups within 240 metres of the mark for 65 seconds. You can run missions together. Each has a separate × to call it off.
+- The same support rail includes an aircraft and a scout drone. The aircraft makes a four-impact pass starting after 16 seconds. Each bomb leaves its rack 2.85 seconds before impact. Aborting turns the aircraft away but released bombs still land. The drone arrives after seven seconds and reveals enemy groups within 240 metres of the mark for 65 seconds. You can run missions together. Each has a separate × to call it off.
 - Red reticles mark incoming attacks. Warning time varies by weapon. The mark stays fixed even if the troops move.
 - Below 135 m the drone automatically climbs away from hostile fire. The camera keeps the same target in frame and looks down from a shallower angle. The amber readout shows the lens magnification. Crossfire can bring it down before it climbs clear. The next drone streams immediately from headquarters and flies back to your last view. You can still issue ground orders and mark targets during the return.
 - P or Space pauses the clock. You can still move the camera and issue orders. Cycle 1×, 5× and 15× beside the clock. R restarts and M toggles sound. The question mark opens the guide.

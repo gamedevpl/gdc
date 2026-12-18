@@ -131,7 +131,10 @@ export function movement(op) {
     // A hit freezes forward progress. A short shuffle can still put a
     // runner behind real cover without displacing a sentry from his post.
     const incoming = m.halt && !old.settled && m.threat && now - m.threat.at < 1;
-    const threat = incoming && m.shock.start + m.shock.hold > now + 0.6 ? m.threat : null;
+    const threat =
+      incoming && !m.injury && m.tending !== now && m.shock && m.shock.start + m.shock.hold > now + 0.6
+        ? m.threat
+        : null;
     const masked = now - m.maskedAt < 1 && !old.settled;
     const split = !m.halt && m.yielding && m.aim?.at === now - 1 && (masked || (m.post >= breach && m.aim.close));
     if ((threat || split) && !(now - m.shiftAt < 4)) {

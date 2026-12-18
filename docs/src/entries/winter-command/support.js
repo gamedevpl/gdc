@@ -1,6 +1,17 @@
+import { airbornePose } from "./flight-path.js";
 import { cellAt, duration, convoyPoint } from "./routes.js";
 import { exitFlight, lock, raid, resolveMission, stormTick } from "./storm.js";
-import { heavy, intervals, offset, strikePattern, gunship, departure, fixedWing, airborne } from "./ordnance.js";
+import {
+  fallTime,
+  heavy,
+  intervals,
+  offset,
+  strikePattern,
+  gunship,
+  departure,
+  fixedWing,
+  airborne,
+} from "./ordnance.js";
 import { onMap, dangerClose, canLoad, fireDelay, pattern, reload } from "./battery.js";
 import { locate } from "./positions.js";
 const { sin, cos, hypot } = Math;
@@ -44,6 +55,17 @@ export function requestSupport(op, kind, point) {
 export function abort(op, kind) {
   if (!Object.hasOwn(delays, kind) || !op[kind] || !op.running) return false;
   const { key, at, points } = op[kind];
+  const now = op.time + op.fraction;
+  if (kind === "air" && now >= at - fallTime) {
+    // Cancel only the stores that are still mounted. Released bombs
+    // retain their impact clock and keep the sortie on cooldown.
+    const kept = points.filter((_, i) => at + i - fallTime <= now);
+    if (kept.length === points.length) return false;
+    op.air.points = kept;
+    op.air.exit = now;
+    op.event("abort", key);
+    return true;
+  }
   const fired = Math.max(0, op.time - at + 1) || Number(!!op[kind].started);
   if (["air", "scout", "heli"].includes(kind)) exitFlight(op, op[kind], op.time + op.fraction);
   if (kind === "shell") {
@@ -121,9 +143,8 @@ export function support(op) {
   }
   if (op.storm) stormTick(op);
 }
-export function flights(op, time) {
-  const list = [];
-  for (const job of [
+export function sorties(op) {
+  return [
     op.air,
     op.heli,
     op.incoming,
@@ -131,14 +152,18 @@ export function flights(op, time) {
     ...(op.flyouts ?? []),
     ...(op.storm?.strikes ?? []),
     ...(op.storm?.exits ?? []),
-  ]) {
+  ].filter(Boolean);
+}
+export function flights(op, time, jobs = sorties(op)) {
+  const list = [];
+  for (const job of jobs) {
     if (job?.kind === "heli") {
       const t = time - job.at;
       const pose = job.exit == null ? gunship(job, t) : departure(job, time);
-      list.push({ ...pose, job });
+      list.push({ ...airbornePose(job, pose), job });
       continue;
     }
-    if (job?.kind === "air" || job?.kind === "scout") list.push(fixedWing(job, time));
+    if (job?.kind === "air" || job?.kind === "scout") list.push(airbornePose(job, fixedWing(job, time)));
   }
   return list;
 }

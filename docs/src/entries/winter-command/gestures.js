@@ -1,3 +1,4 @@
+import { feedPins, tune } from "./observers.js";
 import { manual } from "./director.js";
 import { onMap } from "./battery.js";
 import { overview } from "./command-map.js";
@@ -40,6 +41,12 @@ export function gestures(canvas, state, host, dispatch, signal) {
       return;
     }
     state.directions = false;
+    const pin = feedPins(drone, op).find((p) => Math.hypot(p.x - x, p.y - y) < 14);
+    if (pin) {
+      op.command("select", pin.key);
+      tune(drone, pin.key);
+      return;
+    }
     if (!pt) return;
     const key = cellAt(pt);
     if (key !== op.selected) op.split = false;

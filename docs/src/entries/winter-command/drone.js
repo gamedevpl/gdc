@@ -1,3 +1,4 @@
+import { linkCamera, downlink } from "./observers.js";
 import { clamp, lerp, smoothstep } from "./gl-utils.js";
 import { basis, project } from "./camera.js";
 import { distance, hq, convoyPoint } from "./routes.js";
@@ -55,6 +56,9 @@ export class Drone {
     return lerp(this.basePitch, clamp(0.42 + (this.basePitch - 0.78) * 0.42, 0.34, 0.78), this.standoff);
   }
   get range() {
+    return max(1, this.nominalRange + (this.trim ?? 0));
+  }
+  get nominalRange() {
     const normal = 0.82 * this.span;
     return lerp(normal, max(normal, cruiseHeight / sin(this.pitch)), this.standoff);
   }
@@ -127,13 +131,13 @@ export class Drone {
     const [u, v] = project(this.view, [x, y, z]);
     return [((1 + u) * this.width) / 2, ((1 - v) * this.height) / 2];
   }
-  ground(u, v, span = this.span) {
+  ground(u, v, span = this.span, referenceY) {
     const dx = u * span * 0.5 * this.ratio;
     // March from the camera side of the ray. Oblique views may cross
     // both lips of a crater, so a fixed-point height estimate can oscillate.
     const s = sin(this.yaw),
       c = cos(this.yaw);
-    const y = (this.floor ?? height)(this.x, this.z),
+    const y = referenceY ?? (this.floor ?? height)(this.x, this.z),
       slope = Math.tan(this.pitch);
     const flat = (-v * span * 0.5) / sin(this.pitch);
     const point = (t) => [this.x + dx * c + t * s, this.z - dx * s + t * c];
@@ -173,13 +177,15 @@ export class Drone {
     if (u >= 1) this.opening = null;
   }
   home(instant = false) {
-    if (this.inbound) return;
+    if (this.inbound && !this.feeds) return;
     this.fly([3000, 2000], this.wide);
     this.flight.home = true;
     if (instant) this.step(2, 0);
   }
   fly(point, span = 135, group = null) {
-    if (this.inbound) return;
+    if (this.inbound && !this.feeds) return;
+    this.returnFlight = null;
+    this.trim = 0;
     const align = !!this.opening;
     this.opening = null;
     this.follow = group;
@@ -202,10 +208,38 @@ export class Drone {
     if (this.inbound) return;
     this.opening = null;
     if (rotate) {
-      this.flight = null;
-      this.anchor = null;
-      this.yaw -= dx * 0.006;
-      this.basePitch = clamp(this.basePitch + dy * 0.004, 0.42, 1.53);
+      this.cancel();
+      const map = this.span >= 650;
+      const eye = this.aircraft,
+        alt = this.altitude,
+        datum = (this.floor ?? height)(this.x, this.z);
+      const reach = this.range * cos(this.pitch);
+      // A long lens should sweep comparable screen distances at every zoom.
+      const gain = map ? 1 : min(1, this.span / max(1, reach * 1.6));
+      const yaw = this.yaw,
+        pitch = this.basePitch;
+      this.yaw -= dx * 0.004 * gain;
+      this.basePitch = clamp(pitch + dy * 0.004 * gain, 0.42, 1.53);
+      if (map) return;
+      // The gimbal turns at the aircraft, not at the ground reticle.
+      const offset = alt / Math.tan(this.pitch);
+      const oldX = this.x,
+        oldZ = this.z;
+      this.x = eye[0] - offset * sin(this.yaw);
+      this.z = eye[1] - offset * cos(this.yaw);
+      // Re-intersect the terrain along the new ray, including at a ridge.
+      const [x, z] = this.ground(0, 0, this.span, datum);
+      const range = (datum + alt - (this.floor ?? height)(x, z)) / sin(this.pitch);
+      if (range < 1 || x < -170 || x > 6170 || z < -165 || z > 4165) {
+        this.x = oldX;
+        this.z = oldZ;
+        this.yaw = yaw;
+        this.basePitch = pitch;
+        return;
+      }
+      this.x = x;
+      this.z = z;
+      this.trim = range - this.nominalRange;
       return;
     }
     this.cancel();
@@ -231,13 +265,15 @@ export class Drone {
       this.approach(fraction);
       return;
     }
-    this.lift = lerp(this.previousEscape ?? this.escape, this.escape, fraction);
+    const lift = lerp(this.previousEscape ?? this.escape, this.escape, fraction);
+    if (this.trim && (lift !== this.lift || this.cam.dist !== this.span)) this.trim *= exp(-11 * dt);
+    this.lift = lift;
     const axis = (a, b) => +this.held.has(a) - this.held.has(b);
     const dx = axis("KeyA", "KeyD") + axis("ArrowLeft", "ArrowRight");
     const dz = axis("KeyW", "KeyS") + axis("ArrowUp", "ArrowDown");
     if (dx || dz) this.drag(dx * dt * this.height * 0.67, dz * dt * this.height * 0.67, this.width, this.height, false);
     const turn = axis("KeyE", "KeyQ");
-    if (turn) this.drag(-turn * dt * 240, 0, this.width, this.height, true);
+    if (turn) this.drag(turn * dt * 210, 0, this.width, this.height, true);
     const zoom = axis("Minus", "Equal");
     if (zoom) this.zoom(0, 0, this.width, this.height, this.cam.dist * exp(zoom * dt * 2));
     if (this.follow && (!this.follow.strength || !this.follow.to)) this.cancel();
@@ -256,6 +292,13 @@ export class Drone {
       }
       this.basePitch = f.pitch + ((f.home ? 1.09 : 0.78) - f.pitch) * u;
       if (f.home || f.align) this.yaw = f.yaw * (1 - u) + (f.home && this.portrait ? Math.PI / 2 : 0) * u;
+      if (f.restore) {
+        const delta = f.restore.yaw - f.yaw;
+        this.yaw = f.yaw + Math.atan2(sin(delta), cos(delta)) * u;
+        this.basePitch = lerp(f.pitch, f.restore.pitch, u);
+        this.trim = f.restore.trim * u;
+        this.previousEscape = this.escape = this.lift = lerp(f.initialLift, f.restore.lift, u);
+      }
       if (t >= 1) this.flight = null;
     } else {
       this.span += (this.cam.dist - this.span) * (1 - exp(-11 * dt));
@@ -280,6 +323,7 @@ export class Drone {
     this.clear();
     this.attacker = null;
     this.serial++;
+    this.trim = 0;
     this.exposure = this.lift = this.previousEscape = this.escape = 0;
     const dest = [this.x, this.z];
     const duration = max(1, Math.ceil(distance(hq, dest) / 46));
@@ -314,6 +358,8 @@ export class Drone {
     this.z = lerp(hq[1], f.dest[1], along);
   }
   tick(op) {
+    linkCamera(this, op);
+    if ((op.combined && this.flight) || this.offline || this.channel === "ISR" || this.channel === "MAP") return;
     if (this.returnFlight) {
       const f = this.returnFlight;
       if (op.finished) f.remaining = 1;
@@ -368,7 +414,10 @@ export class Drone {
     // Crossfire directly over a column can outrun the climb.
     const delta = this.attacker ? (nearby >= 2 ? 4 : 1) : -3;
     this.exposure = clamp(this.exposure + delta, 0, exposureLimit);
-    if (this.exposure === exposureLimit) this.replace();
+    if (this.exposure === exposureLimit) {
+      this.replace();
+      downlink(this, op);
+    }
   }
   debug() {
     const { x, z, altitude, span, signal, inbound, serial, yaw, pitch, magnification, aircraft } = this;
@@ -384,6 +433,8 @@ export class Drone {
       pitch,
       magnification,
       aircraft,
+      channel: this.channel,
+      offline: this.offline,
       tracking: this.follow?.side ?? null,
     };
   }

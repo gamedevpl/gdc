@@ -1,6 +1,7 @@
 // Winter FX Lab's fire, smoke and snow pass in world metres. Birth time
 // and seed come from the impact, so orbiting or pausing never respawns it.
 import { mulberry32, smoothstep } from "./gl-utils.js";
+import { visible } from "./camera.js";
 import { height } from "./landscape.js";
 const { sin, cos, min, max, exp, PI } = Math,
   tau = 2 * PI;
@@ -28,10 +29,10 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
     // Keep this stream independent from the persistent fragments.
     if (t < 2.8 && cam.span < 520) {
       const roll = mulberry32(seed + 91);
-      const fans = cam.span > 190 ? 4 : 8;
+      const fans = cam.span > 190 ? 4 : 9;
       for (let arm = 0; arm < fans; arm++) {
         const a = arm * 2.39 + roll(),
-          up = 6.8 + roll() * 7.7,
+          up = 4.7 + roll() * 8.7,
           lateral = 2.7 + roll() * 5.2;
         const u = t / (1 + 0.95 * t),
           life = 1 - smoothstep(0.42 + roll() * 0.5, 2.4, t);
@@ -40,7 +41,7 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
           const reach = k * v * lateral * u;
           const tilt = a + (roll() - 0.5) * 0.24;
           const h = y + 0.27 + k * up * u * v - 3.85 * t * t * v;
-          const r = k * (0.12 + 0.26 * (1 - v) + roll() * 0.18) * (1 + 0.46 * t) * min(1, t * 18);
+          const r = k * (0.09 + 0.26 * (1 - v) + roll() * 0.13) * (1 + 0.46 * t) * min(1, t * 18);
           if (h + r < y) continue;
           puff(
             x + reach * cos(tilt) + wind(t) * 0.5,
@@ -58,11 +59,11 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
       }
     }
     if (t < 1.6) {
-      const flash = exp(-t * 15) * 36 + exp(-t * 5.3) * 12;
+      const flash = exp(-t * 24) * 22 + exp(-t * 5.8) * 9;
       lights.unshift(x, y + k, z, k * flash);
       lights.length = min(lights.length, 16);
     }
-    if (t < 0.67) puff(x, y + 0.66 * k, z, k * (1.45 + 1.8 * t), 0, exp(-t * 9.6), 1, 0, 0, 3);
+    if (t < 0.44) puff(x, y + 0.71 * k, z, k * (1.07 + 2.2 * t), 0, exp(-t * 14.6), 1, 0, 0, 3);
     for (let i = 0; i < 46; i++) {
       const a = i * 2.4 + random(),
         speed = k * (1 + random() * 5);
@@ -75,7 +76,7 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
       const px = x + vx * t,
         py = y + t * (up - 4.91 * t),
         pz = z + vz * t;
-      if (py > height(px, pz))
+      if (py > heightAt(px, pz))
         mesh.add("box", px, py, pz, s, s * 0.66, s * 1.72, 0x423930, spin * t, a + t * 8, t * 13, 8);
       if (i < 12 && t < 1.86) {
         // Wind pulls the trail away from the core. Larger chunks carry
@@ -111,7 +112,7 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
         py = y + u * (1 + random() * 10) - t * t * 3.65,
         pz = z + sin(a) * v * u;
       const r = 0.028 + random() * 0.071;
-      if (t < 2.1 && py > height(px, pz) + 0.04) {
+      if (t < 2.1 && py > heightAt(px, pz) + 0.04) {
         puff(px, py, pz, r, 3, 1 - smoothstep(0.25, 1.44, t), 1, a, 0, 4);
         if (t < 0.58 && i % 3 === 0) {
           const streak = 0.042 * (1 - t);
@@ -131,7 +132,7 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
     const lift = 0.62 + 0.64 * churn;
     const shear = cos(seed * 0.82),
       veer = sin(seed * 1.64);
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 15; i++) {
       const a = tau * random(),
         band = i % 3,
         delay = 0.034 * band + 0.16 * random();
@@ -143,12 +144,12 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
       const drift = wind(u) * min(3.2, 1 + 0.69 * h);
       const curl = sin(a + u * 0.88) * 0.33 * grow;
       const ring = (0.34 + 0.44 * band + random() * 0.58) * k * grow * (1 + u * speed * 0.27);
-      const radius = k * (0.49 + random() * 0.72 + u * 0.38 * speed) * grow;
-      const heat = 1 - smoothstep(0.04 + random() * 0.13, 0.43 + random() * 0.53, u);
-      const alpha = (0.49 + 0.46 * heat) * exp(-0.22 * u) * (1 - smoothstep(0.85 + random(), 4.3 + random() * 2.9, u));
+      const radius = k * (0.72 + random() * 0.86 + u * 0.34 * speed) * grow;
+      const heat = 1 - smoothstep(0.04 + random() * 0.13, 0.56 + random() * 0.76, u);
+      const alpha = (0.81 + 0.16 * heat) * exp(-0.19 * u) * (1 - smoothstep(0.85 + random(), 4.3 + random() * 2.9, u));
       puff(
         x + ring * cos(a + curl) + drift + shear * h,
-        y + k * (0.41 * grow + h) + 0.35 * u,
+        y + k * (0.58 * grow + h) + 0.35 * u,
         z + ring * sin(a + curl) + drift * 0.47 + veer * h,
         radius,
         1,
@@ -179,6 +180,27 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
         5,
       );
     }
+    // A fast, low front of snow outruns the dirt and combustion products.
+    if (t < 1.46)
+      for (let j = 0; j < 29; j++) {
+        const a = (tau * j) / 29 + seed * 0.382,
+          speed = 1 + 0.088 * sin(seed + j * 1.7);
+        const d = k * speed * (0.67 + 5.33 * (1 - exp(-4.3 * t)));
+        const px = x + d * cos(a),
+          pz = z + d * sin(a);
+        puff(
+          px,
+          heightAt(px, pz) + 0.18 + 0.59 * t,
+          pz,
+          k * (0.42 + 0.94 * t),
+          2,
+          0.46 * (1 - smoothstep(0.04, 1.43, t)),
+          0.9,
+          a + 0.21 * t,
+          j + seed,
+          8,
+        );
+      }
     if (t > 3.1) return;
     for (let i = 0; i < 26; i++) {
       const a = (tau * i) / 26 + 0.39 * sin(seed + i * 11),
@@ -189,7 +211,7 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
         z + r * sin(a),
         k * (0.42 + 0.78 * t) * min(1, 6 * t) * (1 + 0.34 * sin(i * 9.39 + seed)),
         2,
-        0.58 * (1 - smoothstep(0.39, 3.1, t)),
+        0.43 * (1 - smoothstep(0.31, 2.66, t)),
         0.51 + 0.34 * (1 - churn) + 0.14 * cos(i * 5),
         a + t * 0.5,
         i,
@@ -197,21 +219,44 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
       );
     }
   }
-  for (const [x, y, z, r, alpha, seed, brightness = 0.43] of trails)
-    puff(x, y, z, r, 2, alpha, brightness, seed * 1.72, seed, 5);
+  for (const [x, y, z, r, alpha, seed, brightness = 0.43, kind = 2] of trails)
+    puff(x, y, z, r, kind, alpha, brightness, kind === 4 ? time : seed * 1.72, seed, 5);
   for (const e of events) {
     const age = time - e.time;
-    if (age < 0 || age > 9.7) continue;
-    for (const { x, z } of e.points) {
-      if (Math.hypot(x - cam.x, z - cam.z) > Math.hypot(...half) / sin(cam.pitch) + 80) continue;
-      burst({
-        x,
-        y: e.y ?? heightAt(x, z) + 0.2,
-        z,
-        age: e.size ? age * 2.7 : age,
-        size: e.size ?? 3.3 * (e.power ?? 1),
-        seed: (e.time * 337 + Math.round(x + 12 * z)) % 32767,
-      });
+    if (age < 0 || age >= 25) continue;
+    for (const point of e.points) {
+      const { x, z } = point;
+      const y = e.y ?? heightAt(x, z) + 0.2;
+      if (!visible(cam.view, point, y, 60 + age * 3.4)) continue;
+      const size = e.size ?? 3.3 * (e.power ?? 1),
+        seed = (e.time * 337 + Math.round(x + 12 * z)) % 32767;
+      const life = e.size ? age * 2.7 : age;
+      if (life < 9.7) burst({ x, y, z, age: life, size, seed });
+      if (e.size || age < 0.19) continue;
+      // The tumbling head and its trailing stem advect along the same
+      // wind vector used by smokeBetween. No camera-ranked plume slots.
+      const k = size / 3.3;
+      const grow = 1 - exp(-age * 1.46);
+      const alpha = smoothstep(0.19, 1.39, age) * (1 - smoothstep(3, 25, age));
+      const lift = (4.86 * grow + 0.68 * age) * k * (1 + 0.16 * sin(seed));
+      for (let i = 0; i < 3; i++) {
+        const a = seed * 0.71 + i * 2.4;
+        const u = 1 - i * 0.34;
+        const radius = (1.34 + 5.97 * grow + 0.73 * age) * k * (0.74 + 0.26 * u) * (0.96 + 0.15 * cos(seed + 7 * i));
+        const d = (0.26 + 0.8 * u) * age;
+        puff(
+          x + 2.85 * d + cos(a) * radius * 0.27,
+          y + 0.78 + lift * u,
+          z + 1.35 * d + sin(a) * radius * 0.29,
+          radius,
+          4,
+          alpha * (0.39 + 0.38 * u),
+          i === 2 ? 0.46 : 0.04,
+          age,
+          seed + i * 179,
+          9,
+        );
+      }
     }
   }
   // FX Lab's continuous fire column. Keep smaller flames at the engine
@@ -259,7 +304,7 @@ export function plumePass(gl, keep, program, bind, noise, volume) {
     gl.vertexAttribDivisor(i, 1);
   }
   gl.bindVertexArray(null);
-  return (view, sprites, clock) => {
+  return (view, sprites, clock, depth) => {
     if (!sprites.length) return;
     gl.useProgram(program.program);
     gl.bindVertexArray(vao);
@@ -269,6 +314,8 @@ export function plumePass(gl, keep, program, bind, noise, volume) {
     gl.uniformMatrix3fv(program.uBasis, false, view.basis);
     gl.uniform2fv(program.uHalf, view.half);
     gl.uniform1f(program.uTime, clock);
+    bind(1, depth);
+    gl.uniform1i(program.uOpaque, 1);
     bind(2, noise);
     gl.uniform1i(program.uNoise, 2);
     gl.activeTexture(gl.TEXTURE3);

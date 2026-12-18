@@ -7,7 +7,7 @@ import { noiseMap, turbulence } from "./noise.js";
 import { hdrFormat, mulberry32 } from "./gl-utils.js";
 import { FULL_VS, linkPrograms, makeTex2D } from "./gl-utils.js";
 import { primitives, batch } from "./primitives.js";
-import { basis } from "./camera.js";
+import { basis, footprint, visible } from "./camera.js";
 import {
   meshVertex,
   PUFF_VS,
@@ -16,8 +16,10 @@ import {
   MATERIAL_INPUTS,
   OBJECT_FINISH,
   SPECULAR,
+  GLAZING,
   CONTACT,
 } from "./shaders.js";
+import { isFarm, crossing, farm } from "./crossroads.js";
 import { standingBuildings } from "./damage.js";
 import { groundFor } from "./navigation.js";
 import { damaged } from "./fieldworks.js";
@@ -46,8 +48,10 @@ uniform sampler2D uGround;
 uniform sampler2DShadow uShadow;
 uniform mat3 uSun;
 uniform vec3 uCenter;
-uniform float uSpan,uTime;
+uniform float uSpan,uShadowRange,uTime;
+uniform float uThermal,uMoving,uCombined;
 uniform vec4 uRoad[8];
+${GLAZING}
 out vec4 color;
 float hash(vec2 p){
  vec3 t=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
@@ -67,11 +71,12 @@ void main(){
  ${MATERIAL_INPUTS}
  float slope=dot(n,uSun[2]);
  vec3 sc=(vWorld-uCenter)*uSun;
- float bias=.011+uSpan*(.00046+.0008*(1.-slope));
- vec3 shadowUV=vec3(.5+.5*sc.xy/uSpan,.5-(sc.z+bias)/24000.);
+ float bias=.011+uShadowRange*(.00046+.0008*(1.-slope));
+ vec3 shadowUV=vec3(.5+.5*sc.xy/uShadowRange,.5-(sc.z+bias)/24000.);
  float shadow=0.;
  for(int j=-1;j<=1;j+=2)for(int i=-1;i<=1;i+=2)
    shadow+=.25*texture(uShadow,shadowUV+vec3(vec2(i,j)*.00031,0.));
+ shadow=mix(shadow,1.,smoothstep(.88,.996,max(abs(sc.x),abs(sc.y))/uShadowRange));
  float variation=noise(xz*.13)+.6*noise(xz*.51)+.38*noise(xz*2.);
  if(kind==21.){
     vec2 at=(xz+vec2(1096,1072))/vec2(8192,6144);
@@ -180,6 +185,29 @@ void main(){
     albedo=mix(albedo,vec3(.31,.27,.25)*(.25+.68*rough+.83*scree.b),crustBreak);
     n=normalize(n+vec3(scree.r-.5,0.,scree.g-.5)*crustBreak);
     ao*=1.-.33*scar;
+    if(uCombined>.5){
+      vec2 rel=xz-vec2(${crossing.x.toFixed(5)},${crossing.z.toFixed(5)});
+      mat2 rot=mat2(${Math.cos(crossing.yaw)},${Math.sin(crossing.yaw)},${-Math.sin(crossing.yaw)},${Math.cos(crossing.yaw)});
+      vec2 river=rot*rel;
+      if(abs(river.x)<16.&&abs(river.y)<112.){
+        float along=abs(river.y);
+        float bend=1.6*sin(.08*river.y)+.07*river.y;
+        float bank=abs(river.x-bend)+2.*(rough-.5)+.78*(scree.b-.5);
+        float mask=(1.-smoothstep(4.55,6.45,bank))*(1.-smoothstep(65.,108.,along));
+        vec3 ice=mix(vec3(.20,.35,.40),vec3(.69,.8,.83),smoothstep(.15,.83,rough*.73+variation*.12+.1*grain.r));
+        ice+=vec3(.13)*smoothstep(3.,6.,bank)+.05*scree;
+        albedo=mix(albedo,ice,mask*(1.-scar));
+      }
+      vec2 barn=xz-vec2(${farm.x.toFixed(4)},${farm.z.toFixed(4)});
+      vec2 floorUV=mat2(${farm.c},${farm.s},${-farm.s},${farm.c})*barn;
+      if(abs(floorUV.x)<${(farm.w * 0.5).toFixed(4)}&&abs(floorUV.y)<${(farm.d * 0.5).toFixed(4)}){
+        float plank=floor(floorUV.x*3.1);
+        float stain=noise(vec2(floorUV.x*54.,floorUV.y*1.7));
+        float seam=smoothstep(.02,.07,abs(fract(floorUV.x*3.1)-.5));
+        vec3 boards=vec3(.46,.345,.258)*(.5+.32*hash(vec2(plank,31.))+.4*stain)*(.65+.35*seam);
+        albedo=mix(albedo,boards,(1.-scar)*(.88+.12*grain.g));
+      }
+    }
     // Worn boards and muddy verges are part of the cut itself.
     vec2 local=xz-vec2(${sectors.F2.at[0]}.,${sectors.F2.at[1]}.);
     if(abs(local.x)<44.&&abs(local.y)<135.){
@@ -211,6 +239,9 @@ void main(){
       albedo=mix(albedo,mix(dirt,wood,timber)*wet,trench);
       ao*=1.-trench*(.09+.34*smoothstep(1.,1.61,abs(u)));
     }
+ }else if(mat==11.||mat==16.){
+    // Leave the glazing free of the paint, snow and mud finish.
+    albedo=base;
  }else if(uSpan<245.){
     float deck=0.,nearest=1e8;
     if(vehicle)for(int i=0;i<8;i++){
@@ -237,13 +268,20 @@ void main(){
  float lit=shadow*(1.-.155*cover);
  vec3 ambient=mix(vec3(.32,.31,.34),vec3(.49,.54,.665),n.y*.5+.5);
  vec3 rgb=albedo*(ambient*ao+vec3(1.298,1.143,.878)*max(dot(n,uSun[2]),0.)*lit);
+ bool glass=(mat==11.||mat==16.) && uThermal<.5;
+ if(glass)rgb=glazing(p,n,viewDir,base,lit,mat==16.);
  if(sheen>0.){
     ${SPECULAR("rgb")}
  }
  if(uSpan<650.) for(int i=0;i<4;i++){
     vec4 light=uFlash[i];
     vec3 d=light.xyz-p;
-    emit+=vec3(1.,.51,.18)*light.w/(1.+dot(d,d));
+    float bounce=1.;
+    if(glass && light.w>0.){
+      float sunward=max(0.,dot(reflect(-viewDir,n),d*inversesqrt(max(.001,dot(d,d)))));
+      bounce=.1+7.*pow(sunward,33.);
+    }
+    emit+=vec3(1.,.415,.116)*light.w*bounce/(1.3+dot(d,d));
  }
  rgb+=emit;
  rgb=mix(rgb,vec3(.66,.73,.79),smoothstep(80.,2900.,length(p-uCenter))*.22);
@@ -251,6 +289,14 @@ void main(){
  float haze=smoothstep(100.,1800.,max(border.x,border.y));
  float mist=noise(xz*.0023+uTime*.012)+.5*noise(xz*.008);
  rgb=mix(rgb,vec3(.57,.65,.71)+.11*mist,haze);
+ if(uThermal>.5){
+   float base=dot(rgb,vec3(.21,.72,.07));
+   float heat=max(max(emit.r,emit.g),emit.b);
+   float value=.06+.31*base+heat;
+   if(uMoving>.5 && (kind==0.||kind==1.||kind==6.||kind==12.||kind==15.||kind==2.||kind==9.))
+     value+=.53;
+   rgb=vec3(.84,.96,1.)*value+smoothstep(.68,1.,value)*vec3(.16,.04,0.);
+ }
  color=vec4(rgb,1.);
 }`;
 const finish = `#version 300 es
@@ -263,52 +309,7 @@ uniform vec2 uPx;
 ${CONTACT("24000.")}
 uniform vec2 pixel;
 uniform float time,signal,optical;
-uniform mat3 uBasis;
-uniform vec3 uCenter;
-uniform vec2 uHalf;
-uniform vec4 uPlumes[4];
-uniform highp sampler3D uVolume;
-// Integrate from the nearest solid surface towards the aircraft. A house
-// in front of a column of smoke hides the portion behind its roof.
-vec3 smoke(vec3 rgb,vec2 uv,float jitter){
- vec3 ray=uBasis[2];
- vec3 center=uCenter+uBasis*vec3((uv*2.-1.)*uHalf,0.);
- for(int i=0;i<4;i++){
-   vec4 plume=uPlumes[i];
-   float age=plume.w;
-   if(age<0.)break;
-   if(age<=1.7)continue;
-   float t=1.-exp(-age*1.75);
-   vec3 drift=vec3(age*2.85,1.+4.7*t+age*.61,age*1.35);
-   vec3 delta=plume.xyz+drift-center;
-   float r=2.+4.4*t+age*.33;
-   float depth=dot(delta,ray);
-   vec3 off=ray*depth-delta;
-   if(length(off)>r*1.8)continue;
-   float z=(.5-texture(uDepth,uv).r)*24000.;
-   // Match the optical depth over the same ray with wider intervals.
-   float stepSize=r*.198;
-   for(int j=0;j<16;j++){
-     float along=(float(j)+jitter-8.)*stepSize;
-     if(along+depth<z)continue;
-     vec3 q=off+ray*along;
-     q.xz-=vec2(.43,.17)*q.y;
-     float falloff=length(q*vec3(1.,.72,1.))/r;
-     if(falloff>1.68)continue;
-     vec3 uvw=(q+plume.xyz+vec3(0.,-.46*age,0.))*.053;
-     vec2 density=texture(uVolume,uvw).rg;
-     float grain=texture(uVolume,uvw*2.46).r;
-     float mass=clamp(.83-falloff+(density.x-.4)*.97+.39*(grain-.5),0.,1.);
-     float flame=exp(-age*3.48)*smoothstep(.12,.86,mass+.32*grain);
-     float light=.34+.72*density.y+.19*grain+dot(q,vec3(-.51,.35,-.24))/r;
-     vec3 soot=mix(vec3(.146,.125,.11),vec3(.76,.73,.695),.32+.54*(1.-mass))*light;
-     soot+=flame*vec3(6.,2.34,.34);
-     float opacity=mass*smoothstep(1.7,4.8,age)*(1.-smoothstep(4.,24.,age))*.24;
-     rgb=mix(rgb,soot,1.-pow(1.-opacity,1.375));
-   }
- }
- return rgb;
-}
+uniform vec3 uWeather;
 out vec4 color;
 float grain(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
 void main(){
@@ -339,7 +340,7 @@ void main(){
    rgb=mix(rgb,soft/11.,detail*(.23+.6*blur))+min(glow,vec3(19.,12.,6.))*.038;
    rgb*=1.-occ;
  }
- if(uPlumes[0].w>=1.7)rgb=smoke(rgb,uv,g);
+
  vec2 p=uv-.5;
  rgb=(rgb-.42)*1.115+.42;
  rgb*=1.-.51*dot(p,p);
@@ -354,6 +355,22 @@ void main(){
    rgb=mix(rgb,low/6.,optical*.16);
    rgb=mix(rgb,vec3(.69,.75,.80),optical*.043)+(g-.5)*optical*.032;
  }
+ if(uWeather.z<.5){
+   rgb*=mix(vec3(.44,.55,.77),vec3(1.),uWeather.y);
+   rgb+=max(vec3(0.),rgb-.52)*.36*(1.-uWeather.y);
+ }
+ float storm=uWeather.x*(1.-smoothstep(.45,1.3,uMetres));
+ if(storm>.001){
+   rgb=mix(rgb,vec3(.78,.83,.88),.17*storm);
+   for(int i=0;i<3;i++){
+     float layer=float(i);
+     vec2 cell=gl_FragCoord.xy/(19.+layer*14.)-time*vec2(4.+layer,-2.1-.6*layer);
+     vec2 center=vec2(grain(floor(cell)),grain(floor(cell)+19.71))*.7+.15;
+     vec2 delta=fract(cell)-center;
+     float flake=length(vec2(delta.x-.45*delta.y,delta.y*2.+delta.x));
+     rgb+=vec3(.31*storm*(1.-smoothstep(.01,.105,flake)));
+   }
+ }
  // Compress bright cores without clipping the orange penumbra to white.
  vec3 high=max(vec3(0.),rgb-.85);
  color=vec4(min(rgb,vec3(.85))+.15*(1.-exp(-high/.23)),1.);
@@ -361,9 +378,9 @@ void main(){
 
 // Cache small rim clods and stubble with the near forest. Sample the live
 // ground so a later impact cannot leave clumps suspended over the new pit.
-function rimDetails(group, cam, craters, floor) {
+function rimDetails(group, cam, craters, floor, range) {
   for (const [x, z, r] of craters) {
-    if (Math.abs(x - cam.x) > 210 || Math.abs(z - cam.z) > 210) continue;
+    if (Math.abs(x - cam.x) > range || Math.abs(z - cam.z) > range) continue;
     const random = mulberry32(Math.floor(x * 781 + z * 573));
     for (let i = 0; i < 42; i++) {
       const angle = i * 2.39 + random(),
@@ -405,37 +422,35 @@ function rimDetails(group, cam, craters, floor) {
     }
   }
 }
+// Cache an expanded projected rectangle. Its margin covers motion within
+// the cell, tilt and azimuth buckets, tree crowns and off-screen casters.
 function details(trees, cam, craters, floor) {
   const { sin, cos } = Math;
   const group = batch();
-  if (cam.span < 193) rimDetails(group, cam, craters, floor);
-  const range = cam.span * (cam.ratio * 0.5 + 1.1) + 85;
-  const nearby = [];
-  for (const tree of trees) {
-    const d = Math.hypot(tree[0] - cam.x, tree[2] - cam.z);
-    if (d < range) nearby.push({ d, tree });
-  }
-  nearby.sort((a, b) => a.d - b.d);
-  for (const [
-    i,
-    {
-      d,
-      tree: [x, y, z, h],
-    },
-  ] of nearby.entries()) {
+  const bucket = { span: Math.ceil(cam.span / 10) * 10, ratio: cam.ratio, pitch: Math.floor(cam.pitch * 16) / 16 };
+  const range = footprint(bucket, 185, 20) + 84;
+  if (cam.span < 193) rimDetails(group, cam, craters, floor, range);
+  const view = cam.view;
+  for (const [x, y, z, h] of trees) {
+    const d = Math.hypot(x - cam.x, z - cam.z);
+    if (d > range) continue;
+    const pad = 64 + 2.4 * h + 0.19 * d + 0.063 * Math.abs(y - view.center[1]);
+    if (!visible(view, { x, z }, y + h * 0.5, pad)) continue;
+    // Orthographic scale is independent of the distance to the reticle.
+    const pixels = (h * Math.min(960, cam.height)) / bucket.span;
     // Vary the transition per tree. The final band uses exactly the
     // same crown and snow cap as the cached overview.
     const blend = 0.5 + 0.5 * sin(x * 31 + z * 13);
-    if (cam.span >= 310 + blend * 95) {
+    if (bucket.span >= 310 + blend * 95) {
       distantPine(group, x, y, z, h);
       continue;
     }
-    if (i < 140 && d < 150 + blend * 34 && cam.span < 166 + blend * 54) {
+    if (pixels > 60 + blend * 23 && bucket.span < 166 + blend * 54) {
       pine(group.add, mulberry32((x * 313 + z * 681) | 0), () => y, x, z, h);
       group.add("cone", x, y + h * 0.54, z, h * 0.23, h * 0.74, h * 0.25, 0x243b36);
       continue;
     }
-    if (d < 304 + blend * 62 && cam.span < 248 + blend * 78) {
+    if (pixels > 21 + blend * 7 && bucket.span < 248 + blend * 78) {
       group.add("cone", x, y + h * 0.54, z, h * 0.39, h * 0.91, h * 0.39, 0x293d39);
       for (let j = 0; j < 25; j++) {
         const a = j * 2.39 + z,
@@ -484,7 +499,7 @@ function details(trees, cam, craters, floor) {
 const whole = { x: 3000, z: 2000, radius: Infinity };
 function windowFor(cam, region) {
   if (cam.span >= 1200) return whole;
-  const need = Math.hypot(cam.span * cam.ratio * 0.5, (cam.span * 0.5 + 185) / Math.sin(cam.pitch)) + 64;
+  const need = footprint(cam, 185, 24) + 64;
   if (
     region &&
     region !== whole &&
@@ -641,13 +656,23 @@ export function aerial(gl) {
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
     }
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error("Drone framebuffer");
+    // Share HDR colour with a second framebuffer. Its missing depth attachment
+    // lets the transparent pass read the original depth texture without feedback.
+    const haze = color && gl.createFramebuffer();
+    if (haze) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, haze);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error("Smoke framebuffer");
+    }
     return {
       fbo,
+      haze,
       color,
       depth,
       w,
       h,
       dispose() {
+        if (haze) gl.deleteFramebuffer(haze);
         gl.deleteFramebuffer(fbo);
         gl.deleteTexture(depth);
         if (color) gl.deleteTexture(color);
@@ -666,7 +691,8 @@ export function aerial(gl) {
       frame = target(w, h);
     }
     const view = cam.view,
-      range = Math.max(26, Math.hypot(...view.half) * 1.24);
+      range = Math.max(26, Math.hypot(...view.half) * 1.24),
+      shadowRange = Math.max(range, footprint(cam, Math.min(45, cam.span * 0.16)) * 1.13);
     const event = dynamic.impacts.at(-1) ?? null;
     const next = windowFor(cam, area);
     const change = event !== lastImpact;
@@ -698,7 +724,11 @@ export function aerial(gl) {
       fallUntil = fallen.length ? Math.max(...fallen.map((f) => f.start + 0.8 * Math.sqrt(f.tree[3]))) : 0;
       if (!fallUntil) timber.upload({});
       ruins.upload(groundField.damage.scraps, gl.STATIC_DRAW);
-      buildings = standingBuildings(land, groundField.damage);
+      const farm = groundField.combined && land.lots.find((p) => isFarm(p[4]))?.[4];
+      buildings = standingBuildings(
+        land,
+        farm ? { broken: new Set([...groundField.damage.broken, farm]) } : groundField.damage,
+      );
       defences = damaged(land.cover, dynamic.impacts, groundField.height);
     }
     if (area !== next || change) {
@@ -727,7 +757,11 @@ export function aerial(gl) {
       const key = [
         Math.round(cam.x / 22),
         Math.round(cam.z / 22),
-        Math.ceil(cam.span / 20),
+        Math.round(cam.view.center[1] / 20),
+        Math.ceil(cam.span / 10),
+        Math.floor(cam.pitch * 16),
+        Math.round(cam.yaw * 8),
+        cam.height,
         cam.span < 193,
         cam.span < 193 ? dynamic.impacts.length : 0,
         cam.ratio,
@@ -759,7 +793,11 @@ export function aerial(gl) {
       if (dst.color) {
         gl.uniformMatrix3fv(p.uSun, false, sun);
         gl.uniform1f(p.uSpan, range);
+        gl.uniform1f(p.uShadowRange, shadowRange);
         gl.uniform1f(p.uTime, time);
+        gl.uniform1f(p.uThermal, cam.thermal && !cam.offline && cam.span < 650 ? 1 : 0);
+        gl.uniform1f(p.uMoving, 0);
+        gl.uniform1f(p.uCombined, groundField.combined ? 1 : 0);
         gl.uniform4fv(p.uRoad, nearbyRoads(cam.x, cam.z));
         bind(0, texture);
         gl.uniform1i(p.uGround, 0);
@@ -788,6 +826,7 @@ export function aerial(gl) {
         trees.draw();
         timber.draw();
       }
+      if (dst.color) gl.uniform1f(p.uMoving, 1);
       if (!cacheMap || onlyMoving) moving.draw();
     }
     // A stationary tactical camera can reuse the static colour and depth.
@@ -798,7 +837,7 @@ export function aerial(gl) {
     if (cacheMap) {
       if (cachedView !== mapView) {
         backdrop ??= target(w, h);
-        scene(shadow, sunMap, sun, [range, range]);
+        scene(shadow, sunMap, sun, [shadowRange, shadowRange]);
         scene(field, backdrop, view.basis, view.half);
         cachedView = mapView;
       }
@@ -808,10 +847,12 @@ export function aerial(gl) {
       scene(field, frame, view.basis, view.half, true);
     } else {
       cachedView = null;
-      scene(shadow, sunMap, sun, [range, range]);
+      scene(shadow, sunMap, sun, [shadowRange, shadowRange]);
       scene(field, frame, view.basis, view.half);
     }
-    drawPlumes(view, dynamic.sprites, dynamic.clock);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame.haze);
+    gl.disable(gl.DEPTH_TEST);
+    drawPlumes(view, dynamic.sprites, dynamic.clock, frame.depth);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindVertexArray(null);
     gl.disable(gl.DEPTH_TEST);
@@ -823,12 +864,13 @@ export function aerial(gl) {
     gl.uniform1f(post.uMetres, cam.span / h);
     gl.uniform2f(post.uPx, 1 / w, 1 / h);
     gl.uniform2f(post.pixel, 1 / w, 1 / h);
-    gl.uniform1i(post.uVolume, 3);
-    gl.uniform4fv(post.uPlumes, dynamic.plumes);
-    gl.uniform3fv(post.uCenter, view.center);
-    gl.uniformMatrix3fv(post.uBasis, false, view.basis);
-    gl.uniform2fv(post.uHalf, view.half);
-    gl.uniform1f(post.time, time);
+    gl.uniform1f(post.time, dynamic.snow ? dynamic.clock : time);
+    gl.uniform3f(
+      post.uWeather,
+      dynamic.snow ?? 0,
+      dynamic.light ?? 1,
+      cam.thermal && !cam.offline && cam.span < 650 ? 1 : 0,
+    );
     gl.uniform1f(post.signal, cam.signal);
     gl.uniform1f(post.optical, Math.min(1, Math.log2(cam.magnification) / 4));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

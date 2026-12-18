@@ -1,3 +1,4 @@
+import { farmParts, isFarm } from "./crossroads.js";
 import { surface, debris } from "./damage.js";
 import { height, worldGeometry } from "./landscape.js";
 import { convoyPoint, distance } from "./routes.js";
@@ -87,6 +88,13 @@ export class Ground {
     this.refresh();
     this.parked = new Map();
   }
+  configure(combined) {
+    this.combined = combined;
+    this.rooms = farmParts(this.height);
+    this.farmLost = [...this.damage.broken].some(isFarm);
+    this.tiles.clear();
+    this.lastKey = null;
+  }
   refresh() {
     if (this.version === this.impacts.length) return;
     // Damage is append-only. A new blast can scatter rubble or fell a tree
@@ -102,6 +110,16 @@ export class Ground {
     this.lastKey = null;
     this.height = surface(this.impacts.flatMap((hit) => hit.points));
     this.damage = debris(this.impacts, this.height);
+    if (this.combined) this.farmLost = [...this.damage.broken].some(isFarm);
+    this.rubble = new Map();
+    for (const h of this.damage.blocks) {
+      for (let x = floor((h.x - 5) / size); x <= floor((h.x + 5) / size); x++)
+        for (let z = floor((h.z - 5) / size); z <= floor((h.z + 5) / size); z++) {
+          const k = key(x, z);
+          if (!this.rubble.has(k)) this.rubble.set(k, []);
+          this.rubble.get(k).push(h);
+        }
+    }
   }
   wreck(w) {
     this.wrecks.push({
@@ -118,7 +136,7 @@ export class Ground {
   foot(x, z) {
     const y = this.height(x, z),
       h = this.top(x, z);
-    return h > y && h < y + 0.37 ? h : y;
+    return h > y && h < y + (this.combined ? 0.56 : 0.37) ? h : y;
   }
   park(g) {
     const hulls = [];
@@ -153,13 +171,26 @@ export class Ground {
     const walk = new Uint8Array(n * n),
       tops = new Float32Array(n * n);
     const shapes = [...(objects().get(k) ?? [])];
+    if (this.combined && !this.farmLost) {
+      for (const h of this.rooms)
+        if (
+          abs(h.x - a - size / 2) < size / 2 + 12 &&
+          abs(h.z - b - size / 2) < size / 2 + 12 &&
+          h.top - h.h < this.height(h.x, h.z) + 1.85
+        )
+          shapes.push(h);
+    }
+    for (const wall of this.combined?.works ?? [])
+      if (!wall.broken && abs(wall.x - a - size / 2) < size / 2 + 4 && abs(wall.z - b - size / 2) < size / 2 + 4)
+        shapes.push(wall);
     for (const hulls of this.parked.values())
       for (const h of hulls)
         if (abs(h.x - a - size / 2) < size / 2 + 5 && abs(h.z - b - size / 2) < size / 2 + 5) shapes.push(h);
-    for (const h of [...this.damage.blocks, ...this.wrecks])
+    for (const h of this.rubble.get(k) ?? []) shapes.push(h);
+    for (const h of this.wrecks)
       if (abs(h.x - a - size / 2) < size / 2 + 5 && abs(h.z - b - size / 2) < size / 2 + 5) shapes.push(h);
     for (const o of shapes) {
-      if (o.house && this.damage.broken.has(o.house)) continue;
+      if (o.house && (this.damage.broken.has(o.house) || (this.combined && isFarm(o.house)))) continue;
       if (
         o.radius &&
         this.impacts.some((hit) =>
@@ -167,6 +198,8 @@ export class Ground {
         )
       )
         continue;
+      const hard =
+        !(o.type === "rubble" || o.type === "log") || o.top > this.height(o.x, o.z) + (this.combined ? 0.55 : 0.36);
       const dx = o.w * abs(o.c) + o.d * abs(o.s) + 0.65,
         dz = o.w * abs(o.s) + o.d * abs(o.c) + 0.65;
       const i0 = max(0, floor((o.x - a - dx) / step)),
@@ -179,8 +212,7 @@ export class Ground {
             v = b + (j + 0.5) * step - o.z;
           const outside = max(abs(u * o.c + v * o.s) - o.w, abs(v * o.c - u * o.s) - o.d);
           const pos = j * n + i;
-          if (outside < 0.38 && (!(o.type === "rubble" || o.type === "log") || o.top > this.height(o.x, o.z) + 0.36))
-            walk[pos] = 1;
+          if (outside < 0.38 && hard) walk[pos] = 1;
           if (outside < 0.14) tops[pos] = max(tops[pos], o.top);
         }
     }

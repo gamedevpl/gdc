@@ -1,4 +1,6 @@
-import { missions, lastImpact, gunship } from "./ordnance.js";
+import { locate } from "./positions.js";
+import { missions, lastImpact, gunship, fixedWing } from "./ordnance.js";
+import { airbornePose } from "./flight-path.js";
 import { focus } from "./dispatch-view.js";
 import { smoothstep } from "./gl-utils.js";
 
@@ -53,6 +55,12 @@ export function watch(state, wall) {
     } else if (hit) {
       const p = hit.points[0];
       drone.fly([p.x, p.z], 49);
+    } else if (op.combined && contact) {
+      const helper = contact.members.findIndex((m) => m.tending === op.time);
+      const runner = contact.members.findIndex((m) => m.lowUntil > now || m.signalAt === op.time);
+      const a = locate(contact, helper >= 0 ? helper : runner >= 0 ? runner : 0, now);
+      if (a?.ready && (helper >= 0 || runner >= 0)) drone.fly([a.x, a.z], helper >= 0 ? 14 : 22);
+      else focus(op, drone, key, true);
     } else focus(op, drone, key, true);
     if (drone.flight) drone.flight.observe = true;
   }
@@ -60,11 +68,14 @@ export function watch(state, wall) {
   const j = d.job;
   let x = j.x,
     z = j.z;
-  if (j.kind === "heli") {
+  if (j.kind === "heli" || j.kind === "air") {
+    const jet = j.kind === "air";
     const t = now - j.at,
-      p = gunship(j, t),
-      weight = 0.86 - 0.53 * smoothstep(-4.3, -0.65, t) + 0.25 * Math.sin(Math.PI * smoothstep(1, 6, t));
-    const offset = p.h / Math.tan(drone.pitch);
+      p = airbornePose(j, jet ? fixedWing(j, now) : gunship(j, t)),
+      weight = jet
+        ? 0.87 * (1 - smoothstep(-3.2, -0.25, t))
+        : 0.86 - 0.53 * smoothstep(-4.3, -0.65, t) + 0.25 * Math.sin(Math.PI * smoothstep(1, 6, t));
+    const offset = (p.y - (drone.floor?.(p.x, p.z) ?? p.y - p.h)) / Math.tan(drone.pitch);
     x += (p.x - x - offset * Math.sin(drone.yaw)) * weight;
     z += (p.z - z - offset * Math.cos(drone.yaw)) * weight;
   }

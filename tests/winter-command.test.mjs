@@ -1,10 +1,25 @@
+import { linkCamera, feedPins, tune, downlink } from "../docs/src/entries/winter-command/observers.js";
+import { footprint, visible as inFrame } from "../docs/src/entries/winter-command/camera.js";
+import { gunship, fixedWing, fallTime } from "../docs/src/entries/winter-command/ordnance.js";
+import { airbornePose, hardpoint, fallingBomb, rack } from "../docs/src/entries/winter-command/flight-path.js";
+import { playTo, simulate, checkpoint, restore } from "../docs/src/entries/winter-command/replay.js";
+import { canOrder, fieldTick, winch } from "../docs/src/entries/winter-command/theatre.js";
+import { arrivalPlanner, predict } from "../docs/src/entries/winter-command/arrival-planner.js";
+import { farm, farmPoint, crossing, crossingHold } from "../docs/src/entries/winter-command/crossroads.js";
+import { batch, primitives } from "../docs/src/entries/winter-command/primitives.js";
+import { drawStrike } from "../docs/src/entries/winter-command/strike-aircraft.js";
+import { airCombat } from "../docs/src/entries/winter-command/air-cavalry.js";
+import { drawBattery } from "../docs/src/entries/winter-command/launchers.js";
+import { chassis, runningGear, truck } from "../docs/src/entries/winter-command/motor-pool.js";
+import { flyPast } from "../docs/src/entries/winter-command/audio.js";
+import { flightLimit } from "../docs/src/entries/winter-command/wreckage.js";
 import { flights } from "../docs/src/entries/winter-command/support.js";
 import { arc, liftAt } from "../docs/src/entries/winter-command/assault.js";
 import { report, focus, spottedColumn } from "../docs/src/entries/winter-command/dispatch-view.js";
 import { Ground, groundFor, walkTo, clear } from "../docs/src/entries/winter-command/navigation.js";
 import { resolution } from "../docs/src/entries/winter-command/resolution.js";
 import { worldGeometry, height, relief } from "../docs/src/entries/winter-command/landscape.js";
-import { observe, intel } from "../docs/src/entries/winter-command/intelligence.js";
+import { observe, intel, confirmedLock } from "../docs/src/entries/winter-command/intelligence.js";
 import { obstruction, muzzle, smokeBetween, shielded } from "../docs/src/entries/winter-command/sight.js";
 import { artillery, visible } from "../docs/src/entries/winter-command/contact-fire.js";
 import { rally } from "../docs/src/entries/winter-command/posts.js";
@@ -620,14 +635,17 @@ test("blast sprites share a paused clock, cool, cast a shadow and leave persiste
     kinds.add(blast.sprites[i + 4]);
     if (i) assert.ok(blast.sprites[i + 10] >= blast.sprites[i - 1]);
   }
-  assert.deepEqual(kinds, new Set([0, 1, 2, 3]));
+  assert.ok(frame(0.05).sprites.some((n, i) => i % 11 === 4 && n === 0));
+  assert.deepEqual(kinds, new Set([1, 2, 3, 4]));
   assert.ok(blast.lights[3] > 0);
   const smoke = frame(3.5);
   assert.ok(smoke.shadows[3] > 0);
   assert.ok(smoke.sprites.length > 0);
   assert.equal(smoke.lights[3], 0);
   const late = frame(12);
-  assert.equal(late.sprites.length, 0);
+  assert.ok(late.sprites.length);
+  for (let i = 4; i < late.sprites.length; i += 11) assert.equal(late.sprites[i], 4);
+  assert.equal(frame(25).sprites.length, 0);
   assert.equal(late.shadows[3], 0);
   assert.deepEqual(late.marks, blast.marks);
 });
@@ -2018,4 +2036,360 @@ test("under fire, a runner finds real shelter and a teammate stops to fire witho
     op.advance(0.03);
   }
   assert.ok(shelter && cover && withheld);
+});
+
+test("combined arms: field orders, jamming and smoke affect the battlefield", () => {
+  const op = new Operation({ combined: true });
+  assert.equal(op.command("dig", "G5"), false);
+  op.command("start");
+  op.advance(345);
+  const field = groundFor(op.impacts);
+  assert.ok(op.command("screen", "F2"));
+  assert.ok(!op.command("screen", "G5"));
+  assert.ok(canOrder(op, "dig", "G5"));
+  assert.ok(op.command("dig", "G5"));
+  assert.ok(op.command("jam", "G5"));
+  op.incoming = { red: true, kind: "air", key: "G5", x: 3220, z: 2010, at: 349, points: [] };
+  op.advance(4);
+  assert.equal(op.incoming, null);
+  assert.equal(op.combined.stats.intercepts, 1);
+  assert.ok(op.storm.exits.some((e) => e.screened));
+  const [x, z] = sectors.F2.at;
+  const y = field.height(x, z) + 1;
+  assert.ok(smokeBetween([x - 33, y, z], [x, y, z], field));
+  op.advance(8);
+  assert.equal(op.combined.mines.length, 5);
+  const wall = op.combined.works[0];
+  assert.ok(field.blocked(wall.x, wall.z));
+  artillery(op, "G5", wall);
+  op.advance(1);
+  assert.ok(wall.broken);
+  op.advance(22);
+  assert.equal(op.combined.smoke.length, 0);
+});
+test("combined arms: the G5 farmhouse has doorways and a strike closes the crossing", () => {
+  const op = new Operation({ combined: true }),
+    field = groundFor(op.impacts);
+  const [x, z] = farmPoint(0, 0);
+  assert.equal(field.blocked(x, z), false);
+  assert.ok(field.blocked(...farmPoint(farm.w / 2, farm.d * 0.32)));
+  assert.equal(field.blocked(...farmPoint(farm.w / 2, 0)), false);
+  op.command("start");
+  artillery(op, "G5", { x, z });
+  artillery(op, "G5", crossing);
+  fieldTick(op, field, artillery);
+  assert.ok(field.farmLost);
+  assert.ok(op.combined.burns.some((b) => b.x === x));
+  const g = {
+    to: "G5",
+    position: 100,
+    strength: 1,
+    drive: { to: "G5", at: 100, frames: [[{ ...crossing, x: crossing.x + 20 }]] },
+  };
+  assert.ok(crossingHold(op, g));
+  assert.equal(op.combined.bridgeUntil, 36);
+  g.role = "truck";
+  assert.ok(crossingHold(op, g));
+  assert.equal(op.combined.bridgeUntil, 9);
+  op.time = 9;
+  assert.equal(crossingHold(op, g), false);
+});
+test("combined arms: suspension, near misses, wall collision and recovery depend on geometry", () => {
+  const p = { x: 0, z: 0, yaw: 0, speed: 5 };
+  const tilt = chassis(p, (x, z) => 0.16 * z + (x > 2 && z > 0 ? 0.31 : 0));
+  assert.equal(Object.keys(tilt.hubs).length, 8);
+  assert.ok(tilt.tilt > 0.1 && tilt.hubs["2.18:1"] > 0.05);
+  const steering = runningGear([p, { ...p, x: 1, yaw: 0.22 }], 0.4);
+  assert.ok(steering.steer > 0);
+  const shot = { pos: [-10, 1, 1], to: [10, 1, 1], flight: 0.1, age: 0.05 };
+  const view = { center: [0, 0, 0], half: [20, 10] };
+  assert.deepEqual(flyPast(shot, view), [0, 1, 1]);
+  assert.equal(flyPast(shot, { ...view, half: [500, 300] }), undefined);
+  assert.ok(
+    flightLimit(
+      { startX: 0, startZ: 0, y: 1, up: 2, speed: 10, angle: 0 },
+      { height: () => 0, top: (x) => (x > 3 ? 5 : 0) },
+      0.8,
+    ) < 0.4,
+  );
+  const parked = (x) => ({
+    to: "G5",
+    position: 30,
+    members: [],
+    drive: { at: 30, to: "G5", frames: [[{ x, z: 0, yaw: 0 }]] },
+  });
+  const op = new Operation({ combined: true }),
+    hull = parked(10);
+  assert.equal(winch(op, { blocked: () => true }, parked(30), hull, 0), false);
+  assert.ok(winch(op, { blocked: () => false }, parked(30), hull, 0));
+  assert.equal(convoyPoint(hull, 1).x, 11.6);
+});
+test("combined arms: live worker routes and replay agree through a full battle", () => {
+  const op = new Operation({ combined: true });
+  op.command("start");
+  op.advance(345);
+  for (const role of ["tank", "truck"]) assert.ok(op.command("add", "G5", role));
+  assert.ok(!op.command("add", "F2", "truck"));
+  op.command("screen", "F2");
+  op.command("dig", "G5");
+  op.command("rockets", "F2", { x: 2589, z: 783 });
+  op.command("objective", "F2", "push");
+  for (const key of ["G4", "H2", "I7"]) op.command("objective", key, "hold");
+  for (const key of ["G5", "F2"]) op.command("add", key, "support");
+  const planner = arrivalPlanner(() => ({
+    postMessage(msg) {
+      this.onmessage({ data: predict(restore(structuredClone(msg)).op) });
+    },
+    terminate() {},
+  }));
+  let snowfall = 0;
+  const stages = new Set();
+  while (!op.finished) {
+    planner.prepare(op, groundFor(op.impacts));
+    op.advance(0.25);
+    op.advance(0.75);
+    snowfall = Math.max(snowfall, op.combined.snow);
+    if (op.combined.operation) stages.add(op.combined.operation.stage);
+  }
+  assert.ok(planner.used(op) > 0);
+  assert.ok(snowfall === 1 && op.combined.light < 0.4);
+  assert.ok(stages.has("attack") && stages.has("reserve"));
+  assert.ok(op.combined.tracks.length > 100);
+  const stats = op.combined.stats;
+  assert.ok(stats.wounded && stats.treated && stats.crawls && stats.regroups);
+  assert.ok(stats.deliveries && stats.repairs && stats.mineHits);
+  const actions = op.combined.actions;
+  const snapshot = structuredClone(checkpoint(simulate(actions, 840)));
+  const { op: r, cursor } = restore(snapshot);
+  playTo(r, actions, cursor, 900);
+  assert.deepEqual(r.combined.history, op.combined.history);
+  assert.deepEqual(r.combined.stats, stats);
+  assert.deepEqual(r.wrecks, op.wrecks);
+  assert.equal(r.phase, op.phase);
+  assert.equal(op.phase, "won");
+});
+
+test("Q/E and tilt rotate the gimbal at a stationary aircraft above sloping ground", () => {
+  for (const escape of [0, 1]) {
+    const cam = new Drone({});
+    cam.fly([3050, 2000], 52);
+    cam.step(2, 0);
+    cam.floor = (x, z) => 0.16 * (x - 3000) + 0.07 * (z - 2000);
+    cam.escape = cam.lift = cam.previousEscape = escape;
+    const eye = cam.aircraft,
+      level = cam.view.center[1] + cam.altitude,
+      x = cam.x;
+    cam.key({ code: "KeyE" });
+    for (let i = 0; i < 30; i++) cam.step(1 / 60, 0);
+    cam.clear();
+    assert.ok(cam.x > x && cam.x - x < cam.span * 0.5);
+    cam.drag(15, 24, 1200, 800, true);
+    assert.ok(distance(cam.aircraft, eye) < 0.001);
+    assert.ok(Math.abs(level - cam.view.center[1] - cam.altitude) < 0.001);
+    cam.home(true);
+    cam.drag(-100, 0, 1200, 800, true);
+    assert.deepEqual([cam.x, cam.z], [3000, 2000]);
+  }
+});
+
+test("oblique footprint contains the far corner and elevated objects in portrait and landscape", () => {
+  const cam = new Drone({});
+  for (const width of [400, 1260, 2250]) {
+    cam.resize(width, 900);
+    cam.fly([3000, 2000], 405);
+    cam.step(2, 0);
+    cam.basePitch = 0.42;
+    cam.lift = 1;
+    for (const yaw of [-1.6, 0.38, 1.91]) {
+      cam.yaw = yaw;
+      for (const dy of [-165, 0, 175]) {
+        const along = (cam.span * 0.499 + dy * Math.cos(cam.pitch)) / Math.sin(cam.pitch);
+        const side = cam.span * cam.ratio * 0.499;
+        const x = cam.x + side * Math.cos(yaw) + along * Math.sin(yaw);
+        const z = cam.z - side * Math.sin(yaw) + along * Math.cos(yaw);
+        assert.ok(inFrame(cam.view, { x, z }, cam.view.center[1] + dy));
+        assert.ok(Math.hypot(x - cam.x, z - cam.z) < footprint(cam));
+      }
+    }
+  }
+});
+
+test("a lost sector feed can be left for the staff map and another live camera without skipping replacement time", () => {
+  const op = new Operation({ combined: true }),
+    cam = new Drone({});
+  op.command("start");
+  op.orders.F2.owner = op.orders.G5.owner = "blue";
+  cam.fly(sectors.F2.at, 44);
+  cam.step(2, 0);
+  linkCamera(cam, op);
+  assert.equal(cam.channel, "F2");
+  const first = [cam.x, cam.z];
+  cam.replace();
+  downlink(cam, op);
+  const wait = cam.inbound;
+  cam.home(true);
+  linkCamera(cam, op);
+  assert.equal(cam.channel, "MAP");
+  assert.equal(cam.inbound, 0);
+  assert.equal(feedPins(cam, op).find((p) => p.key === "F2").wait, wait);
+  tune(cam, "G5");
+  cam.step(2, 0);
+  linkCamera(cam, op);
+  assert.equal(cam.channel, "G5");
+  assert.equal(cam.offline, 0);
+  op.time += 3;
+  tune(cam, "F2");
+  cam.step(2, 0);
+  linkCamera(cam, op);
+  assert.deepEqual([cam.x, cam.z], first);
+  assert.equal(cam.span, 44);
+  assert.equal(cam.offline, wait - 3);
+  op.time += wait - 3;
+  linkCamera(cam, op);
+  assert.equal(cam.offline, 0);
+  assert.equal(cam.signal, 1);
+});
+
+test("scout supplies a separate live feed and detects a silent launcher only in its patrol circle", () => {
+  const op = new Operation({ combined: true }),
+    cam = new Drone({});
+  op.command("start");
+  const [x, z] = sectors.G5.at;
+  op.storm.sites = [
+    { x, z, destroyed: null },
+    { x: x + 260, z, destroyed: null },
+  ];
+  cam.fly([x, z], 80);
+  cam.step(2, 0);
+  assert.ok(op.command("scout", "G5", { x, z }));
+  const read = () => {
+    linkCamera(cam, op);
+    observe(cam, op);
+    return cam.scanned.filter((c) => c.site).length;
+  };
+  assert.equal(read(), 0);
+  assert.equal(cam.channel, "HQ");
+  cam.home(true);
+  assert.equal(confirmedLock(cam, op, [x, z]), undefined);
+  op.advance(7);
+  assert.equal(read(), 1);
+  assert.ok(confirmedLock(cam, op, [x, z])?.site);
+  cam.fly([x, z], 80);
+  cam.step(2, 0);
+  linkCamera(cam, op);
+  assert.equal(cam.channel, "ISR");
+  assert.equal(op.command("abort", "G5", "scout"), true);
+  assert.equal(read(), 0);
+  assert.equal(cam.channel, "HQ");
+});
+
+test("gunship velocity follows its nose throughout both runs and the bank", () => {
+  for (const red of [true, false]) {
+    const job = { x: 1700, z: 2400, red };
+    for (let t = -8; t < 10; t += 0.037) {
+      const p = gunship(job, t),
+        q = gunship(job, t + 0.001);
+      const forward = ((q.x - p.x) * Math.cos(p.yaw) - (q.z - p.z) * Math.sin(p.yaw)) / 0.001;
+      assert.ok(Math.abs(forward - 27) < 0.001);
+    }
+  }
+});
+
+test("bombs fall from the moving racks to scheduled hits and recall leaves released stores live", () => {
+  const op = new Operation({ combined: true });
+  op.command("start");
+  assert.ok(op.command("air", "F2", { x: 2600, z: 778 }));
+  const job = op.air;
+  for (const [i, p] of job.points.entries()) {
+    const end = job.at + i,
+      start = end - fallTime,
+      pose = airbornePose(job, fixedWing(job, start));
+    assert.deepEqual(fallingBomb(job, i, start, height).pos, hardpoint(pose)(...rack(i)));
+    const [x, y, z] = fallingBomb(job, i, end, height).pos;
+    assert.ok(Math.hypot(x - p.x, z - p.z, y - height(x, z) - 0.15) < 1e-6);
+  }
+  op.advance(14.55);
+  assert.ok(op.command("abort", "F2", "air"));
+  assert.equal(op.air.points.length, 2);
+  op.advance(6);
+  assert.equal(op.impacts.filter((e) => e.source === "air").length, 2);
+  assert.equal(op.air, null);
+});
+
+test("all visible impacts retain drifting smoke across a camera cell change", () => {
+  const op = new Operation(),
+    cam = new Drone({});
+  cam.fly([2600, 780], 140);
+  cam.step(2, 0);
+  op.impacts = Array.from({ length: 9 }, (_, i) => ({
+    time: i * 0.15,
+    key: "F2",
+    points: [{ x: 2550 + i * 10, z: 776 }],
+  }));
+  op.time = 8;
+  const clouds = () => {
+    const s = forces(op, cam, columns(op)).sprites,
+      ids = new Set();
+    for (let i = 0; i < s.length; i += 11) if (s[i + 4] === 4) ids.add(s[i + 8]);
+    return ids;
+  };
+  const before = clouds();
+  assert.equal(before.size, 27);
+  cam.x += 23;
+  assert.deepEqual(clouds(), before);
+});
+
+function materialCount(stream, kind) {
+  let count = 0;
+  for (let i = 15; i < stream.length; i += 16) if (Math.floor(stream[i]) === kind) count++;
+  return count;
+}
+
+test("flat glass belongs to cab and house windows and disappears on burnt wrecks", () => {
+  for (const destroyed of [false, true]) {
+    const transport = batch(),
+      launcher = batch();
+    truck(
+      transport,
+      {
+        age: destroyed ? 5 : -1,
+        x: 0,
+        offset: 0,
+        band: 0x33b6e4,
+        sections: new Set(destroyed ? [1, 4, 6] : []),
+        lost: new Set(),
+      },
+      75,
+    );
+    drawBattery({ x: 0, z: 0, yaw: 0, destroyed: destroyed ? 0 : null }, null, launcher, () => 0, 15, [], []);
+    assert.equal(materialCount(transport.data.box, 16), destroyed ? 0 : 3);
+    assert.equal(materialCount(launcher.data.box, 16), destroyed ? 0 : 1);
+  }
+  const { objects, lots } = worldGeometry();
+  const { first, end } = lots[0][4];
+  assert.equal(materialCount(objects.box.slice(first, end), 16), 6);
+});
+
+test("curved flight glazing has outward unit normals and follows both aircraft", () => {
+  const models = primitives();
+  const op = new Operation({ combined: true });
+  op.command("start");
+  const target = { x: 2514, z: 758 };
+  assert.ok(op.command("air", "F2", target));
+  assert.ok(op.command("heli", "F2", target));
+  const mesh = batch(),
+    time = op.heli.at,
+    visible = () => true;
+  drawStrike(mesh, op.air, time, height, visible, []);
+  airCombat(op, mesh, flights(op, time), height, time, [], [], visible);
+  for (const shape of ["canopy", "windscreen"]) {
+    const { vertices } = models[shape];
+    for (let i = 0; i < vertices.length; i += 6) {
+      const [x, y, z, nx, ny, nz] = vertices.slice(i, i + 6);
+      assert.ok(Math.abs(Math.hypot(nx, ny, nz) - 1) < 1e-5);
+      assert.ok(x * nx + y * ny + z * nz > 0);
+    }
+    assert.ok(mesh.data[shape].every(Number.isFinite));
+    assert.ok(materialCount(mesh.data[shape], 11) > 0);
+  }
 });

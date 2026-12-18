@@ -4,11 +4,16 @@ import { liftAt } from "./assault.js";
 
 // Reports describe observed action. An unspotted column is never a camera target.
 export function spottedColumn(op, drone, key) {
+  return spottedColumns(op, drone, key)[0];
+}
+export function spottedColumns(op, drone, key) {
+  const spotted = [];
   const [x, z] = sectors[key].at;
   for (const [id, r] of drone?.reports ?? []) {
     if (r.landed || !drone.live?.has(id) || op.red[id]?.back || r.key !== key) continue;
-    if (Math.hypot(r.x - x, r.z - z) < 280) return r;
+    if (Math.hypot(r.x - x, r.z - z) < 280) spotted.push(r);
   }
+  return spotted;
 }
 export function report(op, key, drone) {
   const s = op.status(key),
@@ -21,7 +26,8 @@ export function report(op, key, drone) {
   if (!s.present || !a || a.at !== op.time || !a.ready) return { stage: "deploy" };
   if (a.counter) return { stage: "counter" };
   if (a.pinned >= Math.max(3, (a.ready - a.pinned) * 0.7)) return { stage: "pinned", n: a.pinned };
-  if (spottedColumn(op, drone, key)) return { stage: "column" };
+  const columns = spottedColumns(op, drone, key);
+  if (columns.length) return columns.length > 1 ? { stage: "column", n: columns.length } : { stage: "column" };
   if (!s.enemy) return { stage: s.owner === "blue" ? "secured" : "secure" };
   if (s.stance === "push") {
     if (a.suppressed >= 3) return { stage: "rush", n: a.suppressed };
@@ -42,7 +48,13 @@ export function focus(op, drone, key, detail) {
       [target.x, target.z],
       detail ? (target.kind === "heli" ? 132 : target.kind === "rockets" ? 108 : target.kind === "fpv" ? 32 : 48) : 146,
     );
-  const column = spottedColumn(op, drone, key);
+  const columns = spottedColumns(op, drone, key),
+    column = columns[0];
+  if (detail && columns.length > 1) {
+    const last = columns.at(-1),
+      span = Math.hypot(column.x - last.x, column.z - last.z);
+    return drone.fly([0.5 * (column.x + last.x), 0.5 * (column.z + last.z)], Math.max(74, span * 1.35));
+  }
   if (detail && column) return drone.fly([column.x, column.z], 74);
   const local = op.blue.filter((g) => g.to === key && g.strength && !g.back);
   const inbound = local.find((g) => !g.members);

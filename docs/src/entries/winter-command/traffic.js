@@ -142,7 +142,7 @@ export function traffic(op) {
   for (let j = 1; j <= cuts; j++) {
     for (const v of moving) {
       const { g, i, k, path, p } = v;
-      if (g.wait) {
+      if (g.wait || g.bridgeHold) {
         path.push(p);
         continue;
       }
@@ -174,6 +174,14 @@ export function traffic(op) {
         if (abs(u * sin(p.yaw) + w * cos(p.yaw)) > 3.1) continue;
         const ahead = u * cos(p.yaw) - w * sin(p.yaw);
         if (ahead > 0 && ahead < 13) limit = min(limit, max(0, (ahead - 9) * 0.58));
+      }
+      if (op.combined && op.time >= 345) {
+        const velocity = p.velocity ?? 10;
+        const traction = 1 - 0.32 * op.combined.snow;
+        const grade = abs(field.height(p.x + cos(p.yaw) * 2, p.z - sin(p.yaw) * 2) - field.height(p.x, p.z));
+        const grip = g.role === "tank" ? 0.85 : traction;
+        const bend = abs(angle(q.yaw - p.yaw));
+        limit = min(limit, (velocity + 1.24 * grip) / cuts, max(2.5, 12 - 6 * bend - (6 * grade) / grip) / cuts);
       }
       let { x, z, yaw } = steer(v, q, limit);
       const c = cos(yaw),
@@ -309,6 +317,7 @@ export function traffic(op) {
           }
         }
       }
+      if (op.combined) v.p.velocity = hypot(v.p.x - p.x, v.p.z - p.z) * cuts;
       v.p.travel = (p.travel ?? 0) + (v.p.lock ? -1 : 1) * hypot(v.p.x - p.x, v.p.z - p.z);
       path.push(v.p);
     }

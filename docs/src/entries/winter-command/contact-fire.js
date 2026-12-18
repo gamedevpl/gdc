@@ -1,3 +1,4 @@
+import { wound } from "./cohesion.js";
 import { rally } from "./posts.js";
 import { onTrenchFloor } from "./trench.js";
 import { strikeBattery } from "./launchers.js";
@@ -115,7 +116,7 @@ function gunfire(op, side, other, key, field, covering) {
   for (const { g, m, a, i } of side) {
     const seed = now * 99991 + m.id * 8713,
       mg = g.role === "support";
-    if (m.halt || m.braceUntil > now || (g.back && a.pace)) continue;
+    if (m.injury || m.tending === now || m.halt || m.braceUntil > now || (g.back && a.pace)) continue;
     // A sentry can watch an approach while runners concentrate on the next step.
     const holding = op.storm && a.settled && !covering && !g.back;
     const close = op.storm && !g.back && immediateThreat(a, other, field, holding ? 10 : 7);
@@ -189,7 +190,7 @@ function gunfire(op, side, other, key, field, covering) {
     if (coveringTarget && !a.settled) m.yielding = true;
     if (a.settled || coveringTarget) m.watch = { at: now, dir: angle, from: a.dir };
     if (!firing || (!close && !coveringTarget && cos(a.dir - angle) < (a.pace ? 0.92 : -0.45))) continue;
-    const point = [b.x, field.height(b.x, b.z) + 1.4 - b.kneel * 0.35, b.z];
+    const point = [b.x, field.height(b.x, b.z) + (1.4 - b.kneel * 0.35) * (1 - b.prone) + 0.34 * b.prone, b.z];
     m.aim = { at: now, dir: angle, from: a.dir, target: point, close: !!close, covering: !!coveringTarget };
     m.next = now + (close ? 2 : (mg ? 2 : 3) + floor(roll(seed + 2) * 3));
     const turn = close ? Math.acos(cos(a.dir - angle)) / 5.3 : 0;
@@ -225,7 +226,7 @@ function friendlyInWay(op, shooter, from, to, at, field) {
       const a = locate(g, i, at);
       const base = field.height(p.x, p.z) + 0.712 * a.ramp;
       const h = y + ((to[1] - y) * ahead) / d - base;
-      if (h >= 0 && h < 1.62 - 0.39 * a.kneel) return true;
+      if (h >= 0 && h < (1.62 - 0.39 * a.kneel) * (1 - a.prone) + 0.54 * a.prone) return true;
     }
   }
   return false;
@@ -253,7 +254,11 @@ function shoot(op, job, field) {
   const scatter = aim ? 0 : close ? min(d * 0.32, 0.54 + roll(seed + 3) * 0.8) : 1.04 + roll(seed + 3) * 5.5;
   const x = foe.x + scatter * sin(seed),
     z = foe.z + scatter * cos(seed);
-  const goal = [x, field.height(x, z) + (aim ? 1.38 - 0.36 * foe.kneel : 0.045), z];
+  const goal = [
+    x,
+    field.height(x, z) + (aim ? (1.38 - 0.36 * foe.kneel) * (1 - foe.prone) + 0.32 * foe.prone : 0.045),
+    z,
+  ];
   if (smokeBetween(from, goal, field)) return;
   const stop = obstruction(from, goal, field);
   const to = stop ?? goal;
@@ -272,9 +277,14 @@ function land(op, job, field) {
   const t = findActor(op, e.target, at);
   const [x, , z] = e.to;
   if (aim && t && hypot(t.a.x - x, t.a.z - z) < 0.62) {
-    e.lethal = true;
-    const angle = atan2(z - e.from[2], x - e.from[0]);
-    down(op, t.g, t.i, t.a, [cos(angle), sin(angle)], false, at);
+    if (op.combined && !t.m.injury && !t.g.back && !e.vehicle && roll(seed + 41) < 0.26) {
+      wound(op, t, at);
+      e.wounded = true;
+    } else {
+      e.lethal = true;
+      const angle = atan2(z - e.from[2], x - e.from[0]);
+      down(op, t.g, t.i, t.a, [cos(angle), sin(angle)], false, at);
+    }
   }
   if (!e.lethal && op.storm && e.to[1] < field.height(x, z) + 0.29) {
     const scars = op.scuffs;
@@ -526,7 +536,7 @@ export function contact(op, key, blue, red) {
   function presence(troops) {
     let strength = 0;
     for (const { a, m, g, i } of troops) {
-      if (g.role !== "line" || g.dead.includes(i)) continue;
+      if (g.role !== "line" || g.dead.includes(i) || m.injury) continue;
       const d = hypot(a.x - x, a.z - z);
       if (d >= 160) continue;
       strength += (m.shaken > now ? 0.12 : m.halt ? 0.32 : 1) * (a.pace ? 0.52 : 1) * min(1, (160 - d) / 94);
@@ -536,7 +546,7 @@ export function contact(op, key, blue, red) {
   // Shelling can turn control, but a pair must enter a defended trench to take it.
   function guards(holders, challengers, side) {
     if (!op.storm || key !== "F2") return false;
-    const inside = ({ a, g }) => !g.back && g.role === "line" && onTrenchFloor(a.x, a.z, side);
+    const inside = ({ a, g, m }) => !m.injury && !g.back && g.role === "line" && onTrenchFloor(a.x, a.z, side);
     return holders.some((t) => t.a.settled && inside(t)) && challengers.filter(inside).length < 2;
   }
   return {

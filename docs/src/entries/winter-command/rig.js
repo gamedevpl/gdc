@@ -88,9 +88,18 @@ export function pose(actor, reaction = null, t = 0) {
     waist = min(waist, foot[1] - base + Math.sqrt(max(0.15, 0.88 ** 2 - span ** 2)));
     feet.push(foot);
   }
+  if (actor.vault) {
+    const lift = actor.vault;
+    for (const foot of feet) {
+      const high = actor.clearance(foot[0], foot[2]);
+      foot[1] = max(foot[1] + 0.65 * lift, high < base + 0.6 ? high + 0.103 : base);
+    }
+    waist += lift * 0.48;
+  }
   const shot = actor.kick || 0;
   const lean =
     -shot * 0.034 +
+    0.44 * (actor.vault || 0) +
     0.82 * stumble +
     0.65 * aid +
     lerp(0.075 + 0.122 * run + 0.251 * flinch + 0.021 * cos(phase * 0.5) * (1 - run), 0.59, duck);
@@ -146,6 +155,10 @@ export function pose(actor, reaction = null, t = 0) {
       const touch = plus(shoulder, delta, min(1, 0.575 / max(0.001, length(delta))));
       for (let k = 0; k < 3; k++) wrist[k] = lerp(wrist[k], touch[k], max(stumble, aid));
     }
+    if (s < 0 && actor.signal) {
+      const high = plus(plus(shoulder, side, -0.26), torso, 0.42);
+      for (let k = 0; k < 3; k++) wrist[k] = lerp(wrist[k], high[k], actor.signal);
+    }
     if (s < 0 && actor.throwing) {
       const angle = 2.24 - actor.swing * 1.95;
       const goal = plus(plus(shoulder, torso, 0.525 * sin(angle)), fwd, 0.525 * cos(angle));
@@ -154,5 +167,28 @@ export function pose(actor, reaction = null, t = 0) {
     const elbow = solveJoint(shoulder, wrist, plus([0, -1, 0], side, s * 0.48), 0.301, 0.28);
     j.push(hip, knee, ankle, shoulder, elbow, wrist);
   }
-  return actor.pull?.patient ? casualty(j, actor, t) : j;
+  if (actor.pull?.patient) return casualty(j, actor, t);
+  if (actor.prone > 0 && !actor.pull) {
+    // Alternate elbow support and the opposite knee. Follow the local floor.
+    const low = (u, h, w) => {
+      const v = p(u, 0, w);
+      v[1] = max(base - 0.18, min(base + 0.33, floor(v[0], v[2]))) + h;
+      return v;
+    };
+    const prone = [low(-0.23, 0.22, 0), low(0.26, 0.26, 0), low(0.48, 0.39, 0)];
+    for (const s of [-1, 1]) {
+      const push = sin(phase) * s * run * (1 - actor.wounded);
+      prone.push(
+        low(-0.23, 0.2, s * 0.1),
+        low(-0.58 + 0.14 * push, 0.12, s * (0.22 + 0.11 * push)),
+        low(-0.97 + 0.16 * push, 0.1, s * 0.14),
+        low(0.23, 0.27, s * 0.19),
+        low(0.41 + 0.1 * push, 0.09, s * 0.28),
+        low(0.61 + 0.09 * push, 0.22, s * 0.09),
+      );
+    }
+    for (let i = 0; i < j.length; i++)
+      for (let axis = 0; axis < 3; axis++) j[i][axis] = lerp(j[i][axis], prone[i][axis], actor.prone);
+  }
+  return j;
 }

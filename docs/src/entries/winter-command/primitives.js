@@ -169,9 +169,36 @@ function bank() {
   }
   return mesh;
 }
+// Root chord centred on the origin, taper and sweep towards local +Z.
+function wing() {
+  const shape = cylinder(4, Math.SQRT1_2);
+  const v = shape.vertices;
+  for (let i = 0; i < v.length; i += 6) {
+    const t = v[i + 2] + 0.5,
+      sx = -0.55 - 0.76 * v[i],
+      sy = -0.65 * v[i + 1];
+    v[i] += sx * t;
+    v[i + 1] += sy * t;
+    v[i + 2] = t;
+    const nx = v[i + 3] / (1 - 0.76 * t),
+      ny = v[i + 4] / (1 - 0.65 * t);
+    v.splice(i + 3, 3, ...norm3(nx, ny, v[i + 5] - sx * nx - sy * ny));
+  }
+  return shape;
+}
+// A rounded cross-section prevents a single highlight lighting the entire roof.
+function canopy(exponent) {
+  const profile = Array.from({ length: 17 }, (_, i) => {
+    const a = (i * PI) / 16,
+      c = cos(a);
+    return [-0.5 * Math.sign(c) * abs(c) ** exponent, i === 16 ? 0 : 0.5 * sin(a) ** exponent];
+  });
+  return mould(32, profile, exponent);
+}
 export function primitives(ground) {
   return {
     ground,
+    wing: wing(),
     buckle: buckle(),
     bough: bough(),
     box: cylinder(4, Math.SQRT1_2),
@@ -192,6 +219,8 @@ export function primitives(ground) {
       ],
       0.54,
     ),
+    canopy: canopy(1),
+    windscreen: canopy(0.67),
     lens: mould(16, [
       [-0.5, 0],
       [-0.38, 0.33],
@@ -263,7 +292,7 @@ export function batch() {
   const data = {};
   // Optional yaw, local roll and local pitch. Kind 1 receives a snow cap,
   // 2 is APC paint, 3 emissive, 4 earth, 5 canvas, 6 camouflage, 7 flare,
-  // 8 debris, 9 rubber, 10 bare steel, 11 optics, 12 goggles, 13 fir.
+  // 8 debris, 9 rubber, 10 bare steel, 11 optics, 12 goggles, 13 fir, 16 flat glass.
   function add(shape, x, y, z, w, h, d, col, ry = 0, rz = 0, rx = 0, kind = 0) {
     const a = cos(ry),
       b = sin(ry),

@@ -15,14 +15,14 @@ export function hullPitch(p, height) {
   return atan2(height(p.x + 2 * c, p.z - 2 * s) - height(p.x - 2 * c, p.z + 2 * s), 4);
 }
 // The barrel and the first visible tracer use the same local transform.
-export function barrel(p, yaw, height) {
+export function barrel(p, yaw, height, muzzleHeight = 2.56) {
   const a = hullPitch(p, height),
     x = 0.34 + 2.87 * cos(yaw),
     z = -2.87 * sin(yaw);
-  const u = x * cos(a) - 2.56 * sin(a);
+  const u = x * cos(a) - muzzleHeight * sin(a);
   return [
     p.x + cos(p.yaw) * u + sin(p.yaw) * z,
-    height(p.x, p.z) + x * sin(a) + 2.56 * cos(a),
+    height(p.x, p.z) + x * sin(a) + muzzleHeight * cos(a),
     p.z - sin(p.yaw) * u + cos(p.yaw) * z,
   ];
 }
@@ -69,6 +69,7 @@ function fire(op, field, g, id, from, target, at, rocket) {
     at,
     side: g.side,
     vehicle: true,
+    cannon: g.role === "tank",
     rocket,
     target: target.foot ? p.id : identifier(foe, i),
     key: cellAt([p.x, p.z]),
@@ -87,8 +88,8 @@ export function hitArmour(op, { at, armour: e, group, car }) {
   if (abs(dx * cos(p.yaw) - dz * sin(p.yaw)) > 3.25 || abs(dx * sin(p.yaw) + dz * cos(p.yaw)) > 1.5) return;
   e.hit = true;
   // Most glancing rounds spark off the hull. A rocket always penetrates.
-  if (!e.rocket && sin(e.at * 71 + e.id * 11 + e.target * 67) < 0.7) return;
-  e.breach = damageHull(op, g, car, at, e.key, e.rocket ? 5 : 1);
+  if (!e.cannon && !e.rocket && sin(e.at * 71 + e.id * 11 + e.target * 67) < 0.7) return;
+  e.breach = damageHull(op, g, car, at, e.key, e.cannon ? 8 : e.rocket ? 5 : 1);
 }
 
 // Penetrations and blast fragments accumulate on the same hull.
@@ -136,6 +137,7 @@ export function blastHull(op, g, car, at, key, { x, z }, power, field) {
   (g.lostCars ??= []).push(car);
   const wreck = {
     ...p,
+    role: g.role,
     at,
     side: g.side,
     group: g.id,
@@ -148,10 +150,10 @@ export function blastHull(op, g, car, at, key, { x, z }, power, field) {
   return "wreck";
 }
 function launcher(op, field, g, enemies) {
-  if (!g.members || g.back || op.time < (g.nextRocket ?? 0) || !enemies.length) return;
+  if (!g.members?.length || g.back || op.time < (g.nextRocket ?? 0) || !enemies.length) return;
   for (let i = 0; i < g.seats; i += 8) {
     const m = g.members[i];
-    if (m.halt || (m.aim && op.time < m.aim.at + 1) || g.dead.includes(i)) continue;
+    if (m.injury || m.halt || (m.aim && op.time < m.aim.at + 1) || g.dead.includes(i)) continue;
     const a = locate(g, i, op.time);
     if (!a?.ready || !a.settled) continue;
     const from = eye(a, field);
@@ -203,8 +205,9 @@ export function armourFire(op) {
     for (const { g, i, p, top } of cars[side]) {
       const mount = ((g.mounts ??= [])[i] ??= { aim: 0, next: 0 });
       mount.old = mount.aim;
-      if (g.driveDamage[i]?.disabled || op.time < mount.next) continue;
-      const target = pick(top, enemies, field, 330) ?? (i === 0 ? footTarget(op, g, top, field) : null);
+      if (g.role === "truck" || g.driveDamage[i]?.disabled || op.time < mount.next) continue;
+      const target =
+        pick(top, enemies, field, g.role === "tank" ? 460 : 330) ?? (i === 0 ? footTarget(op, g, top, field) : null);
       const delta = turn((target ? atan2(p.z - target.p.z, target.p.x - p.x) - p.yaw : 0) - mount.old);
       mount.aim += min(0.88, max(-0.88, delta));
       if (!target || abs(delta) > 0.88) continue;
@@ -214,7 +217,7 @@ export function armourFire(op) {
       const aim = atan2(hull.z - target.p.z, target.p.x - hull.x) - hull.yaw;
       if (abs(turn(aim - mount.aim)) > 0.28) continue;
       mount.aim += turn(aim - mount.aim);
-      const from = barrel(hull, mount.aim, field.height);
+      const from = barrel(hull, mount.aim, field.height, g.role === "tank" ? 2.28 : 2.56);
       fire(op, field, g, id, from, target, at, false);
       mount.next = op.time + 4 + ((id + op.time) % 3);
     }
