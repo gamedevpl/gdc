@@ -1,6 +1,7 @@
 import { obstruction } from "./sight.js";
 import { clamp, smoothstep } from "./gl-utils.js";
 const clips = ["wind", "diesel", "rifle", "cannon", "shell", "snow", "hull", "metal", "fire", "ramp", "incoming"];
+const hqClips = ["bolt", "thump", "tail", "step", "foley", "grit", "cabin", "rotor", "fpvDive", "radio", "servo", "pass"];
 // An orthographic projection has no eye position. Put the listener just
 // behind the focal plane, along its normal, and back away on zoom-out.
 export function position(view, point) {
@@ -16,11 +17,14 @@ export function position(view, point) {
     const gain = 1.24 / (1 + (distance / 6.2) ** 2) ** 0.55;
     const isHelmet = view.opticMode === 1;
     const isVehicle = view.opticMode === 2;
-    const rawCutoff = 1150 + 17200 / (1 + (distance / 13) ** 1.7);
-    // Helmet mic softens piercing highs slightly; enclosed APC armour muffles outside air.
-    const cutoff = isVehicle ? Math.min(2600, rawCutoff * 0.55) : isHelmet ? Math.min(7200, rawCutoff * 0.84) : rawCutoff;
-    const send = 0.045 + 0.34 * smoothstep(1.4, 15, distance);
-    return { pan, gain: isVehicle ? gain * 0.72 : gain, distance, cutoff, send, delay: Math.min(0.085, distance / 343) };
+    const rawCutoff = 1150 + 17200 / (1 + (distance / 14) ** 1.65);
+    // Enclosed APC armour muffles outside air; helmet mic preserves crisp close transients.
+    const cutoff = isVehicle ? Math.min(2600, rawCutoff * 0.55) : isHelmet ? Math.min(9600, rawCutoff * 0.92) : rawCutoff;
+    const send = isVehicle
+      ? 0.12 + 0.22 * smoothstep(1.8, 22, distance)
+      : 0.065 + 0.44 * smoothstep(1.8, 28, distance);
+    // True speed-of-sound propagation delay (343 m/s, up to 1.65 s across the snow valley).
+    return { pan, gain: isVehicle ? gain * 0.72 : gain, distance, cutoff, send, delay: Math.min(1.65, distance / 343) };
   }
   const x = point[0] - center[0],
     y = point[1] - center[1],
@@ -33,8 +37,8 @@ export function position(view, point) {
   const pan = clamp((1.34 * lateral) / Math.hypot(1.5, distance), -0.94, 0.94);
   const gain = 1.18 / (1 + (distance / 5.3) ** 2) ** 0.53;
   const cutoff = 1150 + 17200 / (1 + (distance / 11) ** 1.76);
-  const send = 0.045 + 0.34 * smoothstep(1.4, 15, distance);
-  return { pan, gain, distance, cutoff, send, delay: Math.min(0.085, distance / 343) };
+  const send = 0.055 + 0.36 * smoothstep(1.4, 18, distance);
+  return { pan, gain, distance, cutoff, send, delay: Math.min(0.18, distance / 343) };
 }
 
 // Closest point along a shot, measured from the perspective eye or the plane under the drone.
@@ -75,32 +79,128 @@ export function createWinterAudio(host) {
     active = new Set(),
     beds = new Map(),
     played = {};
-  // One pair of short, dark returns for the field. No feedback loop.
-  let reflections;
+  let lastOpticMode = 0,
+    lastLost = false,
+    lastTurretYaw = 0,
+    lastFoley = -Infinity,
+    lastEye = null,
+    lastClock = -Infinity,
+    shotSeq = 0;
+  // Deterministic PRNG noise for procedural impulse responses & foley synthesis.
+  function pNoise(i, seed) {
+    let n = Math.imul(i ^ seed, 374761393) + Math.imul(seed + 17, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return (((n ^ (n >>> 16)) >>> 0) / 4294967295) * 2 - 1;
+  }
+  function makeIR(mode) {
+    const sr = ctx.sampleRate;
+    const dur = mode === "cabin" ? 0.38 : mode === "trench" ? 0.95 : 1.55;
+    const len = Math.floor(sr * dur);
+    const buf = ctx.createBuffer(2, len, sr);
+    const taps =
+      mode === "cabin"
+        ? [
+            [0.003, 0.72, -0.5],
+            [0.009, 0.54, 0.6],
+            [0.017, 0.38, -0.7],
+            [0.029, 0.24, 0.5],
+          ]
+        : mode === "trench"
+          ? [
+              [0.006, 0.68, -0.75],
+              [0.014, 0.52, 0.72],
+              [0.028, 0.36, -0.58],
+              [0.062, 0.25, 0.65],
+              [0.125, 0.16, -0.45],
+            ]
+          : [
+              [0.018, 0.52, -0.82],
+              [0.041, 0.44, 0.78],
+              [0.078, 0.34, -0.68],
+              [0.135, 0.24, 0.71],
+              [0.215, 0.17, -0.55],
+            ];
+    const decayRate = mode === "cabin" ? 11.5 : mode === "trench" ? 4.4 : 2.65;
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buf.getChannelData(ch);
+      let lp1 = 0,
+        lp2 = 0;
+      const seed = (ch + 1) * 9137 + (mode === "cabin" ? 101 : mode === "trench" ? 211 : 307);
+      for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        const env = Math.exp(-t * decayRate);
+        const raw = pNoise(i, seed);
+        // Snow absorbs highs progressively over time; armoured hull resonates in low-mids.
+        const alpha = mode === "cabin" ? 0.24 : Math.max(0.055, 0.36 * Math.exp(-t * 2.2));
+        lp1 = lp1 + alpha * (raw - lp1);
+        lp2 = lp2 + alpha * (lp1 - lp2);
+        const body = mode === "cabin" ? lp2 + 0.14 * Math.sin(2 * Math.PI * t * 145) * Math.exp(-t * 14) : lp2;
+        data[i] = body * env * 0.46;
+      }
+      for (const [sec, amp, pan] of taps) {
+        const idx = Math.floor(sec * sr);
+        const gainCh = amp * (ch === 0 ? Math.max(0.2, 0.5 - pan * 0.5) : Math.max(0.2, 0.5 + pan * 0.5));
+        for (let k = 0; k < 24 && idx + k < len; k++) {
+          data[idx + k] += gainCh * Math.exp(-k * 0.22) * pNoise(k + idx, seed + 53) * 0.65;
+        }
+      }
+    }
+    return buf;
+  }
+  // Multi-environment procedural ConvolverNode reverb bus (Valley / Trench / Armoured BTR).
+  let reflections,
+    reverbEnv = "valley";
   function returns() {
     if (reflections) return reflections.input;
     const input = ctx.createBiquadFilter(),
       nodes = [input];
     input.type = "lowpass";
-    input.frequency.value = 2650;
-    input.Q.value = -3;
-    for (const [seconds, pan] of [
-      [0.031, -0.83],
-      [0.071, 0.79],
-    ]) {
-      const delay = ctx.createDelay(0.1),
-        side = ctx.createStereoPanner();
-      delay.delayTime.value = seconds;
-      side.pan.value = pan;
-      input.connect(delay).connect(side).connect(host.getSfxBus());
-      nodes.push(delay, side);
+    input.frequency.value = 3400;
+    input.Q.value = -2;
+    if (typeof ctx.createConvolver === "function") {
+      const envs = {};
+      for (const mode of ["valley", "trench", "cabin"]) {
+        const conv = ctx.createConvolver();
+        conv.buffer = makeIR(mode);
+        const wet = ctx.createGain();
+        wet.gain.value = mode === "valley" ? 0.85 : 0;
+        input.connect(conv).connect(wet).connect(host.getSfxBus());
+        envs[mode] = wet;
+        nodes.push(conv, wet);
+      }
+      reflections = { input, nodes, envs };
+    } else {
+      for (const [seconds, pan] of [
+        [0.031, -0.83],
+        [0.071, 0.79],
+      ]) {
+        const delay = ctx.createDelay(0.1),
+          side = ctx.createStereoPanner();
+        delay.delayTime.value = seconds;
+        side.pan.value = pan;
+        input.connect(delay).connect(side).connect(host.getSfxBus());
+        nodes.push(delay, side);
+      }
+      reflections = { input, nodes, envs: null };
     }
-    reflections = { input, nodes };
     return input;
+  }
+  function setReverbEnv(optic) {
+    const mode = optic === 2 ? "cabin" : optic === 1 ? "trench" : "valley";
+    reverbEnv = mode;
+    if (!reflections?.envs) return;
+    const t = ctx.currentTime;
+    for (const [k, g] of Object.entries(reflections.envs)) {
+      g.gain.setTargetAtTime(k === mode ? (mode === "cabin" ? 0.62 : 0.88) : 0, t, 0.08);
+    }
+    reflections.input.frequency.setTargetAtTime(mode === "cabin" ? 1950 : mode === "trench" ? 3100 : 3800, t, 0.08);
   }
   function reset() {
     rounds.clear();
     lastStep = -Infinity;
+    lastFoley = -Infinity;
+    lastEye = null;
+    lastClock = -Infinity;
     beds.clear();
     for (const voice of active) stop(voice);
     for (const node of reflections?.nodes || []) node.disconnect();
@@ -133,7 +233,7 @@ export function createWinterAudio(host) {
     enabled = on;
     if (!enabled) return;
     ctx = host.getContext();
-    if (!pending.size && !samples.size) for (const name of clips) load(name, ctx);
+    if (!pending.size && !samples.size) for (const name of [...clips, ...hqClips]) load(name, ctx);
   }
   // Follow camera moves even during the tail of an impact. Transients
   // stay at their emission point while continuous engines move with the hull.
@@ -166,9 +266,9 @@ export function createWinterAudio(host) {
     }
     return pos.delay;
   }
-  function start(name, point, level, rate = 1, loop = false) {
+  function start(name, point, level, rate = 1, loop = false, extraDelay = 0) {
     const buffer = samples.get(name);
-    if (!buffer || active.size >= 32) return;
+    if (!buffer || active.size >= 40) return;
     const source = ctx.createBufferSource(),
       gain = ctx.createGain(),
       stereo = ctx.createStereoPanner();
@@ -194,7 +294,7 @@ export function createWinterAudio(host) {
       active.delete(voice);
       for (const node of [source, voice.tone, voice.send, stereo, gain]) node?.disconnect();
     };
-    source.start(ctx.currentTime + (loop ? 0 : delay));
+    source.start(ctx.currentTime + (loop ? 0 : delay + extraDelay));
     played[name] = (played[name] || 0) + 1;
     return voice;
   }
@@ -217,91 +317,174 @@ export function createWinterAudio(host) {
   }
 
   function ensureProc(name) {
-    if (samples.has(name)) return;
+    if (samples.has(name) || pending.has(name)) return;
     const sr = ctx.sampleRate;
     if (name === "rotor" || name === "cabin" || name === "ewBuzz" || name === "fpvDive") {
-      const buf = ctx.createBuffer(1, sr, sr),
+      const dur = name === "cabin" ? 2 : 1;
+      const buf = ctx.createBuffer(1, sr * dur, sr),
         data = buf.getChannelData(0);
-      let lp = 0;
+      let lp = 0,
+        lp2 = 0,
+        bp = 0;
       for (let i = 0; i < data.length; i++) {
         const t = i / sr,
           w = 2 * Math.PI * t;
-        const rnd = Math.sin(i * 19.37) * Math.sin(i * 0.7131) * Math.sin(i * 0.419);
-        lp = lp * 0.86 + rnd * 0.14;
+        const rnd = pNoise(i, 419);
+        lp = lp * 0.88 + rnd * 0.12;
+        lp2 = lp2 * 0.96 + lp * 0.04;
         if (name === "rotor") {
-          // Subtle four-rotor drone whirr + air rush.
-          data[i] = 0.22 * Math.sin(w * 118) + 0.16 * Math.sin(w * 124 + 0.7) + 0.09 * Math.sin(w * 242) + 0.34 * lp;
+          // Beating four-motor brushless rotor harmonics + broadband turbulent downwash air rush.
+          const beat = 0.78 + 0.22 * Math.sin(w * 6.5);
+          const hum =
+            0.2 * Math.sin(w * 116) +
+            0.16 * Math.sin(w * 121.5 + 0.8) +
+            0.09 * Math.sin(w * 238) +
+            0.05 * Math.sin(w * 356);
+          data[i] = hum * beat + 0.44 * lp + 0.18 * (rnd - lp);
         } else if (name === "cabin") {
-          // Enclosed armoured hull diesel throb + low chassis resonance.
-          data[i] =
-            (0.65 + 0.35 * Math.sin(w * 17)) * (0.44 * Math.sin(w * 46) + 0.28 * Math.sin(w * 92) + 0.16 * Math.sin(w * 138)) +
-            0.22 * lp;
+          // Realistic 6-cylinder armoured diesel firing cadence + low chassis rumble + faint turbo whistle.
+          const cycle = 0.62 + 0.38 * Math.sin(w * 14 + 0.3 * Math.sin(w * 28));
+          const eng =
+            0.42 * Math.sin(w * 28) +
+            0.34 * Math.sin(w * 56 + 0.4) +
+            0.2 * Math.sin(w * 84) +
+            0.11 * Math.sin(w * 140);
+          const rattle = (Math.sin(w * 19.5) > 0.82 ? 0.16 : 0.03) * (lp - lp2);
+          const turbo = 0.045 * Math.sin(w * 690 + 1.5 * Math.sin(w * 3));
+          data[i] = eng * cycle + 0.38 * lp2 + rattle + turbo;
         } else if (name === "ewBuzz") {
-          // Sweeping electronic warfare interference buzz.
+          // Sweeping electronic warfare carrier jam + bursty RF interference.
           const gate = Math.sin(w * 11) > -0.25 ? 1 : 0.18;
-          data[i] = gate * (0.3 * Math.sin(w * 640 + 4 * Math.sin(w * 29)) + 0.48 * rnd);
+          data[i] = gate * (0.28 * Math.sin(w * 640 + 4 * Math.sin(w * 29)) + 0.52 * rnd);
         } else {
-          // High-RPM brushless FPV quad dive scream.
+          // High-RPM brushless FPV quad dive scream + aerodynamic airframe wind shear.
+          bp = bp * 0.82 + (rnd - lp) * 0.18;
           data[i] =
-            0.22 * Math.sin(w * 340 + Math.sin(w * 13)) +
-            0.2 * Math.sin(w * 362) +
-            0.14 * Math.sin(w * 710) +
-            0.18 * lp;
+            0.22 * Math.sin(w * 335 + 1.6 * Math.sin(w * 12)) +
+            0.19 * Math.sin(w * 358) +
+            0.13 * Math.sin(w * 704) +
+            0.07 * Math.sin(w * 1055) +
+            0.26 * bp;
         }
       }
       samples.set(name, buf);
       return;
     }
-    if (name === "servo" || name === "grit" || name === "staticBurst") {
-      const dur = name === "servo" ? 0.24 : name === "grit" ? 0.55 : 0.32;
+    if (["servo", "grit", "staticBurst", "bolt", "thump", "tail", "foley", "hullPing"].includes(name)) {
+      const durMap = {
+        servo: 0.24,
+        grit: 0.68,
+        staticBurst: 0.32,
+        bolt: 0.44,
+        thump: 0.42,
+        tail: 1.75,
+        foley: 0.32,
+        hullPing: 0.52,
+      };
+      const dur = durMap[name];
       const buf = ctx.createBuffer(1, Math.floor(sr * dur), sr),
         data = buf.getChannelData(0);
-      let prev = 0;
+      let prev = 0,
+        low = 0,
+        hp = 0;
       for (let i = 0; i < data.length; i++) {
         const t = i / sr,
           u = i / data.length,
           w = 2 * Math.PI * t;
-        const rnd = Math.sin(i * 23.17) * Math.sin(i * 0.618) * Math.sin(i * 0.293);
+        const rnd = pNoise(i, 733);
+        prev = prev * 0.65 + rnd * 0.35;
+        low = low * 0.94 + rnd * 0.06;
+        hp = rnd - prev;
         if (name === "servo") {
           const env = Math.sin(Math.PI * u);
-          data[i] = env * (0.28 * Math.sin(w * (260 + 180 * u)) + 0.14 * Math.sin(w * (520 + 360 * u)) + 0.12 * rnd);
+          data[i] = env * (0.24 * Math.sin(w * (260 + 180 * u)) + 0.12 * Math.sin(w * (520 + 360 * u)) + 0.14 * hp);
         } else if (name === "grit") {
-          // Clods and snow pattering on helmet and sandbags after a nearby blast.
-          const grain = Math.abs(rnd) > 0.42 ? rnd * 1.4 : rnd * 0.15;
-          prev = prev * 0.6 + grain * 0.4;
-          data[i] = prev * Math.exp(-3.2 * t) * Math.min(1, u * 12);
-        } else {
-          // Analog signal cut static burst.
+          // Frozen dirt clods and ice pellets pattering on helmet & sandbags after a nearby blast.
+          const pat = Math.abs(rnd) > 0.68 ? rnd * 1.9 : rnd * 0.12;
+          data[i] = (prev * 0.35 + pat * 0.65) * Math.exp(-2.8 * t) * Math.min(1, u * 10);
+        } else if (name === "staticBurst") {
           data[i] = rnd * (0.78 * Math.exp(-4.8 * t) + 0.22);
+        } else if (name === "bolt") {
+          // Close-range rifle supersonic crack (0..18ms) + metallic bolt-carrier cycle (28..75ms) + brass ping (~310ms).
+          const crack = (rnd * 0.85 + 0.4 * Math.sin(w * 1650)) * Math.exp(-t * 145);
+          const boltT = Math.max(0, t - 0.028);
+          const bolt =
+            t > 0.028
+              ? (0.45 * Math.sin(2 * Math.PI * boltT * 2450) + 0.35 * Math.sin(2 * Math.PI * boltT * 3820) + 0.55 * hp) *
+                Math.exp(-boltT * 68)
+              : 0;
+          const brassT = Math.max(0, t - 0.29);
+          const brass =
+            t > 0.29
+              ? (0.22 * Math.sin(2 * Math.PI * brassT * 5240) + 0.14 * Math.sin(2 * Math.PI * brassT * 7810)) *
+                Math.exp(-brassT * 32)
+              : 0;
+          data[i] = Math.max(-1, Math.min(1, crack * 0.9 + bolt * 0.55 + brass * 0.45));
+        } else if (name === "thump") {
+          // Concussive sub-bass chest thump (88 Hz -> 26 Hz pressure drop) + sharp initial shock snap.
+          const freq = 26 + 62 * Math.exp(-t * 11);
+          const sub = Math.sin(2 * Math.PI * freq * t) * Math.exp(-t * 5.8) * Math.min(1, t * 240);
+          const snap = rnd * Math.exp(-t * 85) * 0.72;
+          data[i] = Math.max(-1, Math.min(1, sub * 0.92 + snap + low * Math.exp(-t * 9) * 0.55));
+        } else if (name === "tail") {
+          // Deep rolling snow-valley thunder tail after heavy artillery/tank blasts.
+          const swell = Math.min(1, t * 5.5) * Math.exp(-t * 1.45);
+          const roll = 0.65 + 0.35 * Math.sin(w * 2.4 + 0.7 * Math.sin(w * 5.1));
+          data[i] = low * swell * roll * 1.65;
+        } else if (name === "foley") {
+          // Tactical ripstop cloth rustle + subtle webbing/sling leather shift during soldier stride.
+          const env = Math.sin(Math.PI * u) ** 1.4;
+          const cloth = (prev - low) * 0.85 + hp * 0.22;
+          const buckle = u > 0.42 && u < 0.58 ? Math.sin(w * 2900) * Math.exp(-(t - 0.14) * 55) * 0.12 : 0;
+          data[i] = cloth * env * 0.68 + buckle;
+        } else {
+          // Heavy armoured hull metallic shock resonance inside BTR when a shell hits close.
+          const ring =
+            (0.45 * Math.sin(w * 112) + 0.32 * Math.sin(w * 248) + 0.18 * Math.sin(w * 465)) * Math.exp(-t * 8.5);
+          data[i] = Math.max(-1, Math.min(1, ring + low * Math.exp(-t * 11) * 0.85));
         }
       }
       samples.set(name, buf);
     }
   }
-  function cue(name, point, rate, levelOverride = null) {
+  function cue(name, point, rate, levelOverride = null, extraDelay = 0) {
+    if (pending.has(name)) return;
     if (!samples.has(name)) {
-      if (["servo", "grit", "staticBurst"].includes(name)) {
+      if (["servo", "grit", "staticBurst", "bolt", "thump", "tail", "foley", "hullPing"].includes(name)) {
         ensureProc(name);
       } else {
         const radio = name === "radio";
-        const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * (radio ? 0.26 : 0.125)), ctx.sampleRate);
+        const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * (radio ? 0.38 : 0.125)), ctx.sampleRate);
         const data = buf.getChannelData(0);
+        let bp1 = 0,
+          bp2 = 0;
         for (let i = 0; i < data.length; i++) {
           const t = i / ctx.sampleRate,
             u = i / data.length;
           const phase = 2 * Math.PI * t;
-          const hiss = Math.sin(i * 17.98) * Math.sin(i * 0.71061) * Math.sin(i * 0.395);
+          const hiss = pNoise(i, 911);
           if (radio) {
-            // Military VHF PTT key-up click + dual-tone roger beep + band-limited squelch tail.
-            const ptt = u < 0.08 ? Math.sin(u * 40) * 0.45 : 0;
-            const tone =
-              u > 0.12 && u < 0.68
-                ? Math.sin(Math.PI * (((u - 0.12) / 0.56) * 2 % 1)) * 0.18 * Math.sin(phase * (u < 0.4 ? 780 : 1120))
+            // Authentic military VHF PTT click + terse 3-syllable band-limited voice cadence + crisp FM squelch tail.
+            const ptt = u < 0.055 ? Math.sin(u * 68) * Math.exp(-t * 95) * 0.55 : 0;
+            const syll =
+              u > 0.08 && u < 0.74
+                ? Math.max(0, Math.sin(Math.PI * (((u - 0.08) / 0.66) * 3.1))) ** 0.75 *
+                  (0.65 + 0.35 * Math.sin(phase * 14))
                 : 0;
-            const squelch = u > 0.64 ? hiss * 0.22 * (1 - (u - 0.64) / 0.36) : hiss * 0.07;
-            data[i] = ptt + tone + squelch;
+            const voiceRaw =
+              (0.42 * Math.sin(phase * 175 + 0.8 * Math.sin(phase * 7)) +
+                0.35 * Math.sin(phase * 520 + 1.4 * Math.sin(phase * 19)) +
+                0.28 * Math.sin(phase * 1380 + 0.9 * Math.sin(phase * 29)) +
+                0.32 * hiss) *
+              syll;
+            // Band-limit 350–2600 Hz like a tactical handheld VHF radio speaker.
+            bp1 = bp1 * 0.68 + voiceRaw * 0.32;
+            bp2 = bp2 * 0.92 + bp1 * 0.08;
+            const vhf = Math.tanh((bp1 - bp2) * 3.1) * 0.28;
+            const squelch = u > 0.76 ? hiss * 0.24 * Math.exp(-(u - 0.76) * 14) : hiss * 0.045;
+            data[i] = ptt + vhf + squelch;
           } else {
-            // Crisp supersonic crack + ballistic whip.
+            // Crisp supersonic ballistic crack + shock whip.
             data[i] =
               0.42 * Math.sin(phase * (2180 - 1150 * u)) * Math.sin(Math.PI * u) ** 2 + 0.92 * hiss * Math.exp(-48 * t);
           }
@@ -309,11 +492,8 @@ export function createWinterAudio(host) {
         samples.set(name, buf);
       }
     }
-    start(name, point, levelOverride ?? (name === "radio" ? 0.34 : 1.08), rate);
+    start(name, point, levelOverride ?? (name === "radio" ? 0.34 : 1.08), rate, false, extraDelay);
   }
-  let lastOpticMode = 0,
-    lastLost = false,
-    lastTurretYaw = 0;
   function airborne(
     camera,
     vehicles,
@@ -334,6 +514,23 @@ export function createWinterAudio(host) {
     const optic = camera.opticMode ?? 0;
     const isPersp = !!camera.persp && !!camera.eye;
     const listener = isPersp ? camera.eye : camera.center;
+    setReverbEnv(optic);
+    // Gait-synced soldier gear/cloth rustle & boot crunch in Helmet Cam when moving.
+    if (isPersp && optic === 1) {
+      const dtEye = clock - lastClock;
+      if (lastEye && dtEye > 0.015 && dtEye < 1.5) {
+        const speed = Math.hypot(listener[0] - lastEye[0], listener[2] - lastEye[2]) / dtEye;
+        const stride = speed > 2.6 ? 0.38 : 0.54;
+        if (speed > 0.38 && clock - lastFoley > stride) {
+          lastFoley = clock;
+          cue("foley", null, 0.9 + 0.22 * (((shotSeq++ * 7) % 5) / 4), Math.min(0.24, 0.09 + speed * 0.032));
+        }
+      }
+      lastEye = [listener[0], listener[1], listener[2]];
+      lastClock = clock;
+    } else {
+      lastEye = null;
+    }
     const snowAmt = ground?.combined?.snow || 0;
     const windGain =
       optic === 4
@@ -360,7 +557,7 @@ export function createWinterAudio(host) {
     if (optic === 2) {
       ensureProc("cabin");
       const speedK = Math.min(1, (camState?.speed ?? 0) / 35);
-      bed("cabin", null, 0.22 + 0.08 * speedK, 0.85 + 0.34 * speedK);
+      bed("cabin", null, 0.15 + 0.06 * speedK, 0.88 + 0.32 * speedK);
       const yawNow = camState?.lookYaw ?? 0;
       if (Math.abs(yawNow - lastTurretYaw) > 0.06) {
         const lastS = rounds.get("servo");
@@ -460,30 +657,43 @@ export function createWinterAudio(host) {
       const prev = rounds.get(shot.id);
       if (shot.age < 0.12 && shot.at !== prev?.at && (!prev || ctx.currentTime - prev.time > (shot.mg ? 0.071 : 0.2))) {
         rounds.set(shot.id, { at: shot.at, time: ctx.currentTime });
+        const rr = 0.93 + 0.14 * ((((++shotSeq) * 13) % 7) / 6);
+        const sDist = distanceTo(shot.pos);
         if (shot.sample)
-          start(shot.sample, shot.pos, shot.sample === "incoming" ? 0.19 : 0.73, shot.sample === "metal" ? 1.22 : 1);
-        else if (shot.vehicle) start(shot.rocket ? "shell" : "cannon", shot.pos, 1.14, shot.rocket ? 1.1 : 1.45);
-        else start("rifle", shot.pos, shot.mg ? 1.64 : 2.1, shot.mg ? 0.81 : 1);
+          start(shot.sample, shot.pos, shot.sample === "incoming" ? 0.19 : 0.73, (shot.sample === "metal" ? 1.22 : 1) * rr);
+        else if (shot.vehicle) {
+          start(shot.rocket ? "shell" : "cannon", shot.pos, 1.14, (shot.rocket ? 1.1 : 1.45) * rr);
+          if (isPersp && sDist < 85) cue("thump", shot.pos, 0.95 * rr, 0.62);
+        } else {
+          start("rifle", shot.pos, shot.mg ? 1.64 : 2.1, (shot.mg ? 0.81 : 1) * rr);
+          if (isPersp && sDist < 26) cue("bolt", shot.pos, (shot.mg ? 0.88 : 1.04) * rr, 0.58);
+        }
       }
     }
     if (samples.size >= clips.length && clock > lastStep + 0.1 && (isPersp || view.half[1] < 36)) {
-      const stepRad = isPersp ? 9.5 : 12;
+      const stepRad = isPersp ? 11.5 : 12;
       for (let i = trails.length - 1; i >= 0; i--) {
         const [x, z, , , at] = trails[i];
         if (at < clock - 0.12) break;
         if (at > clock || Math.hypot(x - listener[0], z - listener[2]) > stepRad) continue;
-        if (!samples.has("step")) {
-          const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.145), ctx.sampleRate),
+        if (!samples.has("step") && !pending.has("step")) {
+          const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.165), ctx.sampleRate),
             data = b.getChannelData(0);
-          let grit = 0;
+          let grit = 0,
+            low = 0;
           for (let j = 0; j < data.length; j++) {
             const t = j / ctx.sampleRate;
-            grit = 0.76 * grit + (Math.random() - 0.5) * 0.49;
-            data[j] = grit * Math.sin(135 * t) ** 2 * Math.exp(-t * 27) + 0.14 * Math.sin(490 * t) * Math.exp(-t * 48);
+            const rnd = pNoise(j, 521);
+            grit = 0.62 * grit + rnd * 0.38;
+            low = 0.92 * low + rnd * 0.08;
+            // Granular crisp snow-crust crunch + low frozen-ground boot heel thud.
+            const crunch = (rnd - grit) * (0.55 + 0.45 * Math.sin(t * 210)) * Math.exp(-t * 24);
+            const heel = Math.sin(2 * Math.PI * 72 * t) * Math.exp(-t * 36) * 0.32 + low * Math.exp(-t * 26) * 0.42;
+            data[j] = Math.max(-1, Math.min(1, crunch * 1.15 + heel));
           }
           samples.set("step", b);
         }
-        start("step", [x, height(x, z) + 0.34, z], isPersp ? 0.56 : 0.41, 1 + 0.11 * Math.sin(at * 53));
+        start("step", [x, height(x, z) + 0.34, z], isPersp ? 0.62 : 0.41, 0.92 + 0.18 * Math.abs(Math.sin(at * 53)));
         lastStep = clock;
         break;
       }
@@ -492,11 +702,19 @@ export function createWinterAudio(host) {
       const { point, serial } = impactEvent;
       const pitch = 0.88 + 0.045 * ((serial * 3) % 5);
       const blast = ["hull", "shell", "cannon"][serial % 3];
-      start(blast, point, blast === "hull" ? 0.9 : 0.78, pitch);
-      start("snow", point, 0.21, pitch);
-      if (isPersp && optic === 1 && distanceTo(point) < 58) {
-        // Close blast rains frozen dirt and snow across the soldier's helmet and sandbags.
-        cue("grit", null, 0.88 + 0.22 * ((serial * 7) % 3), 0.38);
+      const bDist = distanceTo(point);
+      start(blast, point, blast === "hull" ? 0.92 : 0.8, pitch);
+      start("snow", point, 0.24, pitch);
+      // Multi-layer physical explosion: sub-bass chest thump up close + rolling winter valley thunder tail.
+      if (isPersp && bDist < 115) cue("thump", point, 0.92 + 0.04 * (serial % 4), 0.78);
+      if (bDist < 420) cue("tail", point, 0.86 + 0.06 * (serial % 5), isPersp ? 0.52 : 0.34, 0.09);
+      if (isPersp && optic === 1 && bDist < 58) {
+        // Close blast rains frozen dirt and snow across the soldier's helmet and sandbags after the wave passes.
+        cue("grit", null, 0.88 + 0.22 * ((serial * 7) % 3), 0.42, Math.min(0.45, bDist / 343 + 0.16));
+      }
+      if (isPersp && optic === 2 && bDist < 78) {
+        // Armoured BTR chassis rings with dull steel concussion from nearby blasts.
+        cue("hullPing", null, 0.9 + 0.06 * (serial % 4), 0.36, Math.min(0.45, bDist / 343));
       }
     }
   }
@@ -510,7 +728,9 @@ export function createWinterAudio(host) {
     debug: () => ({
       enabled,
       loaded: clips.filter((k) => samples.has(k)).length,
+      hqLoaded: hqClips.filter((k) => samples.has(k)).length,
       active: active.size,
+      reverb: reverbEnv,
       loops: [...new Set([...beds.keys()].map((k) => (k.startsWith("motor") ? "diesel" : k)))],
       played: { ...played },
     }),

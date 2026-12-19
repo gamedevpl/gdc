@@ -558,13 +558,23 @@ export function worldGeometry() {
         add("box", bx, height(bx, bz) + 1, bz, 7, 4.2, 5, 0x79675c, yaw, 0, 0, 17.1);
         add("box", bx, height(bx, bz) + 3.3, bz, 7.8, 0.56, 6, 0xb5bdc2, yaw, 0, 0.13, 17.6);
       }
-      const building = { x, z, w, d, yaw, first: objects.data.box.length };
+      const building = {
+        x,
+        z,
+        w,
+        d,
+        yaw,
+        first: objects.data.box.length,
+        gableFirst: (objects.data.gable ??= []).length,
+        driftFirst: (objects.data.drift ??= []).length,
+      };
       lotsOnMap.push([x, z, w, d, building]);
       const color = [0x806854, 0x886553, 0x5c6461, 0x867869][i % 4];
+      const shutter = [0x3d5159, 0x435342, 0x5c423b, 0x4b545c][i % 4];
       houses.push([x, z, hypot(w, d) * 0.51]);
-      for (let j = 0; j < 7; j++) {
-        add("box", x, y + h + 0.15 + j * 0.37, z, w, 0.46, d * (1 - j / 7), color, yaw, 0, 0, 17.1);
-      }
+      // Crisp pitched triangular gable matched exactly to the 0.44 rad roof slope.
+      const gableH = 0.2354 * d + 0.26;
+      add("gable", x, y + h + 1.53, z, w, gableH, d, color, yaw, 0, 0, 17.1);
       add("box", x, y + 0.17, z, w + 0.47, 1.3, d + 0.47, 0x645c54, yaw, 0, 0, 17.3);
       add("box", x, y + h + 2.85, z, w + 1.75, 0.41, 0.58, roof, yaw, 0, 0, 17.6);
       add("box", x, y + h * 0.38 - 1, z, w, h * 1.24 + 2, d, color, yaw, 0, 0, 17.1);
@@ -582,6 +592,21 @@ export function worldGeometry() {
           0,
           s * 0.44,
           17.6,
+        );
+        // Exposed dark timber fascia eave boards along roof edges.
+        add(
+          "box",
+          x + sin(yaw) * (d * 0.54) * s,
+          y + h + 1.48 - 0.118 * d,
+          z + cos(yaw) * (d * 0.54) * s,
+          w + 1.74,
+          0.26,
+          0.16,
+          0x3e352c,
+          yaw,
+          0,
+          0,
+          18,
         );
         const wall = (u, v, w0, h0, d0, tint, matKind = 17.1) =>
           add(
@@ -603,8 +628,16 @@ export function worldGeometry() {
         wall(0, h - 0.08, w + 1, 0.34, 0.45, 0x46433c, 18);
         for (const k of [-0.3, 0, 0.3]) {
           wall(w * k, 2.01, 2.4, 0.22, 0.52, 0xc0c1ba, 17.3);
+          wall(w * k, 4.32, 2.55, 0.22, 0.44, 0x504439, 18);
           wall(w * k, 3.14, 0.12, 2.35, 0.17, 0x9a8f79, 0);
           wall(w * k, 3.14, 2.2, 0.12, 0.17, 0x9a8f79, 0);
+          // Painted wooden village shutters strictly above navigation.js clearance band.
+          for (const side of [-1, 1]) {
+            const su = w * k + side * 1.36;
+            const sx = x + cos(yaw) * su + sin(yaw) * (d + 0.38) * s * 0.5;
+            const sz = z - sin(yaw) * su + cos(yaw) * (d + 0.38) * s * 0.5;
+            if (y + 3.1 - 1.1 > height(sx, sz) + 1.94) wall(su, 3.1, 0.54, 2.2, 0.14, shutter, 17.8);
+          }
           add(
             "box",
             x + cos(yaw) * w * k + sin(yaw) * d * 0.5 * s,
@@ -624,9 +657,13 @@ export function worldGeometry() {
       const chimneyX = x + cos(yaw) * w * 0.27,
         chimneyZ = z - sin(yaw) * w * 0.27;
       add("box", chimneyX, y + h + 2, chimneyZ, 1.48, 5, 1.5, 0x5a4f49, yaw, 0, 0, 17.3);
+      add("box", chimneyX, y + h + 4.54, chimneyZ, 1.76, 0.26, 1.78, 0x6f665e, yaw, 0, 0, 17.3);
+      add("box", chimneyX, y + h + 4.92, chimneyZ, 1.15, 0.14, 1.15, 0x2b3135, yaw, 0, 0, 10);
       building.end = objects.data.box.length;
-      // Wind-drifted snow eaves perched high on roof ridge (outside box range and above nav clearance).
-      add("drift", x, y + h + 2.96, z, w + 0.9, 0.46, 1.45, 0xdbe5ec, yaw, 0, 0, 1.05);
+      building.gableEnd = objects.data.gable.length;
+      // Wind-drifted snow eaves perched high on roof ridge (tracked for clean house collapse).
+      add("drift", x, y + h + 2.96, z, w + 0.9, 0.46, 1.45, 0xdbe5ec, yaw, 0, 0, 20);
+      building.driftEnd = objects.data.drift.length;
       if (i % 11 === 2) smoke.push([chimneyX, y + h + 4, chimneyZ, 6]);
     }
   }

@@ -21,6 +21,7 @@ import { report, focus, spottedColumn } from "../docs/src/entries/winter-command
 import { Ground, groundFor, walkTo, clear } from "../docs/src/entries/winter-command/navigation.js";
 import { resolution } from "../docs/src/entries/winter-command/resolution.js";
 import { worldGeometry, height, relief } from "../docs/src/entries/winter-command/landscape.js";
+import { standingBuildings } from "../docs/src/entries/winter-command/damage.js";
 import { observe, intel, confirmedLock } from "../docs/src/entries/winter-command/intelligence.js";
 import { obstruction, muzzle, smokeBetween, shielded } from "../docs/src/entries/winter-command/sight.js";
 import { artillery, visible } from "../docs/src/entries/winter-command/contact-fire.js";
@@ -2519,7 +2520,22 @@ test("perspective optics resolve Helmet Cam, APC Thermal, OP Mast, FPV Nose-Cam 
 
 test("close-up primitives have finite geometry, unit normals and valid indices", () => {
   const shapes = primitives();
-  for (const name of ["bark", "drift", "tuft", "bough", "cone", "round", "ball", "pad", "helmet", "sleeve", "lens"]) {
+  for (const name of [
+    "bark",
+    "drift",
+    "tuft",
+    "bough",
+    "cone",
+    "round",
+    "ball",
+    "pad",
+    "helmet",
+    "sleeve",
+    "lens",
+    "gable",
+    "wire",
+    "stump",
+  ]) {
     const geo = shapes[name];
     assert.ok(geo && geo.vertices.length >= 18 && geo.indices.length >= 6, name);
     const vCount = geo.vertices.length / 6;
@@ -2599,4 +2615,24 @@ test("BTR FLIR observe pierces smoke screen and records thermal spots", () => {
   assert.ok(flirCam && flirCam.thermalPalette === 1);
   observe(drone, op, flirCam);
   assert.ok(Array.isArray(drone.flirSpots));
+});
+
+test("close-up 9/10 houses use pitched gables and perspective audio applies true speed-of-sound delay", async () => {
+  const scene = worldGeometry();
+  assert.ok(scene.objects.gable?.length > 0);
+  const firstLot = scene.lots[0][4];
+  assert.ok(firstLot.gableEnd > firstLot.gableFirst);
+  const afterCollapse = standingBuildings(scene, { broken: new Set([firstLot]) });
+  assert.ok(afterCollapse.gable.slice(firstLot.gableFirst, firstLot.gableEnd).every((v) => v === 0));
+  assert.ok(afterCollapse.drift.slice(firstLot.driftFirst, firstLot.driftEnd).every((v) => v === 0));
+
+  const helmetView = { persp: true, opticMode: 1, eye: [0, 2, 0], center: [10, 2, 0], basis: [0, 0, 1, 0, 1, 0, -1, 0, 0], half: [10, 10] };
+  const btrView = { ...helmetView, opticMode: 2 };
+  const near = position(helmetView, [12, 2, 0]);
+  const far = position(helmetView, [171.5, 2, 0]);
+  const veryFar = position(helmetView, [900, 2, 0]);
+  assert.ok(near.delay < 0.05 && far.delay > 0.45 && far.delay < 0.55);
+  assert.equal(veryFar.delay, 1.65);
+  assert.ok(far.send > near.send);
+  assert.ok(position(btrView, [12, 2, 0]).cutoff < near.cutoff);
 });

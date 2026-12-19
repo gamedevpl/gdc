@@ -106,21 +106,29 @@ export function drawTrooper(
       for (const u of [0.062, 0.089]) boot(u, 0.061, 0.014, 0.017, 0.106, 0x69604a);
     } else part("pad", plus(ankle, forward, 0.055), 0.32, 0.169, 0.171, boots);
     sleeve(shoulder, elbow, 0.187, 0.178);
-    part("pad", shoulder, 0.18, 0.173, 0.169, cloth, fabric);
-    part("pad", elbow, 0.15, 0.157, 0.153, pack, fabric);
+    part("pad", shoulder, 0.21, 0.195, 0.195, cloth, fabric);
+    part("pad", plus(shoulder, up, -0.025), 0.165, 0.125, 0.145, pack, fabric);
+    part("pad", elbow, 0.155, 0.162, 0.158, pack, fabric);
     sleeve(elbow, hand, 0.166, 0.151);
     band(shoulder, elbow, 0.38, 0.166, 0.208, stripe);
     band(elbow, hand, 0.832, 0.079, 0.14, web);
     part("pad", hand, 0.123, 0.119, 0.114, boots);
     part("pad", plus(hand, right, side * 0.048), 0.104, 0.077, 0.034, web);
     part("pad", plus(hand, up, 0.048), 0.083, 0.053, 0.08, boots);
+    part("pad", plus(plus(hand, forward, 0.045), up, -0.012), 0.058, 0.068, 0.095, dark);
   }
 
-  part("pad", j[0], 0.321, 0.26, 0.408, pack, fabric);
-  part("pad", midpoint(j[0], j[1]), 0.369, 0.641, 0.441, cloth, fabric);
-  part("pad", chest(0.016, -0.233, 0), 0.391, 0.388, 0.47, pack, fabric);
-  part("pad", chest(0, -0.441, 0), 0.398, 0.081, 0.464, web);
-  part("box", chest(0.197, -0.44, 0), 0.025, 0.066, 0.094, hardware);
+  // Contoured hip-to-torso joinery, tactical cummerbund, shoulder PTT radio & fleece neck collar.
+  part("pad", j[0], 0.335, 0.285, 0.425, pack, fabric);
+  for (const s of [-1, 1]) part("pad", local(j[0], 0.04, -0.02, s * 0.215), 0.16, 0.16, 0.085, web);
+  part("pad", midpoint(j[0], j[1]), 0.375, 0.655, 0.448, cloth, fabric);
+  part("pad", chest(0.016, -0.233, 0), 0.398, 0.395, 0.478, pack, fabric);
+  part("pad", chest(0, -0.441, 0), 0.404, 0.084, 0.468, web);
+  part("box", chest(0.197, -0.44, 0), 0.025, 0.066, 0.094, hardware, 10);
+  // Chest PTT tactical radio handset + shoulder cord on left strap.
+  part("box", chest(0.205, -0.085, -0.145), 0.042, 0.095, 0.058, dark, 10);
+  part("round", chest(0.224, -0.075, -0.145), 0.024, 0.028, 0.024, hardware, 10);
+  part("pad", chest(0.01, 0.065, 0), 0.235, 0.135, 0.24, 0x3b4039, fabric);
   if (down < 2) {
     part("pad", chest(-0.255, -0.17, 0), 0.244, 0.501, 0.412, pack, fabric);
     part("pad", chest(-0.354, -0.209, 0), 0.091, 0.262, 0.312, flap, fabric);
@@ -181,7 +189,15 @@ export function drawTrooper(
     head("round", -0.012, 0.032, 0, 0.359, 0.027, 0.342, web);
     head("round", -0.012, 0.075, 0, 0.372, 0.052, 0.352, stripe, 15);
     head("pad", 0.16, 0.083, 0, 0.034, 0.077, 0.092, web);
-    head("box", 0.176, 0.084, 0, 0.019, 0.04, 0.055, hardware);
+    head("box", 0.176, 0.084, 0, 0.024, 0.048, 0.064, hardware, 10);
+    // Flipped-up dual NVG optic tubes + rear helmet counterweight battery pack.
+    head("box", 0.192, 0.122, 0, 0.055, 0.036, 0.095, dark, 10);
+    for (const s of [-1, 1]) {
+      head("round", 0.188, 0.164, 0.042 * s, 0.042, 0.082, 0.042, dark, 10);
+      head("lens", 0.198, 0.198, 0.042 * s, 0.034, 0.018, 0.034, 0x2b6d5a, 12);
+    }
+    head("pad", -0.175, 0.046, 0, 0.052, 0.086, 0.125, web);
+    head("box", -0.198, 0.056, 0, 0.018, 0.034, 0.052, hardware, 10);
     for (const s of [-1, 1]) {
       head("pad", -0.032, -0.018, 0.138 * s, 0.117, 0.141, 0.06, dark);
       head("pad", -0.036, -0.02, 0.155 * s, 0.093, 0.113, 0.055, pack);

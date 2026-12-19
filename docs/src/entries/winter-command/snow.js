@@ -1,3 +1,5 @@
+import { applyAnisotropy } from "./pbr-atlas.js";
+
 // Cache a small window of actual tracks. Panning back can rebuild it from
 // the march history, even if the sector was never previously on screen.
 export function snow(gl) {
@@ -11,13 +13,17 @@ export function snow(gl) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  applyAnisotropy(gl, gl.TEXTURE_2D);
   let stamp, x, z, source;
   function refresh(cam, frame) {
-    const u = Math.round(cam.x / 10) * 10,
-      v = Math.round(cam.z / 10) * 10;
+    const cx = cam.persp && cam.view?.eye ? cam.view.eye[0] : cam.x;
+    const cz = cam.persp && cam.view?.eye ? cam.view.eye[2] : cam.z;
+    const u = Math.round(cx / 10) * 10,
+      v = Math.round(cz / 10) * 10;
     if (
       stamp !== undefined &&
-      (cam.span > 85 || (stamp === Math.floor(frame.clock * 6) && source === frame.trails && u === x && v === z))
+      ((!cam.persp && cam.span > 85) ||
+        (stamp === Math.floor(frame.clock * 6) && source === frame.trails && u === x && v === z))
     )
       return;
     stamp = Math.floor(frame.clock * 6);

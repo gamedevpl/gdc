@@ -343,6 +343,136 @@ function canopy(exponent) {
   });
   return mould(32, profile, exponent);
 }
+function gable() {
+  const vertices = [],
+    indices = [];
+  const pushFace = (pts, n) => {
+    const k = vertices.length / 6;
+    for (const p of pts) vertices.push(...p, ...n);
+    for (let i = 1; i < pts.length - 1; i++) indices.push(k, k + i, k + i + 1);
+  };
+  const nl = norm3(0, 0.5, -1),
+    nr = norm3(0, 0.5, 1);
+  // Triangular end walls at -X and +X
+  pushFace(
+    [
+      [-0.5, -0.5, -0.5],
+      [-0.5, -0.5, 0.5],
+      [-0.5, 0.5, 0],
+    ],
+    [-1, 0, 0],
+  );
+  pushFace(
+    [
+      [0.5, -0.5, 0.5],
+      [0.5, -0.5, -0.5],
+      [0.5, 0.5, 0],
+    ],
+    [1, 0, 0],
+  );
+  // Sloped roof sides & bottom cap
+  pushFace(
+    [
+      [-0.5, -0.5, -0.5],
+      [-0.5, 0.5, 0],
+      [0.5, 0.5, 0],
+      [0.5, -0.5, -0.5],
+    ],
+    nl,
+  );
+  pushFace(
+    [
+      [-0.5, 0.5, 0],
+      [-0.5, -0.5, 0.5],
+      [0.5, -0.5, 0.5],
+      [0.5, 0.5, 0],
+    ],
+    nr,
+  );
+  pushFace(
+    [
+      [-0.5, -0.5, 0.5],
+      [-0.5, -0.5, -0.5],
+      [0.5, -0.5, -0.5],
+      [0.5, -0.5, 0.5],
+    ],
+    [0, -1, 0],
+  );
+  return { vertices, indices };
+}
+// Concertina barbed-wire coil along local X with helical steel turns.
+function wire() {
+  const vertices = [],
+    indices = [];
+  const steps = 48,
+    sides = 5,
+    turns = 3.5,
+    tube = 0.028;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const th = t * turns * TAU;
+    const cx = t - 0.5 + 0.03 * sin(th * 2);
+    const rad = 0.44 + 0.04 * sin(t * 9.5);
+    const cy = cos(th) * rad,
+      cz = sin(th) * rad;
+    const tx = 1,
+      ty = -sin(th) * turns * TAU * rad,
+      tz = cos(th) * turns * TAU * rad;
+    const tl = hypot(tx, ty, tz) || 1;
+    const T = [tx / tl, ty / tl, tz / tl];
+    const R = norm3(0, cos(th), sin(th));
+    const B = norm3(...cross3(T, R));
+    for (let j = 0; j < sides; j++) {
+      const a = (j * TAU) / sides;
+      const nx = R[0] * cos(a) + B[0] * sin(a);
+      const ny = R[1] * cos(a) + B[1] * sin(a);
+      const nz = R[2] * cos(a) + B[2] * sin(a);
+      vertices.push(cx + nx * tube, cy + ny * tube, cz + nz * tube, nx, ny, nz);
+    }
+    if (i < steps) {
+      const a0 = i * sides,
+        b0 = (i + 1) * sides;
+      for (let j = 0; j < sides; j++) {
+        const j1 = (j + 1) % sides;
+        indices.push(a0 + j, b0 + j, b0 + j1, a0 + j, b0 + j1, a0 + j1);
+      }
+    }
+  }
+  return { vertices, indices };
+}
+// Fluted cut tree stump with buttress roots and splintered crown.
+function stump() {
+  const vertices = [],
+    indices = [];
+  const seg = 16;
+  const rings = [
+    [-0.5, 0.62],
+    [-0.25, 0.46],
+    [0.05, 0.36],
+    [0.32, 0.34],
+    [0.45, 0.33],
+    [0.47, 0.0],
+  ];
+  for (let j = 0; j < rings.length; j++) {
+    const [y0, r0] = rings[j];
+    for (let i = 0; i < seg; i++) {
+      const a = (i * TAU) / seg;
+      const rootFlare = j < 2 ? 1 + 0.28 * cos(a * 5 + 0.7) + 0.12 * sin(a * 3) : 1 + 0.08 * sin(a * 7 + j);
+      const jag = j >= 4 ? 0.055 * sin(a * 5) + 0.035 * cos(a * 9) : 0;
+      const r = r0 * rootFlare;
+      const y = y0 + jag;
+      const normal = j === rings.length - 1 ? [0, 1, 0] : norm3(sin(a), j < 2 ? 0.25 : 0.06, cos(a));
+      vertices.push(sin(a) * r, y, cos(a) * r, ...normal);
+      if (j > 0) {
+        const p = (j - 1) * seg + i,
+          q = (j - 1) * seg + ((i + 1) % seg);
+        indices.push(p, q, q + seg);
+        if (r0 > 0) indices.push(p, q + seg, p + seg);
+      }
+    }
+  }
+  return { vertices, indices };
+}
 export function primitives(ground) {
   return {
     ground,
@@ -352,6 +482,9 @@ export function primitives(ground) {
     bark: bark(),
     drift: drift(),
     tuft: tuft(),
+    gable: gable(),
+    wire: wire(),
+    stump: stump(),
     box: cylinder(4, Math.SQRT1_2),
     round: cylinder(24, 0.5),
     plate: cylinder(12, 0.54, 0.42),

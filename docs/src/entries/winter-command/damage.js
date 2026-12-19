@@ -124,6 +124,12 @@ export function debris(impacts, floor) {
 export function standingBuildings(scene, damage) {
   if (!damage.broken.size) return scene.objects;
   const box = scene.objects.box.slice();
-  for (const h of damage.broken) box.fill(0, h.first, h.end);
-  return { ...scene.objects, box };
+  const gable = scene.objects.gable?.slice();
+  const drift = scene.objects.drift?.slice();
+  for (const h of damage.broken) {
+    box.fill(0, h.first, h.end);
+    if (gable && h.gableFirst != null) gable.fill(0, h.gableFirst, h.gableEnd);
+    if (drift && h.driftFirst != null) drift.fill(0, h.driftFirst, h.driftEnd);
+  }
+  return { ...scene.objects, box, ...(gable && { gable }), ...(drift && { drift }) };
 }

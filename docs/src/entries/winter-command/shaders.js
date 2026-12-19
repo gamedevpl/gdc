@@ -68,6 +68,27 @@ export const DEPTH_FS = `#version 300 es
 precision highp float;
 void main() {}`;
 
+export const PBR_HELPERS = `
+uniform highp sampler2DArray uPbrAlbedo;
+uniform highp sampler2DArray uPbrNhr;
+mat3 cotangentFrame(vec3 N,vec3 p,vec2 uv){
+  vec3 dp1=dFdx(p),dp2=dFdy(p);
+  vec2 duv1=dFdx(uv),duv2=dFdy(uv);
+  vec3 dp2perp=cross(dp2,N);
+  vec3 dp1perp=cross(N,dp1);
+  vec3 T=dp2perp*duv1.x+dp1perp*duv2.x;
+  vec3 B=dp2perp*duv1.y+dp1perp*duv2.y;
+  float m2=max(dot(T,T),dot(B,B));
+  if(m2<1e-8) return mat3(vec3(1.,0.,0.),vec3(0.,0.,1.),N);
+  float inv=inversesqrt(m2);
+  return mat3(T*inv,B*inv,N);
+}
+vec3 perturbNormal(vec3 N,vec3 p,vec2 uv,vec2 nxy,float strength){
+  vec3 mapN=vec3(nxy*strength,1.);
+  mapN.z=sqrt(max(.08,1.-min(.92,dot(mapN.xy,mapN.xy))));
+  return normalize(cotangentFrame(N,p,uv)*mapN);
+}
+`;
 export const MATERIAL_INPUTS = `  vec2 uv=p.xz+vec2(.31,.52)*p.y;
   bool vehicle=mat==2. || mat==9. || mat==10.;
   if(vehicle) uv=vFace.xy+fract(vMat.w)*vec2(8.7,4.2);
@@ -78,25 +99,42 @@ export const MATERIAL_INPUTS = `  vec2 uv=p.xz+vec2(.31,.52)*p.y;
   float speck=texture(uNoise,uv*.29).g;
   float rough=.64*grain.r+.23*speck+.13*broad;
   vec3 emit=vec3(0.);
-  float ao=1., sheen=0., edge=0.;
+  float ao=1., sheen=0., edge=0., pbrRough=.82, pbrMetal=0.;
   vec3 viewDir=uPersp>.5 ? normalize(uEye-p) : uBasis[2];
 `;
-export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough;
-      if(mat==0. || mat==1.){
-        vec3 gr=texture(uNoise,vLocal.xy*vec2(2.07,.2)+vLocal.z*.22).rgb;
-        albedo*=.913+.174*gr.g;
-        n=normalize(n+vec3(gr.r-.5,.15*(gr.g-.5),gr.b-.5)*.22);
+export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.78+.46*rough;
+      if(mat==0.){
+        vec2 tuv=vFace.xy*.78+fract(vMat.w)*vec2(1.3,.7);
+        vec4 pAlb=texture(uPbrAlbedo,vec3(tuv,1.));
+        vec4 pNhr=texture(uPbrNhr,vec3(tuv,1.));
+        albedo*=mix(vec3(1.),pAlb.rgb,.68);
+        ao*=mix(1.,pAlb.a,.65);
+        n=perturbNormal(n,p,tuv,pNhr.xy*2.-1.,.65);
+        pbrRough=pNhr.a;
       }
       if(mat==17.){
-        // Close-up village architecture: clapboard siding (.1), stone/brick (.3), corrugated snow roof (.6).
+        // Close-up village architecture: clapboard siding (.1), brick/stone (.3), corrugated metal roof (.6), painted trim/shutters (.8).
         float sub=fract(vMat.w);
-        if(sub>.5){
+        if(sub>.75){
+          vec2 wuv=vFace.xy*.95;
+          vec4 pAlb=texture(uPbrAlbedo,vec3(wuv,3.));
+          vec4 pNhr=texture(uPbrNhr,vec3(wuv,3.));
+          albedo*=mix(vec3(1.),pAlb.rgb,.72);
+          ao*=mix(1.,pAlb.a,.65);
+          n=perturbNormal(n,p,wuv,pNhr.xy*2.-1.,.55);
+          pbrRough=.66;
+        }else if(sub>.5){
           float rib=sin(vFace.x*26.);
           float seam=smoothstep(.88,1.,abs(sin(vFace.y*2.4)));
+          vec2 muv=vFace.xy*.48;
+          vec4 pNhr=texture(uPbrNhr,vec3(muv,2.));
           albedo*=.90+.10*rib-.08*seam;
           n=normalize(n+vec3(rib*.26,0.,seam*.18));
+          n=perturbNormal(n,p,muv,pNhr.xy*2.-1.,.34);
           float snowRoof=smoothstep(.38,.78,n.y*.65+rough*.55+.24*(broad-.5));
           albedo=mix(albedo,vec3(.86,.89,.93)*(.92+.14*rough),snowRoof*.82);
+          pbrRough=mix(mix(.36,.52,pNhr.a),.58,snowRoof);
+          pbrMetal=.54*(1.-snowRoof);
           sheen=.16*(1.-snowRoof*.7)+snowRoof*.08;
         }else if(sub>.25){
           float row=floor(vFace.y*4.5);
@@ -104,29 +142,51 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
           float mortarX=smoothstep(.03,.11,abs(fract(vFace.x*2.1+mod(row,2.)*.5)-.5));
           float m=mortarY*mortarX;
           float blockShade=.84+.30*fract(sin(dot(vec2(floor(vFace.x*2.1+mod(row,2.)*.5),row),vec2(12.9,78.2)))*43758.5);
+          vec2 suv=vFace.xy*.62;
+          vec4 pNhr=texture(uPbrNhr,vec3(suv,3.));
           albedo=mix(albedo*.52,albedo*blockShade,m);
-          n=normalize(n+vec3((1.-mortarX)*.28,(1.-mortarY)*.28,(grain.r-.5)*.22));
+          ao*=mix(.72,1.,m);
+          n=normalize(n+vec3((1.-mortarX)*.28,(1.-mortarY)*.28,(grain.r-.5)*.18));
+          n=perturbNormal(n,p,suv,pNhr.xy*2.-1.,.48);
+          pbrRough=.86;
         }else{
           float plank=abs(fract(vFace.y*4.2)-.5);
           float bevel=smoothstep(.02,.12,plank);
-          vec3 gr=texture(uNoise,vFace.xy*vec2(.35,2.4)).rgb;
-          albedo*=(.74+.26*bevel)*(.88+.24*gr.g);
-          n=normalize(n+vec3((gr.r-.5)*.22,(plank-.25)*.34,(gr.b-.5)*.18));
+          vec2 wuv=vFace.xy*vec2(.38,.65);
+          vec4 pAlb=texture(uPbrAlbedo,vec3(wuv,3.));
+          vec4 pNhr=texture(uPbrNhr,vec3(wuv,3.));
+          albedo*=(.74+.26*bevel)*mix(vec3(1.),pAlb.rgb,.76);
+          ao*=mix(1.,pAlb.a,.65)*(.82+.18*bevel);
+          n=normalize(n+vec3(0.,(plank-.25)*.34,0.));
+          n=perturbNormal(n,p,wuv,pNhr.xy*2.-1.,.72);
           float baseSplash=1.-smoothstep(.0,1.2,vLocal.y+vFace.w);
           albedo=mix(albedo,vec3(.76,.80,.85),baseSplash*.22*grain.r);
+          pbrRough=mix(pNhr.a,.62,baseSplash*.35);
         }
       }
       if(mat==18.){
-        // Deep furrowed pine bark & weathered timber poles with frost in crevices.
-        vec2 buv=vec2(atan(vLocal.z,vLocal.x)*1.9+vLocal.y*.06,vLocal.y*1.25);
-        vec3 bk=texture(uNoise,buv*.55).rgb;
-        float furrow=texture(uNoise,vec2(buv.x*2.4,buv.y*.35)).r;
-        float ridge=smoothstep(.28,.78,furrow);
-        albedo=mix(albedo*.52,albedo*1.22,ridge)*(.84+.32*bk.g);
-        float frost=smoothstep(.64,.9,n.y*.55+bk.b*.65+.12*(rough-.5));
-        albedo=mix(albedo,vec3(.82,.86,.91),frost*.72);
-        n=normalize(n+vec3(furrow-.5,.18*(bk.r-.5),bk.g-.5)*.45);
+        // Deep furrowed pine bark, weathered timber poles & cut stumps with snow caps on top.
+        vec2 buv=vec2(atan(vLocal.z,vLocal.x)*.68+vLocal.y*.05,vLocal.y*.58);
+        vec4 pAlb=texture(uPbrAlbedo,vec3(buv,1.));
+        vec4 pNhr=texture(uPbrNhr,vec3(buv,1.));
+        albedo*=mix(vec3(1.),pAlb.rgb,.88);
+        ao*=mix(1.,pAlb.a,.84);
+        n=perturbNormal(n,p,buv,pNhr.xy*2.-1.,.95);
+        float topCap=smoothstep(.68,.92,n.y);
+        float frost=max(topCap*.92,smoothstep(.60,.88,n.y*.58+pNhr.b*.45+.18*(rough-.5)));
+        albedo=mix(albedo,vec3(.86,.89,.94),frost*.80);
+        pbrRough=mix(pNhr.a,.52,frost*.75);
         sheen=frost*.08;
+      }
+      if(mat==20.){
+        // Pure wind-sculpted winter snowdrifts blending smoothly with snow ground.
+        vec2 duv=vec2(dot(p.xz,vec2(.86,.51)),dot(p.xz,vec2(-.51,.86)))*.22;
+        vec4 dAlb=texture(uPbrAlbedo,vec3(duv,5.));
+        vec4 dNhr=texture(uPbrNhr,vec3(duv,5.));
+        albedo=vec3(.85,.885,.935)*mix(vec3(1.),dAlb.rgb,.32)*(.94+.12*(rough-.5));
+        ao*=mix(1.,dAlb.a,.32);
+        n=perturbNormal(n,p,duv,dNhr.xy*2.-1.,.46);
+        pbrRough=.52;
       }
       if(mat==19.){
         // Dry winter sedge & grass stalks poking out of snowdrifts.
@@ -134,27 +194,33 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
         vec3 stalk=mix(vec3(.24,.19,.13),vec3(.68,.57,.39),h)*(.82+.36*grain.g);
         float frost=smoothstep(.58,.95,h*grain.r+.18);
         albedo=mix(stalk,vec3(.86,.89,.92),frost*.55);
-        float backLit=pow(max(0.,dot(-viewDir,uSun[2])),3.5)*h*.24;
+        float backLit=pow(max(0.,dot(-viewDir,uSun[2])),3.5)*h*.26;
         emit+=vec3(.78,.68,.48)*backLit;
+        pbrRough=.84;
         sheen=.06;
       }
       if(mat==15.) {
         // Narrow cloth identification panels stay readable on the shaded side.
         albedo*=.98+.15*grain.r;
         emit=.29*albedo;
+        pbrRough=.76;
       }
       if(mat==6.) {
-        // Solid texture through the garment avoids UV seams at the elbow.
+        // Solid 3D camo dye + ripstop tactical combat fabric weave PBR normal/roughness.
         vec3 st=vLocal*2.7+fract(vMat.w)*vec3(.19,1.3,1.7);
         float dye=texture(uVolume,st).r;
         float flecks=texture(uVolume,st*3.47).r;
         float print=dye+.27*(flecks-.5);
         albedo=mix(albedo,albedo*vec3(.49,.59,.63),1.-smoothstep(.358,.428,print));
         albedo=mix(albedo,albedo*vec3(1.34,1.29,1.21),smoothstep(.61,.67,print));
-        vec3 weave=texture(uNoise,uv*1.65).rgb;
-        albedo*=.90+.20*weave.g;
-        n=normalize(n+vec3(weave.r-.5,.12*(weave.g-.5),weave.b-.5)*.16);
-        sheen=.048;
+        vec2 fuv=uv*2.35;
+        vec4 pAlb=texture(uPbrAlbedo,vec3(fuv,4.));
+        vec4 pNhr=texture(uPbrNhr,vec3(fuv,4.));
+        albedo*=mix(vec3(1.),pAlb.rgb,.62);
+        ao*=mix(1.,pAlb.a,.58);
+        n=perturbNormal(n,p,fuv,pNhr.xy*2.-1.,.62);
+        pbrRough=pNhr.a;
+        sheen=.042;
       }
       if(mat==12.){
         // The goggles reflect a pale sky above a dark tree line.
@@ -163,6 +229,8 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
         float line=1.-smoothstep(.01,.11,abs(ray.y-.28));
         albedo=mix(vec3(.065,.108,.122),vec3(.43,.655,.754),sky);
         emit=vec3(.18,.28,.34)*(.09+.45*sky+line*.39);
+        pbrRough=.08;
+        pbrMetal=.18;
         sheen=.76;
       }
       if(mat==13. || mat==14.){
@@ -174,45 +242,63 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
         vec3 spruce=albedo*(.58+.72*dust)*(1.-.16*(1.-fine));
         albedo=mix(spruce,vec3(.87,.905,.945)*(.9+.15*rough),cap);
         n=normalize(n+vec3(needle.r-.5,.25*(fine-.5),needle.b-.5)*.38);
-        float sss=pow(max(0.,dot(-viewDir,uSun[2])),4.)*(1.-cap)*.16;
-        emit+=vec3(.16,.31,.24)*sss;
+        float sss=pow(max(0.,dot(-viewDir,uSun[2])),3.6)*(1.-cap)*.21;
+        emit+=vec3(.18,.34,.25)*sss;
+        pbrRough=mix(.78,.48,cap);
         sheen=cap*.15;
       }
       if(mat==5.) {
         float fabric=texture(uNoise,uv*.4).r;
+        vec2 fuv=vFace.xy*1.6;
+        vec4 pNhr=texture(uPbrNhr,vec3(fuv,4.));
         albedo=mix(albedo,vec3(.907,.918,.907),smoothstep(.33,.6,rough+.29*(fabric-.5)));
+        n=perturbNormal(n,p,fuv,pNhr.xy*2.-1.,.45);
+        pbrRough=.86;
       }
       if(mat==1.) {
-        // The seam belongs to the canvas, including on an airborne bag.
-        if(fract(vMat.w)>.25){
+        // Woven burlap jute PBR on sandbags; frozen earth clods + wind-scoured snow on banks.
+        float isBag=step(.25,fract(vMat.w));
+        if(isBag>.5){
           float seam=abs(vLocal.y+.007*(grain.r-.5));
-          albedo*=.58+.42*smoothstep(.005,.016,seam);
-          // Break long parapet pillows visually into stuffed, stitched woven-burlap sacks up close.
+          albedo*=.62+.38*smoothstep(.005,.016,seam);
           float sackCrimp=abs(fract(vLocal.z*1.75+.25)-.5);
           float pinch=smoothstep(.02,.16,sackCrimp);
-          albedo*=.68+.32*pinch;
-          float wx=sin(vLocal.z*195.), wz=sin(vLocal.x*205.);
-          vec3 fold=texture(uNoise,vLocal.xz*1.65+vec2(.4,.7)*vLocal.y).rgb;
-          albedo*=.90+.10*wx*wz+.12*(fold.g-.5);
-          n=normalize(n+vec3(wx*.09+(fold.r-.5)*.38,(fold.g-.5)*.22,wz*.09+(fold.b-.5)*.38+(1.-pinch)*.42*sign(fract(vLocal.z*1.75+.25)-.5)));
+          albedo*=.70+.30*pinch;
+          vec2 buv=vLocal.xz*1.95+vec2(.35,.65)*vLocal.y;
+          vec4 pAlb=texture(uPbrAlbedo,vec3(buv,0.));
+          vec4 pNhr=texture(uPbrNhr,vec3(buv,0.));
+          albedo*=mix(vec3(1.),pAlb.rgb,.84);
+          ao*=mix(1.,pAlb.a,.78)*(.76+.24*pinch);
+          n=perturbNormal(n,p,buv,pNhr.xy*2.-1.,.88);
+          n=normalize(n+vec3(0.,0.,(1.-pinch)*.38*sign(fract(vLocal.z*1.75+.25)-.5)));
+          pbrRough=pNhr.a;
         }
         float coat=smoothstep(.685,.755,n.y*.54+rough*.74+.18*(broad-.5));
-        // Canvas seams and wind-scoured patches survive on the crest.
-        if(fract(vMat.w)>.25){
+        if(isBag>.5){
           float wear=texture(uNoise,p.xz*.17).r;
           coat*=smoothstep(.24,.62,wear+.18*(rough-.45));
         }
-        // Dirt shows through wind-scoured snow on the earth banks.
         float clods=texture(uNoise,p.xz*.38+vLocal.y*.063).g;
-        float bank=1.-step(.25,fract(vMat.w));
+        float bank=1.-isBag;
         float snowPatch=smoothstep(.49,.69,.41*broad+.41*grain.r+.32*clods);
         coat*=mix(.29+.64*snowPatch,.13+.56*snowPatch,bank);
+        if(bank>.5){
+          vec2 euv=p.xz*.44+vec2(.22,-.18)*p.y;
+          vec4 eAlb=texture(uPbrAlbedo,vec3(euv,5.));
+          vec4 eNhr=texture(uPbrNhr,vec3(euv,5.));
+          albedo*=mix(vec3(1.),eAlb.rgb,.65);
+          ao*=mix(1.,eAlb.a,.65);
+          n=perturbNormal(n,p,euv,eNhr.xy*2.-1.,.78);
+          pbrRough=mix(.88,.54,coat);
+        } else {
+          pbrRough=mix(pbrRough,.54,coat*.75);
+        }
         vec3 muck=texture(uNoise,p.xz*.87+vec2(.62,-1.7)*p.y).rgb;
-        n=normalize(n+bank*.66*vec3(muck.r-.5,.2*(muck.g-.5),muck.b-.5));
-        albedo*=1.+bank*1.1*(muck.g-.56);
+        n=normalize(n+bank*.45*vec3(muck.r-.5,.16*(muck.g-.5),muck.b-.5));
+        albedo*=1.+bank*.85*(muck.g-.56);
         coat*=smoothstep(.15,.55,muck.r+.14*grain.b);
-        albedo*=mix(.66+clods*.46,.28+.69*clods,bank);
-        albedo=mix(albedo,vec3(.86,.87,.89)*(.82+.34*speck),coat*.87);
+        albedo*=mix(.70+clods*.42,.34+.64*clods,bank);
+        albedo=mix(albedo,vec3(.86,.88,.91)*(.84+.30*speck),coat*.87);
       }
       if(vehicle){
         vec3 grit=texture(uNoise,uv*.74).rgb;
@@ -227,20 +313,34 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
           albedo=mix(albedo,vec3(.32,.276,.23),mud*(.24+.46*speck));
           float frost=smoothstep(.71,.93,.62*wear+.38*grit.y);
           albedo=mix(albedo,vec3(.64,.65,.66),frost*mix(.44,.108,mud));
+          pbrRough=mix(.84,.52,frost*.42);
+          pbrMetal=0.;
           sheen=.096;
           edge=0.;
         }else{
+          vec2 muv=vFace.xy*.52+fract(vMat.w)*vec2(1.7,2.3);
+          vec4 pAlb=texture(uPbrAlbedo,vec3(muv,2.));
+          vec4 pNhr=texture(uPbrNhr,vec3(muv,2.));
           float fleck=grit.y*.4+grit.r*.6;
           float chip=smoothstep(.683,.834,scrape*.67+fleck*.33+.29*edge);
           float runoff=texture(uNoise,uv*vec2(1.81,.16)).r;
           float seamLine=smoothstep(.015,.05,min(abs(fract(vFace.x*.85)-.5),abs(fract(vFace.y*.85)-.5)));
-          albedo*=(.68+.34*wear+.14*grain.r+.12*fleck+.124*runoff)*(.92+.08*seamLine);
-          albedo*=1.-.25*smoothstep(.56,.8,runoff)*smoothstep(.2,.8,1.-abs(n.y));
-          n=normalize(n+.11*(grit-.5)+(1.-seamLine)*vec3(.09,.06,.09));
+          albedo*=(.72+.30*wear+.12*grain.r+.10*fleck+.10*runoff)*(.92+.08*seamLine)*mix(vec3(1.),pAlb.rgb,.62);
+          albedo*=1.-.22*smoothstep(.56,.8,runoff)*smoothstep(.2,.8,1.-abs(n.y));
+          ao*=mix(1.,pAlb.a,.55);
+          n=perturbNormal(n,p,muv,pNhr.xy*2.-1.,.66);
+          n=normalize(n+(1.-seamLine)*vec3(.07,.05,.07));
           albedo=mix(albedo,vec3(.28,.225,.17),mud*(.17+.46*speck));
-          albedo=mix(albedo,vec3(.599,.571,.493),chip*.69);
+          albedo=mix(albedo,vec3(.62,.59,.53),chip*.66);
           float coat=mat==2.?smoothstep(.606,.794,n.y*.32+rough*.61+.18*(broad-.5)+.13*(fleck-.5)):0.;
-          albedo=mix(albedo,vec3(.83,.88,.94),coat*.86);
+          albedo=mix(albedo,vec3(.84,.89,.95),coat*.86);
+          if(mat==10.){
+            pbrRough=mix(.28,.48,pNhr.a);
+            pbrMetal=.74;
+          }else{
+            pbrRough=mix(mix(pNhr.a,.26,chip),.58,coat);
+            pbrMetal=mix(.20+.56*chip+.32*edge,0.,coat);
+          }
           sheen=(.13+.25*wear+.28*chip)*(1.-.84*coat);
         }
       }
@@ -284,6 +384,37 @@ export const SPECULAR = (out = "color") => `    vec3 halfVector=normalize(uSun[2
     float grazing=pow(1.-clamp(dot(n,viewDir),0.,1.),3.);
     ${out}+=sheen*(vec3(.94,.82,.62)*gloss*lit+.27*vec3(.54,.72,.95)*grazing*ao);
     ${out}+=edge*vec3(.22,.23,.24)*(.48+.52*lit);
+`;
+export const PBR_LIGHTING = `  vec3 pbrV=viewDir;
+  vec3 pbrL=normalize(uSun[2]);
+  vec3 pbrH=normalize(pbrL+pbrV);
+  float NdotL=max(dot(n,pbrL),0.);
+  float NdotV=max(dot(n,pbrV),.001);
+  float NdotH=max(dot(n,pbrH),0.);
+  float VdotH=max(dot(pbrV,pbrH),0.);
+  float rP=clamp(pbrRough,.06,.98);
+  float a2=rP*rP*rP*rP;
+  float dDen=NdotH*NdotH*(a2-1.)+1.;
+  float D_ggx=a2/(3.14159265*dDen*dDen+1e-5);
+  float kG=(rP+1.); kG=(kG*kG)*.125;
+  float G_sm=(NdotV/(NdotV*(1.-kG)+kG))*(NdotL/(NdotL*(1.-kG)+kG));
+  vec3 F0=mix(vec3(.04),albedo,pbrMetal);
+  vec3 F_sch=F0+(1.-F0)*pow(1.-VdotH,5.);
+  vec3 kD=(1.-F_sch)*(1.-pbrMetal);
+  vec3 specDirect=((D_ggx*G_sm*F_sch)/(4.*NdotV*NdotL+.001))*.72;
+  vec3 directSun=(kD*albedo+specDirect)*sunTint*NdotL*lit;
+  vec3 R_env=reflect(-pbrV,n);
+  float upH=clamp(n.y*.5+.5,0.,1.);
+  vec3 diffIBL=mix(ambLo,ambHi,upH)+vec3(.14,.18,.23)*(1.-upH)*(1.-.55*dusk)*(1.-.3*squall);
+  float envUp=smoothstep(-.18,.58,R_env.y);
+  vec3 envGround=mix(vec3(.30,.36,.42),vec3(.12,.17,.25),dusk);
+  vec3 envSky=mix(vec3(.66,.79,.93),vec3(.22,.33,.53),dusk);
+  vec3 envSun=sunTint*pow(max(0.,dot(R_env,pbrL)),mix(58.,4.,rP))*(1.-rP)*.32*(1.-.5*squall);
+  vec3 specEnv=mix(envGround,envSky,envUp)+envSun;
+  vec3 F_ibl=F0+(max(vec3(1.-rP),F0)-F0)*pow(1.-NdotV,5.);
+  float specOcc=clamp(ao*(.65+.35*lit),.15,1.);
+  vec3 rgb=kD*albedo*diffIBL*ao+directSun+F_ibl*specEnv*specOcc*(1.-.45*rP);
+  rgb+=edge*vec3(.24,.26,.28)*(.45+.55*lit);
 `;
 export const CONTACT = (
   depthScale = "240.",
@@ -357,6 +488,8 @@ void main(){
     float ndcS=solid*2.-1.;
     float solidZ=(2.*uClip.x*uClip.y)/max(.001,uClip.y+uClip.x-ndcS*(uClip.y-uClip.x));
     limit=(vCamZ-solidZ)/max(.05,vRadius);
+    // Soft near-camera volumetric fade prevents harsh billboard clipping near Helmet Cam.
+    opacity*=smoothstep(.45,3.2,vCamZ);
   }else{
     limit=(gl_FragCoord.z-solid)*24000./vRadius;
   }
@@ -391,9 +524,10 @@ void main(){
       float rho=smoothstep(.04,.69,d)*(1.-smoothstep(.64,1.,dot(p,p)));
       if(rho<.004)continue;
       float shade=textureLod(uVolume,uvw+sun*.114,0.).r;
-      float rim=clamp(.24+dot(p,sun)*.48+.92*(n.g-.5)+.73*(n.x-shade)+.4*(detail-.5),0.,1.);
+      float silver=pow(max(0.,dot(-uBasis[2],sun)),4.)*(1.-rho)*.36;
+      float rim=clamp(.24+dot(p,sun)*.48+.92*(n.g-.5)+.73*(n.x-shade)+.4*(detail-.5)+silver,0.,1.25);
       float light=.95*rim+.17*(1.-rho);
-      vec3 soot=mix(vec3(.092,.082,.08),vec3(.722,.672,.631),light);
+      vec3 soot=mix(vec3(.092,.082,.08),vec3(.74,.69,.64),min(1.,light))+vec3(.24,.20,.16)*max(0.,light-1.);
       soot=mix(soot,vec3(.42,.46,.54)+.58*light,heat);
       float scatter=1.-exp(-stepLen*rho*3.35);
       sum+=trans*scatter*soot;
