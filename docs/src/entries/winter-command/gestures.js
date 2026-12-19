@@ -49,7 +49,7 @@ export function gestures(canvas, state, host, dispatch, signal) {
     state.directions = false;
     // In first-person perspective feeds (Helmet/Vehicle/OP/FPV), tapping terrain sets a tactical laser/spotter ping!
     if (optics && optics.mode !== "drone") {
-      if (pt) dispatch("placePing", pt);
+      if (optics.mode !== "free" && pt) dispatch("placePing", pt);
       return;
     }
     const pin = feedPins(drone, op).find((p) => Math.hypot(p.x - x, p.y - y) < 14);

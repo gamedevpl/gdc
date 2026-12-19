@@ -1771,7 +1771,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   gap: 4px;
   padding: 5px 6px;
   z-index: 6;
-  max-width: min(350px, calc(100vw - 24px));
+  max-width: min(416px, calc(100vw - 24px));
 }
 @media (min-width: 1460px) {
   #winter .toc-bar {
@@ -2032,5 +2032,166 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   #winter .wc-pip,
   #winter .pip-reopen {
     display: none !important;
+  }
+}
+
+/* === Weather Pill, Tactical Radio Feed, Cinema Highlights & Clean HUD === */
+#winter .wx-pill {
+  padding: 2px 7px;
+  border-radius: 3px;
+  font: 700 10px/1.2 ui-monospace, Menlo, monospace;
+  color: #cfe8ff;
+  background: #4e8fc82a;
+  border: 1px solid #7ab5e866;
+  margin-left: 6px;
+  white-space: nowrap;
+}
+#winter .wx-pill.is-squall {
+  color: #fff3c8;
+  background: #ffc45926;
+  border-color: #ffc45988;
+}
+#winter .radio-feed {
+  position: absolute;
+  top: calc(var(--edge) + 92px);
+  left: var(--edge);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+  z-index: 5;
+  max-width: min(340px, calc(100vw - 24px));
+}
+#winter .radio-line {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #08151dd6;
+  border-left: 2px solid #83f4dc;
+  font: 600 10.5px/1.25 ui-monospace, Menlo, monospace;
+  color: #dceff4;
+  box-shadow: 0 2px 8px #00000044;
+}
+#winter .radio-line.urgent {
+  border-left-color: #ff7354;
+  color: #ffe2d9;
+}
+#winter .radio-line b {
+  color: #83f4dc;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+#winter .radio-line.urgent b {
+  color: #ff8a6b;
+}
+#winter .toc-chip.squad-act {
+  border-color: #83f4dc77;
+  color: #c8fff2;
+  background: #83f4dc1a;
+}
+#winter .toc-chip.squad-act:hover:not(:disabled) {
+  background: #83f4dc33;
+  color: #fff;
+}
+#winter .toc-flir-spot {
+  display: inline-flex;
+  align-items: center;
+  height: 23px;
+  padding: 0 7px;
+  border-radius: 3px;
+  font: 800 10px/1 ui-monospace, Menlo, monospace;
+  color: #ffe399;
+  background: #ffc45922;
+  border: 1px solid #ffc45988;
+}
+#winter .toc-chip.rec-btn.is-rec {
+  border-color: #ff4e4e;
+  background: #ff4e4e33;
+  color: #ffd1d1;
+  animation: wcPulseRec 1s ease-in-out infinite;
+}
+#winter .toc-chip.rec-btn.is-saved {
+  border-color: #7dfbe0;
+  color: #7dfbe0;
+}
+@keyframes wcPulseRec {
+  0%, 100% { box-shadow: 0 0 0 0 #ff4e4e55; }
+  50% { box-shadow: 0 0 10px 2px #ff4e4e77; }
+}
+#winter .cinema-bar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--bottom) + 18px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: #061016eb;
+  border: 1px solid #83f4dc55;
+  box-shadow: 0 8px 28px #00000088;
+  z-index: 12;
+  min-width: min(460px, calc(100vw - 24px));
+}
+#winter .cinema-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#winter .cinema-badge {
+  padding: 3px 7px;
+  border-radius: 3px;
+  background: #ffc45926;
+  border: 1px solid #ffc45988;
+  color: #ffd57a;
+  font: 800 10.5px/1 ui-monospace, Menlo, monospace;
+}
+#winter .cinema-title {
+  color: #eef9fc;
+  font: 700 12px/1.2 ui-monospace, Menlo, monospace;
+  letter-spacing: 0.04em;
+}
+#winter .cinema-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#winter.in-highlights .rail,
+#winter.in-highlights .flight,
+#winter.in-highlights .contact,
+#winter.in-highlights .jump,
+#winter.in-highlights .leave-replay {
+  display: none !important;
+}
+#winter.clean-hud > *:not(.clean-restore) {
+  display: none !important;
+}
+#winter .clean-restore {
+  position: absolute;
+  top: var(--edge);
+  right: var(--edge);
+  padding: 5px 10px;
+  font: 700 10.5px/1 ui-monospace, Menlo, monospace;
+  color: #d6eef5;
+  opacity: 0.65;
+  z-index: 20;
+}
+#winter .clean-restore:hover {
+  opacity: 1;
+}
+@media (max-width: 760px) {
+  #winter .radio-feed {
+    top: calc(var(--edge) + 162px);
+    max-width: calc(100vw - 16px);
+  }
+  #winter .cinema-bar {
+    flex-direction: column;
+    gap: 6px;
+    min-width: calc(100vw - 20px);
   }
 }

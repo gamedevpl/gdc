@@ -548,26 +548,26 @@ export function worldGeometry() {
           const a = yard - 25 + j * 3,
             b = z + 18,
             h0 = height(a, b);
-          add("box", a, h0 + 0.65, b, 0.25, 1.6, 0.25, 0x645139);
-          add("box", a, h0 + 0.89, b, 3.2, 0.51, 0.18, 0x9a8b75);
+          add("box", a, h0 + 0.65, b, 0.25, 1.6, 0.25, 0x645139, 0, 0, 0, 18);
+          add("box", a, h0 + 0.89, b, 3.2, 0.51, 0.18, 0x9a8b75, 0, 0, 0, 17.1);
         }
       }
       if (!sector && scatter() < 0.5) {
         const bx = x + 15,
           bz = z - 14;
-        add("box", bx, height(bx, bz) + 1, bz, 7, 4.2, 5, 0x79675c, yaw);
-        add("box", bx, height(bx, bz) + 3.3, bz, 7.8, 0.56, 6, 0xb5bdc2, yaw, 0, 0.13);
+        add("box", bx, height(bx, bz) + 1, bz, 7, 4.2, 5, 0x79675c, yaw, 0, 0, 17.1);
+        add("box", bx, height(bx, bz) + 3.3, bz, 7.8, 0.56, 6, 0xb5bdc2, yaw, 0, 0.13, 17.6);
       }
       const building = { x, z, w, d, yaw, first: objects.data.box.length };
       lotsOnMap.push([x, z, w, d, building]);
       const color = [0x806854, 0x886553, 0x5c6461, 0x867869][i % 4];
       houses.push([x, z, hypot(w, d) * 0.51]);
       for (let j = 0; j < 7; j++) {
-        add("box", x, y + h + 0.15 + j * 0.37, z, w, 0.46, d * (1 - j / 7), color, yaw);
+        add("box", x, y + h + 0.15 + j * 0.37, z, w, 0.46, d * (1 - j / 7), color, yaw, 0, 0, 17.1);
       }
-      add("box", x, y + 0.17, z, w + 0.47, 1.3, d + 0.47, 0x645c54, yaw);
-      add("box", x, y + h + 2.85, z, w + 1.75, 0.41, 0.58, roof, yaw);
-      add("box", x, y + h * 0.38 - 1, z, w, h * 1.24 + 2, d, color, yaw);
+      add("box", x, y + 0.17, z, w + 0.47, 1.3, d + 0.47, 0x645c54, yaw, 0, 0, 17.3);
+      add("box", x, y + h + 2.85, z, w + 1.75, 0.41, 0.58, roof, yaw, 0, 0, 17.6);
+      add("box", x, y + h * 0.38 - 1, z, w, h * 1.24 + 2, d, color, yaw, 0, 0, 17.1);
       for (const s of [-1, 1]) {
         add(
           "box",
@@ -581,8 +581,9 @@ export function worldGeometry() {
           yaw,
           0,
           s * 0.44,
+          17.6,
         );
-        const wall = (u, v, w0, h0, d0, tint) =>
+        const wall = (u, v, w0, h0, d0, tint, matKind = 17.1) =>
           add(
             "box",
             x + cos(yaw) * u + sin(yaw) * (d + 0.38) * s * 0.5,
@@ -593,14 +594,17 @@ export function worldGeometry() {
             d0,
             tint,
             yaw,
+            0,
+            0,
+            matKind,
           );
-        wall(w * 0.15, 1.55, 1.5, 3.8, 0.31, 0x53463b);
-        wall(w * 0.15, 3.53, 2.1, 0.24, 1.4, roof);
-        wall(0, h - 0.08, w + 1, 0.34, 0.45, 0x46433c);
+        wall(w * 0.15, 1.55, 1.5, 3.8, 0.31, 0x53463b, 18);
+        wall(w * 0.15, 3.53, 2.1, 0.24, 1.4, roof, 17.6);
+        wall(0, h - 0.08, w + 1, 0.34, 0.45, 0x46433c, 18);
         for (const k of [-0.3, 0, 0.3]) {
-          wall(w * k, 2.01, 2.4, 0.22, 0.52, 0xc0c1ba);
-          wall(w * k, 3.14, 0.12, 2.35, 0.17, 0x9a8f79);
-          wall(w * k, 3.14, 2.2, 0.12, 0.17, 0x9a8f79);
+          wall(w * k, 2.01, 2.4, 0.22, 0.52, 0xc0c1ba, 17.3);
+          wall(w * k, 3.14, 0.12, 2.35, 0.17, 0x9a8f79, 0);
+          wall(w * k, 3.14, 2.2, 0.12, 0.17, 0x9a8f79, 0);
           add(
             "box",
             x + cos(yaw) * w * k + sin(yaw) * d * 0.5 * s,
@@ -619,8 +623,10 @@ export function worldGeometry() {
       }
       const chimneyX = x + cos(yaw) * w * 0.27,
         chimneyZ = z - sin(yaw) * w * 0.27;
-      add("box", chimneyX, y + h + 2, chimneyZ, 1.48, 5, 1.5, 0x5a4f49, yaw);
+      add("box", chimneyX, y + h + 2, chimneyZ, 1.48, 5, 1.5, 0x5a4f49, yaw, 0, 0, 17.3);
       building.end = objects.data.box.length;
+      // Wind-drifted snow eaves perched high on roof ridge (outside box range and above nav clearance).
+      add("drift", x, y + h + 2.96, z, w + 0.9, 0.46, 1.45, 0xdbe5ec, yaw, 0, 0, 1.05);
       if (i % 11 === 2) smoke.push([chimneyX, y + h + 4, chimneyZ, 6]);
     }
   }

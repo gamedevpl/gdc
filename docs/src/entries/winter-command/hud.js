@@ -253,14 +253,15 @@ const words = {
   ],
   gSec4H: ["4. Kamery, drony i sterowanie", "4. Feeds, Drones & Controls"],
   gSec4P: [
-    "<b>Przeciągnij</b> przesuwanie · <b>Dwuklik</b> zbliżenie · <b>PPM / ŚPM / Shift+przeciągnij / Q,E</b> płynna orbita wokół celu · <b>H</b> pułap <b>LOW</b> (✦ laser podnosi celność artylerii i skraca dolot, ale naraża drona) vs <b>HIGH</b> (bezpieczny) · <b>U</b> zmiana drona w puli · <b>G</b> Laser Ping · <b>4/5/6/7/8</b> Dron / Kask żołnierza / Termowizja BTR / Maszt OP / FPV · <b>[ / ]</b> zmiana żołnierza lub pojazdu · <b>T</b> paleta termowizji · <b>O</b> monitor PiP · <b>X</b> WebGPU.",
-    "<b>Drag</b> to pan · <b>Double-click</b> zoom closer · <b>Right/Middle/Shift-drag or Q/E</b> smooth ground orbit · <b>H</b> toggle <b>LOW</b> (✦ laser tightens fire & cuts delay, risks rifle fire) vs <b>HIGH</b> (safe) · <b>U</b> swap fresh drone · <b>G</b> Laser Ping · <b>4/5/6/7/8</b> Drone / Helmet Cam / BTR Thermal / OP Mast / FPV · <b>[ / ]</b> cycle soldier or vehicle · <b>T</b> thermal palette · <b>O</b> PiP monitor · <b>X</b> WebGPU.",
+    "<b>Przeciągnij</b> przesuwanie · <b>Dwuklik</b> zbliżenie · <b>PPM / ŚPM / Shift+przeciągnij / Q,E</b> orbita · <b>H</b> pułap <b>LOW/HIGH</b> · <b>U</b> zmiana drona · <b>G</b> Laser Ping · <b>4–9</b> Dron / Kask / BTR FLIR / Maszt OP / FPV / Free Cam (WASD działa też w pauzie!) · <b>M</b> dym z kasku · <b>[ / ]</b> zmiana źródła · <b>T</b> termowizja (przebija dym i zawieję) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> czysty kadr · <b>REEL / REC</b> montaż i nagranie WebM.",
+    "<b>Drag</b> pan · <b>Double-click</b> zoom · <b>Right/Middle/Shift-drag or Q/E</b> orbit · <b>H</b> <b>LOW/HIGH</b> altitude · <b>U</b> swap drone · <b>G</b> Laser Ping · <b>4–9</b> Drone / Helmet / BTR FLIR / OP Mast / FPV / Free Cam (WASD works while paused!) · <b>M</b> squad smoke · <b>[ / ]</b> cycle source · <b>T</b> FLIR thermal (cuts through smoke & squall) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> clean HUD · <b>REEL / REC</b> highlight director & WebM clip.",
   ],
   feedDrone: ["DRON", "DRONE"],
   feedHelmet: ["KASK", "HELMET"],
   feedVehicle: ["BTR IR", "BTR IR"],
   feedOp: ["OP", "OP"],
   feedFpv: ["FPV", "FPV"],
+  feedFree: ["FREE", "FREE"],
   altLow: ["LOW ✦", "LOW ✦"],
   altHigh: ["HIGH", "HIGH"],
   altLowTip: ["Pułap niski (H): laser koryguje artylerię (−2s, ciaśniejszy rozrzut), ryzyko ostrzału", "Low altitude (H): laser tightens artillery (−2s, tight spread), draws rifle fire"],
@@ -275,6 +276,22 @@ const words = {
   pipOpen: ["PiP", "PiP"],
   gpuTip: ["Akceleracja optyki WebGPU (X): bloom + auto-ekspozycja + wyostrzanie FLIR", "WebGPU optical compute pass (X): bloom + auto-exposure + FLIR sharpening"],
   exitFeed: ["← DRON", "← DRONE"],
+  helmetSmoke: ["DYM [M]", "SMOKE [M]"],
+  helmetSmokeTip: ["Rzuć zasłonę dymną przed oddziałem (M)", "Pop smoke screen for this squad (M)"],
+  helmetFire: ["✦ OGIEŃ TU", "✦ FIRE HERE"],
+  helmetFireTip: ["Wyceluj artylerię/rakiety w punkt celownika", "Call fire support straight onto crosshair"],
+  flirSpot: ["FLIR · CEL", "FLIR LOCK"],
+  highlightsBtn: ["▶ REEL", "▶ REEL"],
+  highlightsFull: ["Skrót bitwy", "Highlights"],
+  highlightsTip: ["Auto-montaż 4 ujęć z Twojej bitwy (Kask, FLIR/FPV, OP, Free Cam)", "Auto-directed 4-cut highlight reel of your battle"],
+  recBtn: ["● REC", "● REC"],
+  recTip: ["Nagraj klip wideo WebM (maks. 15 s)", "Record WebM video clip (max 15s)"],
+  recSaved: ["✓ KLIP", "✓ SAVED"],
+  cleanHudBtn: ["HUD [B]", "HUD [B]"],
+  cleanHudTip: ["Ukryj/pokaż interfejs pod ujęcia filmowe (B)", "Toggle clean cinema HUD (B)"],
+  weatherSquall: ["❄ ZAWIEJA", "❄ SQUALL"],
+  weatherDusk: ["☾ ZMIERZCH", "☾ DUSK"],
+  exitHighlights: ["Zakończ skrót", "Exit reel"],
 };
 
 const text = (el, v) => {
@@ -396,7 +413,7 @@ export function mountHud(host, dispatch) {
     </div><div class="top">
  <div class="plate">${document.getElementById("catalogBtn") ? button("catalog", "grid") : ""}
  <div class="watch">${icon("timer")}<span class="time"><b></b><small> / 15:00</small></span></div>
- ${button("rate", "speed", "<b></b>")}<div class="beacons"></div></div>
+ ${button("rate", "speed", "<b></b>")}<div class="beacons"></div><span class="wx-pill" hidden></span></div>
  <div class="plate">${button("pause") + button("reset") + button("sound") + button("help") + (document.getElementById("lang") ? button("lang", null, lang === "pl" ? "EN" : "PL") : "")}</div>
  </div>
  <div class="coach plate" hidden>
@@ -437,7 +454,7 @@ export function mountHud(host, dispatch) {
          .map((k) => button(k, k, `<b></b><small class="lbl">${word(fieldMicro[k])}</small>`))
          .join("")}</div>
  <div class="debrief plate" hidden><strong></strong><svg viewBox="0 0 320 60" aria-hidden="true"><path stroke="#52787b" stroke-dasharray="3 3" d="M0 22H320"/><polyline fill="none" stroke="#83f4dc" stroke-width="2"/><polyline fill="none" stroke="#ffca72" stroke-width="2"/></svg><span></span><small></small>
- <div>${button("replay", "play", word("replay")) + button("lastMinute", "lastMinute", word("lastMinute")) + button("reset", "reset")}</div></div>
+ <div>${button("highlights", "play", word("highlightsFull")) + button("replay", "play", word("replay")) + button("lastMinute", "lastMinute", word("lastMinute")) + button("reset", "reset")}</div></div>
  ${button("stopReplay", "close", word("stopReplay"), "leave-replay plate")}`
      : ""
  }
@@ -459,6 +476,19 @@ export function mountHud(host, dispatch) {
      </div>
    </section>
  </div>
+ <div class="radio-feed" aria-live="polite"></div>
+ <div class="cinema-bar" hidden>
+   <div class="cinema-top">
+     <span class="cinema-badge"></span>
+     <strong class="cinema-title"></strong>
+   </div>
+   <div class="cinema-acts">
+     <button type="button" data-cmd="toggleRec" class="toc-chip rec-btn cinema-rec"></button>
+     <button type="button" data-cmd="toggleCleanHud" class="toc-chip">${word("cleanHudBtn")}</button>
+     <button type="button" data-cmd="stopReplay" class="toc-chip exit-feed">${word("exitHighlights")}</button>
+   </div>
+ </div>
+ <button type="button" data-cmd="toggleCleanHud" class="clean-restore plate" hidden>${word("cleanHudBtn")}</button>
  <div class="toc-bar plate">
    <div class="toc-feeds">
      <button type="button" data-cmd="feed-drone" class="toc-btn"><span>${word("feedDrone")}</span><kbd>4</kbd></button>
@@ -466,6 +496,7 @@ export function mountHud(host, dispatch) {
      <button type="button" data-cmd="feed-vehicle" class="toc-btn"><span>${word("feedVehicle")}</span><kbd>6</kbd></button>
      <button type="button" data-cmd="feed-op" class="toc-btn"><span>${word("feedOp")}</span><kbd>7</kbd></button>
      <button type="button" data-cmd="feed-fpv" class="toc-btn fpv-feed"><span>${word("feedFpv")}</span><kbd>8</kbd></button>
+     <button type="button" data-cmd="feed-free" class="toc-btn"><span>${word("feedFree")}</span><kbd>9</kbd></button>
    </div>
    <div class="toc-sub">
      <button type="button" data-cmd="altMode" class="toc-chip alt-mode" aria-label="${word("altLowTip")}"><b></b></button>
@@ -473,8 +504,14 @@ export function mountHud(host, dispatch) {
      <button type="button" data-cmd="feedPrev" class="toc-chip src-nav" hidden>◀</button>
      <span class="toc-src" hidden></span>
      <button type="button" data-cmd="feedNext" class="toc-chip src-nav" hidden>▶</button>
+     <button type="button" data-cmd="helmetSmoke" class="toc-chip squad-act" aria-label="${word("helmetSmokeTip")}" hidden>${word("helmetSmoke")}</button>
+     <button type="button" data-cmd="helmetFire" class="toc-chip squad-act" aria-label="${word("helmetFireTip")}" hidden>${word("helmetFire")}</button>
+     <span class="toc-flir-spot" hidden>${word("flirSpot")}</span>
      <button type="button" data-cmd="pingMode" class="toc-chip ping-btn" aria-label="${word("pingTip")}">${word("pingBtn")}</button>
      <button type="button" data-cmd="thermal" class="toc-chip pal-btn" hidden><b></b></button>
+     <button type="button" data-cmd="highlights" class="toc-chip reel-btn" aria-label="${word("highlightsTip")}">${word("highlightsBtn")}</button>
+     <button type="button" data-cmd="toggleRec" class="toc-chip rec-btn" aria-label="${word("recTip")}">${word("recBtn")}</button>
+     <button type="button" data-cmd="toggleCleanHud" class="toc-chip clean-btn" aria-label="${word("cleanHudTip")}" hidden>${word("cleanHudBtn")}</button>
      <button type="button" data-cmd="feed-drone" class="toc-chip exit-feed" hidden>${word("exitFeed")}</button>
      <button type="button" data-cmd="toggleGpu" class="toc-chip gpu-btn" aria-label="${word("gpuTip")}" hidden>GPU</button>
    </div>
@@ -625,9 +662,62 @@ export function mountHud(host, dispatch) {
     setPulse(nextPulse);
   }
   function updateToc(state) {
-    const { op, drone, optics, wgpu, pipMeta, help, briefing } = state;
+    const { op, drone, optics, wgpu, pipMeta, help, briefing, highlights, cleanHud, radioLines, rec } = state;
+    root.classList.toggle("clean-hud", !!cleanHud);
+    root.classList.toggle("in-highlights", !!highlights);
+    find(".clean-restore").hidden = !cleanHud;
+
+    // Weather / Polar Dusk indicator pill in top HUD bar
+    const wx = find(".wx-pill");
+    if (wx) {
+      const snow = op.combined?.snow ?? 0;
+      const light = op.combined?.light ?? 1;
+      const showWx = !briefing && (snow > 0.14 || light < 0.84);
+      wx.hidden = !showWx;
+      if (showWx) {
+        const parts = [];
+        if (snow > 0.14) parts.push(word("weatherSquall"));
+        if (light < 0.84) parts.push(word("weatherDusk"));
+        text(wx, parts.join(" · "));
+        wx.classList.toggle("is-squall", snow > 0.14);
+      }
+    }
+
+    // Live Tactical Radio Chatter strip (max 2 lines, auto-fading)
+    const rf = find(".radio-feed");
+    if (rf) {
+      const lines = !briefing && !help && !cleanHud && radioLines?.length ? radioLines : [];
+      const sig = lines.map((l) => `${l.callsign}|${l.text}|${l.urgent}`).join("\n");
+      if (rf.dataset.sig !== sig) {
+        rf.dataset.sig = sig;
+        rf.innerHTML = lines
+          .map(
+            (l) =>
+              `<div class="radio-line${l.urgent ? " urgent" : ""}"><b>${l.callsign}</b><span>${l.text}</span></div>`,
+          )
+          .join("");
+      }
+      rf.hidden = !lines.length;
+    }
+
+    // Cinema Highlights overlay bar
+    const cbar = find(".cinema-bar");
+    if (cbar) {
+      cbar.hidden = !highlights || !!cleanHud;
+      if (highlights) {
+        text(cbar.querySelector(".cinema-badge"), `REEL ${highlights.idx + 1}/${highlights.cuts.length}`);
+        text(cbar.querySelector(".cinema-title"), highlights.cut?.title ?? "");
+        const crec = cbar.querySelector(".cinema-rec");
+        if (crec) {
+          crec.hidden = !rec?.supported;
+          crec.classList.toggle("is-rec", !!rec?.active);
+          text(crec, rec?.active ? `● ${rec.elapsed.toFixed(1)}s` : rec?.saved ? word("recSaved") : word("recBtn"));
+        }
+      }
+    }
+
     const bar = find(".toc-bar");
-    const hideToc = briefing || help || op.finished || !!state.replay;
+    const hideToc = briefing || help || op.finished || !!state.replay || !!highlights;
     bar.hidden = hideToc;
     const pipEl = find(".wc-pip");
     const pipReopen = find(".pip-reopen");
@@ -640,7 +730,7 @@ export function mountHud(host, dispatch) {
       pipReopen.hidden = true;
       return;
     }
-    for (const f of ["drone", "helmet", "vehicle", "op", "fpv"]) {
+    for (const f of ["drone", "helmet", "vehicle", "op", "fpv", "free"]) {
       const b = btn("feed-" + f);
       if (!b) continue;
       pressed(b, feedMode === f);
@@ -671,20 +761,62 @@ export function mountHud(host, dispatch) {
     }
     const navs = root.querySelectorAll(".src-nav");
     const srcEl = find(".toc-src");
-    const showNav = inOptic && feedMode !== "fpv";
+    const showNav = inOptic && feedMode !== "fpv" && feedMode !== "free";
     for (const n of navs) n.hidden = !showNav;
     srcEl.hidden = !showNav;
     const meta = state.activeCam?.meta;
     if (showNav && meta) {
       text(srcEl, `${meta.channel} (${meta.index}/${meta.count})`);
     }
+    // Contextual Helmet Cam squad micro-actions (Smoke + Call Fire Here)
+    const smokeB = btn("helmetSmoke");
+    const fireB = btn("helmetFire");
+    const showHelmetActs = feedMode === "helmet";
+    if (smokeB) {
+      smokeB.hidden = !showHelmetActs || !op.combined;
+      if (!smokeB.hidden) {
+        const sec = meta?.sector ?? op.selected;
+        const ok = canOrder(op, "screen", sec);
+        const cd = Math.max(0, (op.combined?.next?.screen ?? 0) - op.time);
+        smokeB.disabled = !ok;
+        text(smokeB, ok ? word("helmetSmoke") : `${word("lblSmoke")} ${cd}s`);
+      }
+    }
+    if (fireB) {
+      fireB.hidden = !showHelmetActs;
+      if (!fireB.hidden) {
+        fireB.disabled = !(ready(op, "shell") || (op.storm && ready(op, "rockets")));
+      }
+    }
+    // BTR FLIR through-smoke target lock badge
+    const flirEl = find(".toc-flir-spot");
+    if (flirEl) {
+      const flirActive = feedMode === "vehicle" && (optics?.thermalPalette === 1 || optics?.thermalPalette === 2) && (drone.flirSpots?.length ?? 0) > 0;
+      flirEl.hidden = !flirActive;
+      if (flirActive) text(flirEl, `${word("flirSpot")} ×${drone.flirSpots.length}`);
+    }
     const palBtn = find(".pal-btn");
     palBtn.hidden = feedMode !== "vehicle";
     if (!palBtn.hidden && meta) text(palBtn.querySelector("b"), meta.palette || "FLIR");
-    find(".exit-feed").hidden = !inOptic;
     const pingB = btn("pingMode");
+    pingB.hidden = feedMode === "free";
     pressed(pingB, state.mode === "ping");
     pingB.classList.toggle("has-lock", !!(drone.laserMark && op.time < drone.laserMark.until));
+    const reelB = find(".toc-bar .reel-btn");
+    if (reelB) {
+      reelB.hidden = !op.combined;
+      reelB.disabled = op.time < 350;
+    }
+    const recB = find(".toc-bar .rec-btn");
+    if (recB) {
+      recB.hidden = !rec?.supported;
+      recB.classList.toggle("is-rec", !!rec?.active);
+      recB.classList.toggle("is-saved", !rec?.active && !!rec?.saved);
+      text(recB, rec?.active ? `● ${rec.elapsed.toFixed(1)}s` : rec?.saved ? word("recSaved") : word("recBtn"));
+    }
+    const cleanB = find(".toc-bar .clean-btn");
+    if (cleanB) cleanB.hidden = feedMode !== "free";
+    find(".toc-bar .exit-feed").hidden = !inOptic;
     const gpuB = btn("toggleGpu");
     gpuB.hidden = !wgpu?.available;
     if (!gpuB.hidden) {

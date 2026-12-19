@@ -237,6 +237,41 @@ export function forces(op, cam, groups) {
         height,
         cam.persp && d < 165 ? true : op.combined ? level(cam, p.motor, pixels, 47 + sin(p.serial * 17) * 4) : undefined,
       );
+      // Cold diesel exhaust wisps & misty headlamp cones up close on live vehicles.
+      if (!p.damage?.disabled && d < 125) {
+        const cy = height(p.x, p.z);
+        const fx = cos(p.yaw),
+          fz = -sin(p.yaw);
+        const exPhase = (time * 1.35 + p.serial * 0.37) % 1;
+        const exX = p.x - fx * 2.45 + fz * 0.85 + exPhase * 0.9;
+        const exZ = p.z - fz * 2.45 - fx * 0.85 + exPhase * 0.45;
+        breath.push([
+          exX,
+          cy + 1.55 + exPhase * 1.05,
+          exZ,
+          0.18 + exPhase * 0.42,
+          0.24 * (1 - exPhase) * smoothstep(0, 0.2, exPhase),
+          p.serial * 31 + 91,
+          0.74,
+        ]);
+        const lowLight = (op.combined?.snow ?? 0) > 0.18 || (op.combined?.light ?? 1) < 0.82;
+        if (lowLight && (cam.persp || cam.span < 160) && d < 95) {
+          for (const side of [-0.9, 0.9]) {
+            for (let b = 1; b <= 2; b++) {
+              const step = 2.6 + b * 2.5;
+              breath.push([
+                p.x + fx * step - fz * side,
+                cy + 1.18 - b * 0.14,
+                p.z + fz * step + fx * side,
+                0.55 + b * 0.48,
+                0.085 * (1.2 - (op.combined?.light ?? 1) * 0.55 + (op.combined?.snow ?? 0) * 0.4),
+                p.serial * 17 + b,
+                1.0,
+              ]);
+            }
+          }
+        }
+      }
     }
     if (age <= 0 || cam.span > 1100) continue;
     for (let i = 0; i < g.seats; i++) {
@@ -362,9 +397,22 @@ export function forces(op, cam, groups) {
       id: e.id,
     });
     if (age < (e.close ? 0.081 : 0.059)) {
-      const k = e.vehicle ? 0.49 : e.close ? 0.24 : 0.176;
-      mesh.add("ball", ...from, k, k, k, 0xffbb60, 0, 0, 0, 7);
-      if (lights.length < 16) lights.push(...from, 1.2);
+      const k = e.vehicle ? 0.54 : e.close ? 0.26 : 0.19;
+      mesh.add("ball", ...from, k, k, k, 0xffc46b, 0, 0, 0, 7);
+      if (lights.length < 16) lights.push(...from, e.vehicle ? 3.2 : e.close ? 2.1 : 1.45);
+    }
+    // Ejected glinting brass casing right beside close-up firing squadmates in perspective view.
+    if (cam.persp && !e.vehicle && age > 0.02 && age < 0.34 && eye && hypot(from[0] - eye[0], from[2] - eye[2]) < 24) {
+      const dx = to[0] - from[0],
+        dz = to[2] - from[2],
+        dl = hypot(dx, dz) || 1;
+      const rx = -dz / dl,
+        rz = dx / dl;
+      const bt = age - 0.02;
+      const bx = from[0] - (dx / dl) * 0.35 + rx * (0.2 + bt * 1.8);
+      const by = from[1] + bt * 1.15 - 4.9 * bt * bt;
+      const bz = from[2] - (dz / dl) * 0.35 + rz * (0.2 + bt * 1.8);
+      if (by > height(bx, bz)) mesh.add("round", bx, by, bz, 0.016, 0.048, 0.016, 0xe8bd52, bt * 19, bt * 24, 0, 7);
     }
     const dustAge = age - e.flight;
     if (
@@ -372,12 +420,23 @@ export function forces(op, cam, groups) {
       !e.lethal &&
       dustAge >= 0 &&
       dustAge < 0.71 &&
-      cam.span < 213 &&
+      (cam.persp || cam.span < 213) &&
       onScreen({ x: to[0], z: to[2] }, to[1], 3)
     ) {
       const snow = to[1] - height(to[0], to[2]) < 0.29;
       const dir = Math.atan2(to[2] - from[2], to[0] - from[0]);
       const seed = Math.floor(at * 571) + (Number(e.id) || 0) * 29;
+      // Crisp grazing tracer ricochet & spark burst on frozen ground / sandbag strikes.
+      if (dustAge < 0.16 && (seed & 3) === 0) {
+        const rAng = dir + 0.36 * sin(seed * 3.1);
+        const rLen = 2.6 + 1.8 * (0.5 + 0.5 * cos(seed));
+        const rEnd = [to[0] + cos(rAng) * rLen, to[1] + 1.1 + 0.8 * Math.abs(sin(seed)), to[2] + sin(rAng) * rLen];
+        const rT = dustAge / 0.16;
+        const p0 = [to[0] + (rEnd[0] - to[0]) * max(0, rT - 0.38), to[1] + (rEnd[1] - to[1]) * max(0, rT - 0.38), to[2] + (rEnd[2] - to[2]) * max(0, rT - 0.38)];
+        const p1 = [to[0] + (rEnd[0] - to[0]) * rT, to[1] + (rEnd[1] - to[1]) * rT, to[2] + (rEnd[2] - to[2]) * rT];
+        mesh.beam(p0, p1, 0.026, 0.026, 0xffe49e, 7);
+        if (lights.length < 16 && dustAge < 0.06) lights.push(...to, 1.5);
+      }
       for (let j = 0; j < 10; j++) {
         const a = dir + sin(j * 26.7 + seed) * (snow ? 1.52 : 3.1);
         const t = dustAge,
@@ -399,6 +458,17 @@ export function forces(op, cam, groups) {
       if (e.rocket || e.breach)
         flashes.push({ time: at + e.flight, size: e.breach ? 1.5 : 0.85, y, points: [{ x, z }] });
       shots.push({ pos: to, age: age - e.flight, at, id: "armour" + e.id, sample: e.breach ? "hull" : "metal" });
+      // Metallic ricochet sparks flying off impacted armour up close.
+      if (dustAge < 0.28 && (cam.persp || cam.span < 220)) {
+        const s0 = Math.floor(at * 97) + (Number(e.id) || 0) * 13;
+        for (let k = 0; k < 5; k++) {
+          const sa = s0 + k * 1.37;
+          const sp = 5.5 + 3.5 * ((k * 7) % 3);
+          const p0 = [x + cos(sa) * sp * max(0, dustAge - 0.04), y + max(0, (3.2 + k) * max(0, dustAge - 0.04) - 4.9 * dustAge * dustAge), z + sin(sa) * sp * max(0, dustAge - 0.04)];
+          const p1 = [x + cos(sa) * sp * dustAge, y + max(0, (3.2 + k) * dustAge - 4.9 * dustAge * dustAge), z + sin(sa) * sp * dustAge];
+          mesh.beam(p0, p1, 0.035, 0.035, 0xffd570, 7);
+        }
+      }
     }
     if (e.vehicle && u >= 1 && age - e.flight < 0.13 && e.hit) {
       mesh.add("ball", ...to, 0.79, 0.72, 0.79, 0xffc465, 0, 0, 0, 7);
@@ -482,6 +552,7 @@ export function forces(op, cam, groups) {
     fires,
     height,
     trails,
+    op.combined?.snow ?? 0,
   );
   const shadows = [];
   // The fragment shader can shade sixteen scars. Preserve the ones

@@ -5,7 +5,7 @@ import { visible } from "./camera.js";
 import { height } from "./landscape.js";
 const { sin, cos, min, max, exp, PI } = Math,
   tau = 2 * PI;
-export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = height, trails = []) {
+export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = height, trails = [], snowLevel = 0) {
   const sprites = [];
   const view = cam.view;
   const { basis, half, center } = view;
@@ -230,23 +230,25 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
   }
   for (const [x, y, z, r, alpha, seed, brightness = 0.43, kind = 2] of trails)
     puff(x, y, z, r, kind, alpha, brightness, kind === 4 ? time : seed * 1.72, seed, 5);
-  // Subtle 3D world-space wind-drifted snow flurries at mid-range around perspective feeds.
+  // 3D world-space wind-drifted snow flurries around perspective feeds (intensifies during a squall).
   if (view.persp && view.eye) {
     const [ex, ey, ez] = view.eye;
     const cell = 28;
     const ox = Math.floor(ex / cell) * cell,
       oz = Math.floor(ez / cell) * cell;
-    for (let i = 0; i < 28; i++) {
+    const flurryCount = Math.round(24 + 42 * snowLevel);
+    const windSpeed = 1 + 2.4 * snowLevel;
+    for (let i = 0; i < flurryCount; i++) {
       const s1 = (i * 0.75487766 + 0.13) % 1,
         s2 = (i * 0.56984029 + 0.47) % 1,
         s3 = (i * 0.38196601 + 0.29) % 1;
-      const wx = ox + ((((s1 * cell + time * (1.2 + s3 * 0.8) + sin(time + i) * 0.5) % cell) + cell) % cell) - cell * 0.5;
-      const wz = oz + ((((s2 * cell + time * (0.5 + s1 * 0.35)) % cell) + cell) % cell) - cell * 0.5;
-      const wy = ey - 1.5 + ((((s3 * 11 - time * (0.85 + s2 * 0.5)) % 11) + 11) % 11);
+      const wx = ox + ((((s1 * cell + time * (1.2 + s3 * 0.8) * windSpeed + sin(time + i) * 0.5) % cell) + cell) % cell) - cell * 0.5;
+      const wz = oz + ((((s2 * cell + time * (0.5 + s1 * 0.35) * windSpeed) % cell) + cell) % cell) - cell * 0.5;
+      const wy = ey - 1.5 + ((((s3 * 11 - time * (0.85 + s2 * 0.5) * (1 + snowLevel)) % 11) + 11) % 11);
       const dx = wx - ex,
         dz = wz - ez;
-      if (dx * dx + dz * dz < 18) continue;
-      puff(wx, wy, wz, 0.015 + s3 * 0.014, 2, 0.13 + 0.11 * s2, 0.86, time + i, i * 17, 5);
+      if (dx * dx + dz * dz < 16) continue;
+      puff(wx, wy, wz, (0.015 + s3 * 0.014) * (1 + 0.45 * snowLevel), 2, (0.13 + 0.11 * s2) * (1 + 0.75 * snowLevel), 0.88, time + i, i * 17, 5);
     }
   }
   for (const e of events) {
@@ -315,6 +317,17 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
         i * 13,
         5,
       );
+    }
+    // Glowing sparks and rising embers swirling out of burning wrecks up close.
+    if (cam.persp || cam.span < 200) {
+      for (let j = 0; j < 10; j++) {
+        const eu = (age * 0.62 + j * 0.1 + (p.x * 0.13 % 1)) % 1;
+        const ex = p.x + wind(eu * 1.4) * eu * 1.3 + sin(j * 11 + age * 4.5) * (0.45 + eu * 1.1);
+        const ey = y + 0.3 + eu * 5.8 * k;
+        const ez = p.z + cos(j * 13 + age * 3.8) * (0.45 + eu * 1.1) + eu * 0.55;
+        const es = (0.045 + 0.03 * (j % 3)) * (1 - eu * 0.65);
+        mesh.add("ball", ex, ey, ez, es, es, es, j % 2 ? 0xffae3a : 0xff621a, 0, 0, 0, 7);
+      }
     }
   }
   sprites.sort((a, b) => a[10] - b[10]);

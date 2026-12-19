@@ -652,7 +652,9 @@ function opticOverlay(c, state, cam, time, lang) {
         ? `${m.channel} · ${m.callsign} · ${m.zoom} · ${m.sector}`
         : m.mode === "fpv"
           ? `${m.channel} · ${m.callsign} · ${m.sector} · ${m.dist}m · T-${m.eta}s`
-          : `${m.channel} · ${m.callsign} · ${m.zoom} · EW-IMMUNE`;
+          : m.mode === "free"
+            ? `${m.channel} · ${m.callsign} · ${m.zoom}`
+            : `${m.channel} · ${m.callsign} · ${m.zoom} · EW-IMMUNE`;
   const hw = c.measureText(hdr).width + 32;
   c.fillStyle = "rgba(8, 18, 24, 0.78)";
   c.fillRect(cx - hw * 0.5, hdrY - 13, hw, 21);
@@ -729,8 +731,39 @@ function opticOverlay(c, state, cam, time, lang) {
     }
   }
 
+  // Thermal target-acquisition brackets on FLIR-spotted enemies (cuts through smoke/squall)
+  if (m.mode === "vehicle" && isThermal && state.drone?.flirSpots?.length) {
+    c.save();
+    c.strokeStyle = amber;
+    c.fillStyle = amber;
+    c.lineWidth = 1.4;
+    c.font = "bold 9.5px " + font;
+    c.textAlign = "center";
+    for (const sp of state.drone.flirSpots.slice(0, 6)) {
+      const [sx, sy] = cam.screen(sp.x, sp.z);
+      if (sx < 24 || sx > w - 24 || sy < 48 || sy > h - 88) continue;
+      const r = 13;
+      c.beginPath();
+      c.moveTo(sx - r, sy - 5);
+      c.lineTo(sx - r, sy - r);
+      c.lineTo(sx - 5, sy - r);
+      c.moveTo(sx + 5, sy - r);
+      c.lineTo(sx + r, sy - r);
+      c.lineTo(sx + r, sy - 5);
+      c.moveTo(sx + r, sy + 5);
+      c.lineTo(sx + r, sy + r);
+      c.lineTo(sx + 5, sy + r);
+      c.moveTo(sx - 5, sy + r);
+      c.lineTo(sx - r, sy + r);
+      c.lineTo(sx - r, sy + 5);
+      c.stroke();
+      c.fillText("IR " + sp.key, sx, sy - r - 4);
+    }
+    c.restore();
+  }
+
   // Compass heading tape
-  drawCompassTape(c, cx, topBase + 2, cam.yaw, accent);
+  if (m.mode !== "free") drawCompassTape(c, cx, topBase + 2, cam.yaw, accent);
 
   // Casualty / Impact signal loss banner
   if (m.lost) {
@@ -753,6 +786,7 @@ export function telemetry(c, state, groups, chimneys, time, lang = "en", activeC
   const w = cam.width,
     h = cam.height;
   c.clearRect(0, 0, w, h);
+  if (state.cleanHud) return;
   c.save();
   if (!cam.persp) {
     atmosphere(c, groups, op, cam, chimneys, time);

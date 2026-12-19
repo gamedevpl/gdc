@@ -39,22 +39,23 @@ void main() {
   mat3 m=mat3(axisX.xyz,axisY.xyz,axisZ.xyz);
   vWorld=vec3(axisX.w,axisY.w,axisZ.w)+m*point;
   float mk=floor(material.a);
-  if(uWindTime>0. && (mk==13. || mk==14. || mk==19.)){
-    float tip=mk==19. ? clamp(point.y+.5,0.,1.) : clamp(point.x+.5,0.,1.);
+  vec3 len2=vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
+  vec3 size=sqrt(len2);
+  if(uWindTime>0. && (mk==13. || mk==14. || mk==19. || (mk==10. && size.y>1.2 && max(size.x,size.z)<.08))){
+    float tip=(mk==19. || mk==10.) ? clamp(point.y+.5,0.,1.) : clamp(point.x+.5,0.,1.);
     float gust=sin(uWindTime*1.85+vWorld.x*.21+vWorld.z*.17)+.45*sin(uWindTime*4.2+vWorld.z*.53);
-    float amp=mk==19. ? .068 : .042;
+    float amp=mk==19. ? .074 : mk==10. ? .095 : .042;
     vWorld.xz+=vec2(1.,.42)*gust*amp*tip*tip;
   }
-  vec3 len2=vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
   vNormal=normalize(m*(normal/max(len2,vec3(1e-8))));
   // A slight bow across a flat pane keeps the reflection continuous
   // in an orthographic view, even on a single rectangular face.
   if(floor(material.a)==16.){
     vec3 curvature=point*(1.-abs(normal));
-    vNormal=normalize(vNormal+.23*m*(curvature/max(sqrt(len2),vec3(.001))));
+    vNormal=normalize(vNormal+.23*m*(curvature/max(size,vec3(.001))));
   }
   // Face coordinates and half-extents in metres, independent of world pose.
-  vec3 size=sqrt(len2), q=point*size, a=abs(normal);
+  vec3 q=point*size, a=abs(normal);
   vFace=a.y>max(a.x,a.z)?vec4(q.xz,size.xz*.5):
         a.z>a.x?vec4(q.xy,size.xy*.5):vec4(q.zy,size.zy*.5);
   vLocal=q;${terrain ? " if(material.a==21.)vLocal.y=length(normal)-1.;" : ""}
@@ -85,6 +86,35 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
         vec3 gr=texture(uNoise,vLocal.xy*vec2(2.07,.2)+vLocal.z*.22).rgb;
         albedo*=.913+.174*gr.g;
         n=normalize(n+vec3(gr.r-.5,.15*(gr.g-.5),gr.b-.5)*.22);
+      }
+      if(mat==17.){
+        // Close-up village architecture: clapboard siding (.1), stone/brick (.3), corrugated snow roof (.6).
+        float sub=fract(vMat.w);
+        if(sub>.5){
+          float rib=sin(vFace.x*26.);
+          float seam=smoothstep(.88,1.,abs(sin(vFace.y*2.4)));
+          albedo*=.90+.10*rib-.08*seam;
+          n=normalize(n+vec3(rib*.26,0.,seam*.18));
+          float snowRoof=smoothstep(.38,.78,n.y*.65+rough*.55+.24*(broad-.5));
+          albedo=mix(albedo,vec3(.86,.89,.93)*(.92+.14*rough),snowRoof*.82);
+          sheen=.16*(1.-snowRoof*.7)+snowRoof*.08;
+        }else if(sub>.25){
+          float row=floor(vFace.y*4.5);
+          float mortarY=smoothstep(.04,.13,abs(fract(vFace.y*4.5)-.5));
+          float mortarX=smoothstep(.03,.11,abs(fract(vFace.x*2.1+mod(row,2.)*.5)-.5));
+          float m=mortarY*mortarX;
+          float blockShade=.84+.30*fract(sin(dot(vec2(floor(vFace.x*2.1+mod(row,2.)*.5),row),vec2(12.9,78.2)))*43758.5);
+          albedo=mix(albedo*.52,albedo*blockShade,m);
+          n=normalize(n+vec3((1.-mortarX)*.28,(1.-mortarY)*.28,(grain.r-.5)*.22));
+        }else{
+          float plank=abs(fract(vFace.y*4.2)-.5);
+          float bevel=smoothstep(.02,.12,plank);
+          vec3 gr=texture(uNoise,vFace.xy*vec2(.35,2.4)).rgb;
+          albedo*=(.74+.26*bevel)*(.88+.24*gr.g);
+          n=normalize(n+vec3((gr.r-.5)*.22,(plank-.25)*.34,(gr.b-.5)*.18));
+          float baseSplash=1.-smoothstep(.0,1.2,vLocal.y+vFace.w);
+          albedo=mix(albedo,vec3(.76,.80,.85),baseSplash*.22*grain.r);
+        }
       }
       if(mat==18.){
         // Deep furrowed pine bark & weathered timber poles with frost in crevices.
@@ -203,14 +233,15 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
           float fleck=grit.y*.4+grit.r*.6;
           float chip=smoothstep(.683,.834,scrape*.67+fleck*.33+.29*edge);
           float runoff=texture(uNoise,uv*vec2(1.81,.16)).r;
-          albedo*=.68+.34*wear+.14*grain.r+.12*fleck+.124*runoff;
+          float seamLine=smoothstep(.015,.05,min(abs(fract(vFace.x*.85)-.5),abs(fract(vFace.y*.85)-.5)));
+          albedo*=(.68+.34*wear+.14*grain.r+.12*fleck+.124*runoff)*(.92+.08*seamLine);
           albedo*=1.-.25*smoothstep(.56,.8,runoff)*smoothstep(.2,.8,1.-abs(n.y));
-          n=normalize(n+.064*(grit-.5));
+          n=normalize(n+.11*(grit-.5)+(1.-seamLine)*vec3(.09,.06,.09));
           albedo=mix(albedo,vec3(.28,.225,.17),mud*(.17+.46*speck));
           albedo=mix(albedo,vec3(.599,.571,.493),chip*.69);
           float coat=mat==2.?smoothstep(.606,.794,n.y*.32+rough*.61+.18*(broad-.5)+.13*(fleck-.5)):0.;
           albedo=mix(albedo,vec3(.83,.88,.94),coat*.86);
-          sheen=(.103+.235*wear+.24*chip)*(1.-.86*coat);
+          sheen=(.13+.25*wear+.28*chip)*(1.-.84*coat);
         }
       }
 `;

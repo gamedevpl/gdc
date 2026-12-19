@@ -51,6 +51,7 @@ uniform vec3 uCenter,uEye;
 uniform float uSpan,uShadowRange,uTime,uPersp,uViewH;
 uniform vec2 uFov;
 uniform float uThermal,uMoving,uCombined;
+uniform vec3 uWeather;
 uniform vec4 uRoad[8];
 ${GLAZING}
 out vec4 color;
@@ -193,7 +194,8 @@ void main(){
           vec2 dist=max(abs(q)-vec2(2.84,1.08),vec2(0));
           ao*=1.-.72*exp(-dot(dist,dist)*1.76);
           float lamp=abs(q.y)-.92;
-          emit+=vec3(.19,.105,.032)*exp(-.51*(q.x-4.9)*(q.x-4.9)-lamp*lamp/.47);
+          float lampBoost=1.+1.5*(1.-uWeather.y)+.5*uWeather.x;
+          emit+=vec3(.22,.125,.042)*lampBoost*exp(-.46*(q.x-5.2)*(q.x-5.2)-lamp*lamp/.52);
         }
         for(int i=0;i<uMarkCount;i++){
           vec3 mark=uMark[i];
@@ -305,11 +307,20 @@ void main(){
    float d=dot(offset,offset);
    shadow*=1.-plume.w*(1.-smoothstep(.06,1.08,d+.24*(variation-1.)));
  }
- float lit=shadow*(1.-.155*cover);
- vec3 ambient=mix(vec3(.28,.33,.41),vec3(.50,.56,.69),n.y*.5+.5);
- vec3 rgb=albedo*(ambient*ao+vec3(1.298,1.143,.878)*max(dot(n,uSun[2]),0.)*lit);
+ float dusk=1.-clamp(uWeather.y,0.,1.);
+ float squall=clamp(uWeather.x,0.,1.);
+ float lit=shadow*(1.-.155*cover)*(1.-.38*squall);
+ vec3 sunTint=mix(vec3(1.298,1.143,.878),vec3(.92,.62,.42),dusk*.78);
+ vec3 ambLo=mix(vec3(.28,.33,.41),vec3(.14,.20,.31),dusk);
+ vec3 ambHi=mix(vec3(.50,.56,.69),vec3(.24,.33,.49),dusk);
+ vec3 ambient=mix(ambLo,ambHi,n.y*.5+.5);
+ vec3 rgb=albedo*(ambient*ao+sunTint*max(dot(n,uSun[2]),0.)*lit);
  bool glass=(mat==11.||mat==16.) && uThermal<.5;
- if(glass)rgb=glazing(p,n,viewDir,base,lit,mat==16.);
+ if(glass){
+   rgb=glazing(p,n,viewDir,base,lit,mat==16.);
+   // Lit village windows glow warmly into the polar dusk.
+   if(mat==16. && base.r>.65) emit+=base*(.32+1.25*dusk);
+ }
  if(sheen>0.){
     ${SPECULAR("rgb")}
  }
@@ -321,12 +332,16 @@ void main(){
       float sunward=max(0.,dot(reflect(-viewDir,n),d*inversesqrt(max(.001,dot(d,d)))));
       bounce=.1+7.*pow(sunward,33.);
     }
-    emit+=vec3(1.,.415,.116)*light.w*bounce/(1.3+dot(d,d));
+    emit+=vec3(1.,.415,.116)*light.w*(1.+.75*dusk)*bounce/(1.3+dot(d,d));
  }
  rgb+=emit;
  float fogDist=uPersp>.5 ? length(p-uEye) : length(p-uCenter);
- float fogAmt=uPersp>.5 ? smoothstep(65.,1520.,fogDist)*.98 : smoothstep(80.,2900.,fogDist)*.22;
- rgb=mix(rgb,vec3(.73,.79,.85),fogAmt);
+ // Snow squalls cut daylight visibility sharply while FLIR cuts straight through the whiteout.
+ float fogFar=uThermal>.5 ? 1680. : mix(1520.,310.,squall);
+ float fogNear=uThermal>.5 ? 85. : mix(65.,18.,squall);
+ float fogAmt=uPersp>.5 ? smoothstep(fogNear,fogFar,fogDist)*.98 : smoothstep(80.,2900.,fogDist)*(.22+.32*squall);
+ vec3 fogCol=mix(vec3(.73,.79,.85),vec3(.82,.86,.90),squall*.6)*mix(vec3(1.),vec3(.52,.60,.74),dusk);
+ rgb=mix(rgb,fogCol,fogAmt);
  vec2 border=abs(xz-vec2(3000.,2000.))-vec2(2950.,1980.);
  float haze=smoothstep(100.,1800.,max(border.x,border.y));
  float mist=noise(xz*.0023+uTime*.012)+.5*noise(xz*.008);
@@ -380,8 +395,8 @@ vec3 winterSky(vec2 uv){
  vec2 ndc=uv*2.-1.;
  vec3 ray=normalize(uBasis*vec3(ndc/max(vec2(.1),uFov),-1.));
  float up=clamp(ray.y,-.12,1.);
- vec3 horiz=vec3(.73,.79,.85);
- vec3 zenith=vec3(.31,.43,.56);
+ vec3 horiz=mix(vec3(.73,.79,.85),vec3(.82,.86,.90),uWeather.x*.6)*mix(vec3(1.),vec3(.52,.60,.74),1.-clamp(uWeather.y,0.,1.));
+ vec3 zenith=mix(vec3(.31,.43,.56),vec3(.11,.17,.29),1.-clamp(uWeather.y,0.,1.));
  vec3 sky=mix(horiz,zenith,pow(max(0.,up),.56));
  if(ray.y>.005){
    vec2 cuv=ray.xz/(ray.y+.17)*.32+vec2(time*.007,time*.002);
@@ -1020,6 +1035,7 @@ export function aerial(gl) {
         gl.uniform1f(p.uTime, time);
         gl.uniform1f(p.uViewH, dst.h);
         gl.uniform1f(p.uThermal, therm);
+        gl.uniform3f(p.uWeather, dynamic.snow ?? 0, dynamic.light ?? 1, therm);
         gl.uniform1f(p.uMoving, 0);
         gl.uniform1f(p.uCombined, groundField.combined ? 1 : 0);
         gl.uniform4fv(p.uRoad, nearbyRoads(cam.x, cam.z));
@@ -1178,6 +1194,7 @@ export function aerial(gl) {
     gl.uniform1f(field.uTime, time);
     gl.uniform1f(field.uViewH, ph);
     gl.uniform1f(field.uThermal, therm);
+    gl.uniform3f(field.uWeather, dynamic.snow ?? 0, dynamic.light ?? 1, therm);
     gl.uniform1f(field.uMoving, 0);
     gl.uniform1f(field.uCombined, groundField.combined ? 1 : 0);
     gl.uniform4fv(field.uRoad, nearbyRoads(pipCam.x, pipCam.z));

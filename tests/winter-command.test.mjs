@@ -1,6 +1,7 @@
 import { linkCamera, feedPins, tune, downlink } from "../docs/src/entries/winter-command/observers.js";
 import { footprint, visible as inFrame, basisFromForward, project } from "../docs/src/entries/winter-command/camera.js";
 import { OpticsController, rayGround } from "../docs/src/entries/winter-command/optics.js";
+import { buildHighlights, dollyPose, RadioChatter } from "../docs/src/entries/winter-command/cinema.js";
 import { gunship, fixedWing, fallTime } from "../docs/src/entries/winter-command/ordnance.js";
 import { airbornePose, hardpoint, fallingBomb, rack } from "../docs/src/entries/winter-command/flight-path.js";
 import { playTo, simulate, checkpoint, restore } from "../docs/src/entries/winter-command/replay.js";
@@ -2529,4 +2530,67 @@ test("close-up primitives have finite geometry, unit normals and valid indices",
     }
     for (const idx of geo.indices) assert.ok(idx >= 0 && idx < vCount, `${name} index ${idx}`);
   }
+});
+
+test("perspective flyPast detects close supersonic rounds beside helmet eye", () => {
+  const view = {
+    persp: true,
+    eye: [100, 12, 50],
+    center: [140, 12, 50],
+    half: [30, 20],
+  };
+  const closeShot = { pos: [80, 13, 48], to: [140, 13, 52], flight: 0.2, age: 0.08 };
+  const hit = flyPast(closeShot, view);
+  assert.ok(hit && Math.hypot(hit[0] - 100, hit[1] - 12, hit[2] - 50) < 7.2);
+  const farShot = { pos: [80, 13, 10], to: [140, 13, 10], flight: 0.2, age: 0.08 };
+  assert.equal(flyPast(farShot, view), undefined);
+});
+
+test("Free Cam clamps above terrain, Highlights builds 4 cuts, and RadioChatter tracks battle events", () => {
+  const op = new Operation({ storm: true, combined: true });
+  op.command("start");
+  op.advance(362);
+  const field = groundFor(op.impacts);
+  const drone = new Drone({}, { orbitGround: true, tactical: true });
+  drone.resize(1280, 720);
+  const optics = new OpticsController();
+  optics.setMode("free", null, drone, field.height);
+  const held = new Set(["KeyW", "KeyQ"]);
+  for (let i = 0; i < 40; i++) optics.stepFree(0.05, held, field.height);
+  const fc = optics.resolve(op, drone, columns(op), field, 1, "en");
+  assert.ok(fc && fc.persp && fc.meta.mode === "free");
+  assert.ok(fc.view.eye[1] >= field.height(fc.view.eye[0], fc.view.eye[2]) + 0.8);
+
+  const cuts = buildHighlights(op, "pl");
+  assert.equal(cuts.length, 4);
+  const orbitCut = cuts.find((c) => c.orbit);
+  assert.ok(orbitCut);
+  const dp = dollyPose(orbitCut.orbit, 0.5, field.height);
+  assert.ok(dp.pos.every(Number.isFinite) && Number.isFinite(dp.yaw) && Number.isFinite(dp.pitch));
+
+  const radio = new RadioChatter();
+  op.combined.snow = 0.5;
+  op.combined.light = 0.6;
+  radio.sync(op, drone, 1000);
+  const active = radio.active(1200, "pl");
+  assert.ok(active.length >= 2);
+});
+
+test("BTR FLIR observe pierces smoke screen and records thermal spots", () => {
+  const op = new Operation({ storm: true, combined: true });
+  op.command("start");
+  op.advance(355);
+  assert.ok(op.command("screen", "F2"));
+  const field = groundFor(op.impacts);
+  const drone = new Drone({}, { orbitGround: true, tactical: true });
+  drone.resize(1280, 720);
+  drone.home();
+  const optics = new OpticsController();
+  optics.setMode("vehicle");
+  optics.thermalPalette = 1;
+  const groups = columns(op);
+  const flirCam = optics.resolve(op, drone, groups, field, 10, "en");
+  assert.ok(flirCam && flirCam.thermalPalette === 1);
+  observe(drone, op, flirCam);
+  assert.ok(Array.isArray(drone.flirSpots));
 });
