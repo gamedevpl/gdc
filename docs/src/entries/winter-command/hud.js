@@ -10,11 +10,11 @@ import { ready, delays, supportPattern, patrolTime } from "./support.js";
 import { loads, canLoad, fireDelay, dangerClose, onMap, stock, reload } from "./battery.js";
 
 const words = {
-  sweep: ["V · Rozpoznanie 240 m przez 65 s · wskaż teren", "V · Scout 240 m for 65 s · mark ground"],
+  sweep: ["V · Zwiad 240 m przez 65 s · wskaż teren", "V · Scout 240 m for 65 s · mark ground"],
   radio: ["Tylko meldunki · nowy dron za", "Radio only · replacement in"],
   link: ["Q/E · obrót kamery · Home · mapa sztabowa · V · zwiad", "Q/E · turn camera · Home · command map · V · scout"],
-  fpvLock: ["FPV · śledzenie celu", "FPV · tracking target"],
-  fpvPoint: ["FPV · brak potwierdzenia celu", "FPV · no confirmed lock"],
+  fpvLock: ["FPV · cel namierzony — kliknij OGNIA (Enter)", "FPV · target locked — tap FIRE (Enter)"],
+  fpvPoint: ["FPV · atak w punkt — kliknij OGNIA (Enter)", "FPV · point strike — tap FIRE (Enter)"],
   viewScout: ["V · Podgląd patrolu", "V · View patrol"],
   local: ["Dron sektora", "Sector drone"],
   reconFeed: ["Zwiad", "Scout"],
@@ -22,20 +22,16 @@ const words = {
   reserveFeed: ["Dron dowództwa", "HQ drone"],
   bridge: ["Zerwana przeprawa · opóźnienie do 36 s", "Bridge down · up to 36 s delay"],
   bailout: ["Awaryjne opuszczenie pojazdów", "Emergency dismount"],
-  breakthrough: ["Operacja Przełamanie", "Operation Breakthrough"],
+  breakthrough: ["Taktyczna gra wojenna · Dowodzenie z drona", "Real-time tactical wargame · Drone command"],
   thermal: ["Termowizja drona · T · zbliż widok", "Thermal camera · T · zoom in"],
-  tank: ["Wyślij czołg", "Send a tank"],
-  truck: ["Zaopatrzenie i naprawy · +6 pocisków", "Supply and repair truck · +6 shells"],
+  tank: ["Wyślij czołg ze sztabu", "Send a tank from HQ"],
+  truck: ["Ciężarówka naprawcza i +6 pocisków", "Supply & repair truck · +6 shells"],
   screen: ["Zasłona dymna · 32 s", "Smoke screen · 32 s"],
   dig: [
     "Umocnij pozycję i rozstaw miny · wymaga piechoty w obronie",
-    "Dig in and lay mines · requires infantry holding ground",
+    "Fortify and lay mines · requires infantry holding ground",
   ],
-  jam: ["Zakłócanie · osłoń obecny oddział na 42 s", "Jamming · protect a deployed unit for 42 s"],
-  kit: [
-    "3 · Czołg, zaopatrzenie, dym, miny i zakłócanie.  T · Termowizja",
-    "3 · Tank, supplies, smoke, mines and jamming.  T · Thermal camera",
-  ],
+  jam: ["Zakłócanie · osłoń obecny oddział przed lotnictwem (42 s)", "Jamming · shield deployed troops from air (42 s)"],
   lastMinute: ["Ostatnia minuta", "Last minute"],
   replay: ["Powtórka", "Replay"],
   stopReplay: ["Wróć do wyniku", "Return to results"],
@@ -54,128 +50,225 @@ const words = {
   damaged: ["Uszkodzony", "Damaged"],
   wrecks: ["Wraki", "Wrecks"],
   hitReport: ["Skutki ostrzału", "Fire report"],
-  needHold: ["Brakuje sektorów w głębi frontu D–G", "Advance farther into D–G"],
-  needMore: ["Brakuje utrzymanych sektorów D–I", "Hold more sectors in D–I"],
+  needHold: ["Brakuje sektorów w głębi frontu D–G", "Advance farther into deep zone D–G"],
+  needMore: ["Brakuje utrzymanych sektorów D–I", "Hold more sectors in frontline D–I"],
   secureFront: ["Utrzymano obie linie", "Both objectives secured"],
-  start: ["Start", "Start"],
-  plan: ["Wydaj rozkazy na pauzie", "Plan while paused"],
-  storm: ["Operacja Burza", "Operation Storm"],
-  origin: ["Sektor F2", "Sector F2"],
-  target: ["Wskaż okop", "Mark trench"],
-  attackNow: ["Szturm", "Assault"],
-  holdNow: ["Obrona", "Defend"],
+  start: ["Rozpocznij bitwę", "Start battle"],
+  startMap: ["Zobacz całą mapę", "Full map first"],
+  plan: ["Planuj na pauzie", "Plan while paused"],
+  storm: ["Operacja Burza · Dowodzenie z drona", "Operation Storm · Drone command"],
+  classicTag: ["Taktyczna gra wojenna · Dowodzenie z drona", "Real-time tactical wargame · Drone command"],
+  sideBlue: ["NIEBIESCY (wschód) = TY", "BLUE (east) = YOU"],
+  sideRed: ["CZERWONI (zachód) = WRÓG", "RED (west) = ENEMY"],
   objectiveShort: [
-    "O 15:00 utrzymaj 5 sektorów w D–I, w tym 3 w D–G.",
-    "At 15:00 hold 5 sectors in D–I, including 3 in D–G.",
+    "Do 15:00 zajmij i utrzymaj 5 sektorów frontu (D–I), w tym 3 głęboko na linii wroga (D–G).",
+    "By 15:00 capture & hold 5 frontline sectors (D–I), including 3 deep in enemy ground (D–G).",
   ],
-  fireNow: ["Ognia", "Fire"],
-  tip: [
-    "Ostrzelaj lewy okop przy drodze i wydaj rozkaz szturmu. Piechota zaczeka na koniec salwy.",
-    "Shell the left trench by the road and order an assault. Infantry waits for the last shell.",
+  startContext: [
+    "Bitwa trwa od 05:45 (utrzymujesz 3/5 sektorów). Pierwszy cel: przełamanie okopu w F2.",
+    "Battle already underway at 05:45 (you hold 3/5 sectors). First goal: break through Sector F2.",
   ],
-  director: ["Śledź akcję · C", "Follow action · C"],
-  rockets: ["Salwa rakietowa ×12", "Rocket barrage ×12"],
-  heli: ["Śmigłowiec · 2 podejścia", "Gunship · 2 runs"],
-  fpv: ["FPV · wskaż pojazd lub wyrzutnię", "FPV · mark a vehicle or launcher"],
+  stepShell: ["Ostrzelaj okop", "Shell trench"],
+  stepAssault: ["Szturm piechoty", "Order assault"],
+  stepMap: ["Dowódź frontem", "Command front"],
+  director: ["Auto-kamera śledzi akcję · C", "Auto-camera follows action · C"],
+  rockets: ["Salwa 12 rakiet", "Rocket barrage ×12"],
+  heli: ["Śmigłowiec szturmowy · 2 podejścia", "Attack gunship · 2 runs"],
+  fpv: ["Dron FPV · śledzi pojazd lub wyrzutnię", "FPV drone · locks onto vehicle or launcher"],
   salvoIn: ["Rakiety wroga", "Hostile rockets"],
   heliIn: ["Wrogi śmigłowiec", "Hostile gunship"],
-  escort: ["Wsparcie z powietrza", "Air support"],
-  shellsIn: ["Moździerze", "Mortars"],
+  escort: ["Nasz śmigłowiec", "Our air support"],
+  shellsIn: ["Moździerze", "Mortar fire"],
   resupply: ["Amunicja +", "Ammunition +"],
-  launcher: ["Wyrzutnia", "Launcher"],
+  launcher: ["Wyrzutnia wroga", "Enemy launcher"],
   neutralized: ["Wyrzutnia zniszczona", "Launcher destroyed"],
   shooting: ["Odpala rakiety", "Launching"],
-  contact: ["Pokaż walkę", "Watch contact"],
-  jump: ["Leć do meldunku", "Fly to report"],
-  wonGround: ["Zajęto", "Captured"],
-  lostGround: ["Utracono", "Lost"],
-  more: ["Wybierz sektor w D–G i wyślij piechotę", "Pick a sector in D–G and send infantry"],
-  expand: ["Wyślij piechotę do wolnego sektora w D–I", "Send infantry to an open D–I sector"],
-  needInfantry: ["Potrzebna piechota", "Infantry needed"],
-  deploy: ["Desant", "Unloading"],
-  travel: ["Dojazd", "En route"],
-  waiting: ["Szturm po salwie", "Assault after barrage"],
+  contact: ["Skocz do walki", "Jump to fight"],
+  jump: ["Skocz do meldunku", "Jump to report"],
+  wonGround: ["Zajęto sektor", "Sector captured"],
+  lostGround: ["Utracono sektor", "Sector lost"],
+  more: ["Kliknij sektor w strefie D–G i wyślij piechotę (Obrona / Szturm)", "Click a sector in D–G and send infantry (Defend / Assault)"],
+  expand: ["Kliknij wolny sektor w strefie D–I i kliknij Broń / Szturm", "Click an open sector in D–I and tap Defend / Assault"],
+  needInfantry: ["Potrzebna piechota do przejęcia", "Infantry needed to hold"],
+  deploy: ["Desant piechoty", "Troops unloading"],
+  travel: ["Dojazd kolumny", "Column en route"],
+  waiting: ["Piechota czeka na salwę", "Infantry waits for shells"],
   advance: ["Natarcie", "Advancing"],
   cover: ["Ogień osłonowy", "Covering fire"],
   pinned: ["Przygwożdżeni", "Pinned down"],
-  opening: ["Wróg pod ogniem · Szturm", "Enemy pinned · Assault"],
+  opening: ["Wróg pod ogniem · Szturm!", "Enemy pinned · Assault!"],
   holdLine: ["Wymiana ognia", "Exchanging fire"],
-  rush: ["Szturm · wróg pod ogniem", "Rush · enemy suppressed"],
-  breach: ["Na pozycji wroga", "Inside enemy line"],
-  counter: ["Kontratak wroga", "Enemy counterattack"],
-  column: ["Nadciąga kolumna", "Column approaching"],
+  rush: ["Szturm · wróg przygwożdżony", "Rushing · enemy suppressed"],
+  breach: ["Na pozycji wroga", "Inside enemy trench"],
+  counter: ["Kontratak wroga!", "Enemy counterattack!"],
+  column: ["Nadciąga kolumna wroga", "Enemy column approaching"],
   retreat: ["Odwrót", "Falling back"],
-  secure: ["Przejmowanie", "Capturing"],
-  secured: ["Utrzymujemy", "Holding"],
-  prepare: ["Ostrzelaj pozycje wroga · F   →   Szturm · 2", "Shell enemy positions · F   →   Assault · 2"],
-  cancel: ["Anuluj rozkaz · Z", "Cancel order · Z"],
+  secure: ["Przejmowanie sektora", "Capturing sector"],
+  secured: ["Sektor utrzymany", "Sector held"],
+  prepare: ["Ostrzelaj lewy okop (F) → potem kliknij Szturm (2)", "Shell the red trench (F) → then tap Assault (2)"],
+  cancel: ["Anuluj ostatni rozkaz · Z", "Cancel last order · Z"],
   "abort-shell": ["Przerwij ostrzał", "Cancel barrage"],
   "abort-air": ["Odwołaj nalot", "Cancel airstrike"],
-  "abort-scout": ["Odwołaj rozpoznanie", "Recall scout"],
-  air: ["Nalot", "Airstrike"],
-  scout: ["V · Wykrywa pojazdy i wyrzutnie · 65 s", "V · Reveals vehicles and launchers · 65 s"],
-  incoming: ["Ostrzał wroga", "Incoming fire"],
-  raid: ["Wrogi nalot", "Enemy airstrike"],
-  edge: ["Przesuń cel w głąb mapy", "Move the mark away from the border"],
+  "abort-scout": ["Odwołaj zwiad", "Recall scout"],
+  air: ["Nalot bombowy", "Airstrike"],
+  scout: ["V · Dron zwiadowczy (wykrywa wroga przez 65 s)", "V · Scout drone (reveals enemies for 65 s)"],
+  incoming: ["Ostrzał wroga!", "Incoming enemy fire!"],
+  raid: ["Wrogi nalot!", "Enemy airstrike!"],
+  edge: ["Przesuń cel w głąb mapy", "Move target inside the map border"],
   split: ["Przenieś tylko jeden pluton", "Move one platoon only"],
   "dir-advance": ["Naprzód", "Advance"],
   "dir-fallback": ["Cofnij", "Fall back"],
   "dir-leftFlank": ["Lewa flanka", "Left flank"],
   "dir-rightFlank": ["Prawa flanka", "Right flank"],
   "dir-defend": ["Broń tutaj", "Hold here"],
-  inspect: ["Zbliżenie", "Inspect"],
+  inspect: ["Przybliż / oddal sektor", "Zoom sector view"],
   losses: ["Odwrót po stratach", "Withdrawal at loss limit"],
   expired: ["Odwrót o wyznaczonej porze", "Scheduled withdrawal"],
-  blocked: ["Zatrzymani w", "Stopped at"],
-  failed: ["Brak wolnej piechoty lub czasu na dojazd", "No spare infantry or time to reach this sector"],
+  blocked: ["Kolumna zatrzymana w", "Column blocked at"],
+  failed: ["Brak wolnej piechoty lub czasu na dojazd", "No spare infantry or time to reach sector"],
   catalog: ["Katalog GDC", "GDC catalog"],
   lang: ["English", "Polski"],
   pause: ["Pauza / wznów · P", "Pause / resume · P"],
-  reset: ["Od początku · R", "Restart · R"],
-  rate: ["Tempo symulacji", "Simulation speed"],
+  reset: ["Restart bitwy · R", "Restart battle · R"],
+  rate: ["Tempo symulacji (1× / 5× / 15×)", "Simulation speed (1× / 5× / 15×)"],
   sound: ["Dźwięk · M", "Sound · M"],
-  help: ["Jak grać", "Field guide"],
-  plus: ["Przybliż", "Zoom in"],
-  minus: ["Oddal", "Zoom out"],
-  map: ["Cały front · Home", "Entire front · Home"],
+  help: ["Instrukcja i skróty", "Field guide & controls"],
+  plus: ["Przybliż (+)", "Zoom in (+)"],
+  minus: ["Oddal (−)", "Zoom out (−)"],
+  map: ["Mapa całego frontu · Home", "Full front map · Home"],
   push: ["Szturm piechoty · 2", "Infantry assault · 2"],
   attack: ["Szturm", "Assault"],
-  guard: ["Broń", "Defend"],
-  control: ["Kontrola sektora", "Sector control"],
+  guard: ["Obrona", "Defend"],
+  control: ["Kontrola sektora (Czerwoni vs Niebiescy)", "Sector control (Red vs Blue)"],
   objective: [
-    "O 15:00 utrzymaj piechotą 5 sektorów D–I, w tym 3 w D–G.",
-    "At 15:00 hold 5 sectors in D–I with infantry, including 3 in D–G.",
+    "Cel na 15:00: utrzymaj piechotą 5 sektorów D–I (w tym 3 w D–G).",
+    "Goal at 15:00: hold 5 sectors in D–I with infantry (3 in D–G).",
   ],
   resume: ["▶ Wznów · P", "▶ Resume · P"],
-  hold: ["Broń pozycji · 1", "Hold ground · 1"],
-  gun: ["Artyleria, nalot i rozpoznanie · F", "Artillery, airstrike and recon · F"],
-  units: ["Odwody i warunki odwrotu", "Reserves and fallback orders"],
-  line: ["Wyślij piechotę", "Send infantry"],
-  support: ["Wyślij wsparcie KM", "Send machine guns"],
-  offLine: ["Wycofaj pluton", "Recall infantry"],
-  offSupport: ["Wycofaj KM", "Recall machine guns"],
-  until: ["Utrzymaj do", "Hold until"],
-  threshold: ["Odwrót po stratach", "Withdraw at losses of"],
-  withdraw: ["Wycofaj cały sektor", "Withdraw all forces"],
-  close: ["Anuluj · Esc", "Cancel · Esc"],
-  send: ["Ognia · Enter", "Fire · Enter"],
-  aim: ["Wskaż cel w terenie", "Mark a target"],
-  danger: ["Uwaga, swoi w zasięgu", "Friendly troops in range"],
-  lost: ["Dolot", "En route"],
-  won: ["Utrzymano front", "Front held"],
-  defeat: ["Front przełamany", "Front lost"],
+  hold: ["Broń pozycji · 1", "Defend sector · 1"],
+  gun: ["Artyleria, rakiety, nalot i zwiad · F", "Artillery, rockets, airstrike & scout · F"],
+  units: ["Odwody, czołg, zaopatrzenie i rozkazy · 3", "Reserves, tank, supplies & field orders · 3"],
+  line: ["Wyślij pluton piechoty", "Send infantry platoon"],
+  support: ["Wyślij drużynę KM", "Send machine-gun team"],
+  offLine: ["Wycofaj pluton piechoty", "Recall infantry platoon"],
+  offSupport: ["Wycofaj drużynę KM", "Recall MG team"],
+  until: ["Utrzymaj sektor do godziny", "Hold sector until"],
+  threshold: ["Automatyczny odwrót po stratach", "Auto-withdraw at losses"],
+  withdraw: ["Wycofaj cały sektor do bazy", "Withdraw entire sector"],
+  close: ["Zamknij · Esc", "Cancel · Esc"],
+  send: ["Potwierdź ostrzał · Enter", "Confirm & fire · Enter"],
+  aim: ["Kliknij teren, aby wskazać cel — potem kliknij OGNIA", "Click ground to mark target — then tap FIRE"],
+  aimReady: ["Cel wyznaczony · kliknij OGNIA (Enter), aby odpalić", "Target marked · tap FIRE (Enter) to launch"],
+  unitsHint: ["Kliknij + aby wysłać posiłki · u góry czołg, naprawa, dym, miny", "Tap + to send reinforcements · top bar: tank, supply, smoke, mines"],
+  mapCompassHint: ["Kliknij strzałki wokół sektora, by ruszyć oddziały na sąsiednie pola", "Tap arrows around sector to advance, flank, or fall back"],
+  danger: ["Uwaga: swoi żołnierze w strefie rażenia!", "Warning: friendly troops in blast zone!"],
+  lost: ["Dolot nowego drona", "New drone en route"],
+  won: ["Zwycięstwo · Front utrzymany", "Victory · Front held"],
+  defeat: ["Porażka · Front przełamany", "Defeat · Front lost"],
+
+  // Short crisp micro-labels under HUD icons (EN / PL)
+  lblMap: ["MAPA", "MAP"],
+  lblAuto: ["AUTO", "AUTO"],
+  lblThermal: ["TERMO", "IR"],
+  lblYou: ["TY", "YOU"],
+  lblFoe: ["WRÓG", "FOE"],
+  lblReserves: ["Odwody", "Reserves"],
+  lblArty: ["Artyleria", "Artillery"],
+  lblRockets: ["Rakiety", "Rockets"],
+  lblHeli: ["Śmigł.", "Gunship"],
+  lblFpv: ["FPV", "FPV"],
+  lblAir: ["Nalot", "Airstrike"],
+  lblScout: ["Zwiad", "Scout"],
+  lblFire: ["OGNIA", "FIRE"],
+  lblCancel: ["Anuluj", "Cancel"],
+  lblTank: ["Czołg", "Tank"],
+  lblTruck: ["Naprawa", "Supply"],
+  lblSmoke: ["Dym", "Smoke"],
+  lblFortify: ["Miny", "Mines"],
+  lblJam: ["Zakłóć", "Jam"],
+  lblInf: ["Piechota", "Infantry"],
+  lblMg: ["KM", "MG Team"],
+  lblUntil: ["Do godz.", "Hold til"],
+  lblLoss: ["Straty", "Max loss"],
+  lblRetreat: ["Wycofaj", "Retreat"],
+
+  // Guided 3-step live coach strings
+  c1Title: ["Krok 1/3 · Osłab czerwony okop", "Step 1/3 · Soften the red trench"],
+  c1Body: [
+    "Kliknij Rakiety lub Artylerię na dole (F), wskaż czerwony okop po lewej i kliknij OGNIA.",
+    "Tap Rockets or Artillery below (F), click the red trench on the left, then tap FIRE.",
+  ],
+  c1Aim: [
+    "Kliknij pulsujący czerwony okop po lewej stronie drogi, aby ustawić cel.",
+    "Click the pulsing red trench on the left side of the road to place the target.",
+  ],
+  c1Fire: [
+    "Cel gotowy! Kliknij pomarańczowe OGNIA (Enter), aby odpalić salwę.",
+    "Target locked! Tap the amber FIRE button (Enter) to launch.",
+  ],
+  c1Btn: ["Celuj rakiety", "Aim Rockets"],
+  c1BtnShell: ["Celuj artylerię", "Aim Artillery"],
+  c1BtnFire: ["OGNIA!", "FIRE!"],
+
+  c2Title: ["Krok 2/3 · Wyślij piechotę do szturmu", "Step 2/3 · Order infantry assault"],
+  c2Body: [
+    "Kliknij Szturm (2). Niebieska piechota bezpiecznie poczeka na koniec salwy i wbiegnie do okopu.",
+    "Tap Assault (2). Blue infantry waits safely for your shells to land, then storms the trench.",
+  ],
+  c2Btn: ["Szturm F2", "Assault F2"],
+
+  c3Title: ["Krok 3/3 · Zobacz cały front 6×4 km", "Step 3/3 · Open the full 6×4 km map"],
+  c3Body: [
+    "Kliknij MAPA po prawej (Home), aby zobaczyć wszystkie sektory D–I / D–G, wysyłać odwody i flankować.",
+    "Tap MAP on the right (Home) to see all D–I / D–G sectors, send reserves, and flank the enemy.",
+  ],
+  c3Btn: ["Otwórz mapę", "Open Map"],
+
+  cDoneTitle: ["✓ Dowodzisz operacją!", "✓ You're in command!"],
+  cDoneBody: [
+    "Kliknij dowolny niebieski sektor, by przesunąć pluton strzałkami, lub puste pole w D–I i kliknij Obrona/Szturm.",
+    "Tap any blue sector on the map for move/flank arrows, or any open D–I sector + Defend/Assault to claim it.",
+  ],
+  cDoneBtn: ["Rozumiem", "Got it"],
+  skipCoach: ["Pomiń przewodnik", "Skip guide"],
+
+  // Dedicated Field Guide modal (? button)
+  guideTitle: ["Jak grać w Winter Command", "How to Play Winter Command"],
+  guideClose: ["Zamknij", "Close"],
+  guideReplay: ["Pokaż 3-krokowy samouczek", "Replay 3-step guide"],
+  gSec1H: ["1. Cel i kolory na mapie", "1. Goal & Side Colors"],
+  gSec1P: [
+    "Dowodzisz <b class='b'>Niebieskimi (wschód)</b> przeciwko <b class='r'>Czerwonym (zachód)</b>. Kiedy zegar dobije do <b>15:00</b>, musisz utrzymywać piechotą co najmniej <b>5 sektorów w strefie D–I</b> (złote linie), w tym <b>3 głęboko w strefie D–G</b> (miętowa linia). Czołgi i artyleria osłabiają wroga, ale <b>tylko piechota przejmuje sektor</b>.",
+    "You command <b class='b'>Blue forces (east)</b> against <b class='r'>Red (west)</b>. At <b>15:00</b>, your infantry must hold at least <b>5 sectors in the D–I zone</b> (gold lines), including <b>3 in the deep D–G zone</b> (mint line). Tanks and shells soften defenders, but <b>only infantry can capture ground</b>.",
+  ],
+  gSec2H: ["2. Jak zdobyć broniony sektor", "2. How to Take a Contested Sector"],
+  gSec2P: [
+    "Wybierz wsparcie ogniowe (<b>Artyleria F</b>, <b>Rakiety ×12</b>, <b>Śmigłowiec</b> lub <b>FPV</b>), kliknij wrogi okop lub kolumnę i potwierdź <b>OGNIA (Enter)</b>. Następnie kliknij <b>Szturm (2)</b> — Twoja piechota automatycznie zaczeka na koniec ostrzału i ruszy na osłabionych obrońców. <b>Obrona (1)</b> wycofuje ich z powrotem za osłonę.",
+    "Pick fire support (<b>Artillery F</b>, <b>Rockets ×12</b>, <b>Gunship</b>, or <b>FPV</b>), click the enemy trench or column, and hit <b>FIRE (Enter)</b>. Then tap <b>Assault (2)</b> — your infantry automatically waits for the barrage to finish before rushing in. <b>Defend (1)</b> pulls them back to cover.",
+  ],
+  gSec3H: ["3. Mapa frontu, ruch i odwody", "3. Command Map, Moving & Reserves"],
+  gSec3P: [
+    "Kliknij <b>MAPA (Home)</b> po prawej, aby oddalić widok na cały front. Kliknij <b>niebieski sektor</b>, aby wyświetlić strzałki ruchu (naprzód / flanka / odwrót). Kliknij <b>pusty sektor</b> i wybierz <b>Obrona</b> lub <b>Szturm</b>, aby wysłać tam nowy pluton. Panel <b>Odwody (3)</b> daje dodatkową piechotę, KM, czołg, ciężarówkę naprawczą (+6 pocisków), dym, miny i zakłócanie.",
+    "Tap <b>MAP (Home)</b> on the right to zoom out to the full front. Tap any <b>blue sector</b> to reveal move/flank/retreat arrows. Tap an <b>empty sector</b> and choose <b>Defend</b> or <b>Assault</b> to deploy a platoon there. Open <b>Reserves (3)</b> for extra infantry, MG teams, a tank, supply/repair truck (+6 shells), smoke, mines, and air jamming.",
+  ],
+  gSec4H: ["4. Kamera i sterowanie", "4. Camera & Shortcuts"],
+  gSec4P: [
+    "<b>Przeciągnij</b> przesuwanie · <b>Kółko / szczypnięcie</b> zoom · <b>PPM / Q, E</b> obrót kamery · <b>P / Spacja</b> pauza (możesz planować i wydawać rozkazy na pauzie!) · <b>1× / 5× / 15×</b> tempo · <b>C</b> auto-kamera · <b>T</b> termowizja · <b>V</b> dron zwiadowczy · <b>Z</b> cofnij rozkaz.",
+    "<b>Drag</b> to pan · <b>Wheel / pinch</b> to zoom · <b>Right-drag or Q/E</b> to rotate · <b>P / Space</b> pause (you can plan and give orders while paused!) · <b>1× / 5× / 15×</b> speed · <b>C</b> auto-camera · <b>T</b> thermal view · <b>V</b> scout drone · <b>Z</b> undo order.",
+  ],
 };
+
 const text = (el, v) => {
-  if (el.textContent !== String(v)) el.textContent = v;
+  if (el && el.textContent !== String(v)) el.textContent = v;
 };
 const pressed = (el, on) => {
-  if (el.getAttribute("aria-pressed") !== String(on)) el.setAttribute("aria-pressed", on);
+  if (el && el.getAttribute("aria-pressed") !== String(on)) el.setAttribute("aria-pressed", on);
 };
 const label = (el, v) => {
-  if (el.ariaLabel !== v) el.setAttribute("aria-label", v);
+  if (el && el.ariaLabel !== v) el.setAttribute("aria-label", v);
 };
 function picture(el, name) {
-  if (el.dataset.symbol === name) return;
+  if (!el || el.dataset.symbol === name) return;
   el.dataset.symbol = name;
   el.querySelector("svg").outerHTML = icon(name);
 }
@@ -192,18 +285,36 @@ export function mountHud(host, dispatch) {
   function button(id, name = id, extra = "", cls = "") {
     return `<button type="button" class="${cls}" data-cmd="${id}" aria-label="${word(id)}">${name ? icon(name) : ""}${extra}</button>`;
   }
+  const weaponMicro = {
+    air: "lblAir",
+    scout: "lblScout",
+    rockets: "lblRockets",
+    heli: "lblHeli",
+    fpv: "lblFpv",
+  };
+  const fieldMicro = {
+    tank: "lblTank",
+    truck: "lblTruck",
+    screen: "lblSmoke",
+    dig: "lblFortify",
+    jam: "lblJam",
+  };
   function rail(mode, op) {
     const plate = (html) => `<div class="plate">${html}</div>`;
-    const close = button("close");
+    const close = button("close", "close", `<small class="lbl">${word("lblCancel")}</small>`);
     if (mode === "aim")
       return plate(
         loads.map((n) => button("load" + n, "salvo" + n, `<b>×${n}</b>`)).join("") +
           "<hr>" +
-          button("air", "air", "<b></b>") +
-          button("scout", "drone", "<b></b>") +
-          (op.storm ? heavy.map((k) => button(k, k, "<b></b>")).join("") : "") +
+          button("air", "air", `<b></b><small class="lbl">${word("lblAir")}</small>`) +
+          button("scout", "drone", `<b></b><small class="lbl">${word("lblScout")}</small>`) +
+          (op.storm
+            ? heavy
+                .map((k) => button(k, k, `<b></b><small class="lbl">${word(weaponMicro[k])}</small>`))
+                .join("")
+            : "") +
           "<hr>" +
-          button("send", "fire", `<b>${fireDelay}s</b>`) +
+          button("send", "fire", `<b>${fireDelay}s</b><small class="lbl">${word("lblFire")}</small>`) +
           close,
       );
     if (mode === "units")
@@ -212,44 +323,56 @@ export function mountHud(host, dispatch) {
           .map(
             (role) =>
               button(role === "line" ? "offLine" : "offSupport", "minus", "", "small") +
-              button(role, role, "<b></b>", "unit") +
+              button(role, role, `<b></b><small class="lbl">${word(role === "line" ? "lblInf" : "lblMg")}</small>`, "unit") +
               button("add" + role, "plus", "", "small") +
               "<hr>",
           )
           .join("") +
-          button("until", "timer", "<b></b>") +
-          button("threshold", "loss", "<b></b>") +
-          button("withdraw", "retreat") +
+          button("until", "timer", `<b></b><small class="lbl">${word("lblUntil")}</small>`) +
+          button("threshold", "loss", `<b></b><small class="lbl">${word("lblLoss")}</small>`) +
+          button("withdraw", "retreat", `<small class="lbl">${word("lblRetreat")}</small>`) +
           close,
       );
     return (
       plate(
         button("inspect", "inspect", "<span></span>", "sector") +
-          '<div class="strength"><b></b><small></small></div><i class="control" role="meter" aria-valuemin="-40" aria-valuemax="40"></i>',
+          `<div class="strength"><b class="you"><em>${word("lblYou")}</em> <span></span></b><small class="foe"><em>${word("lblFoe")}</em> <span></span></small></div><i class="control" role="meter" aria-valuemin="-40" aria-valuemax="40"></i>`,
       ) +
       plate(
-        button("hold", "shield", "<b>" + word("guard") + "</b>", "order") +
-          button("push", "push", "<b>" + word("attack") + "</b>", "order") +
+        button("hold", "shield", `<b>${word("guard")}</b><kbd>1</kbd>`, "order") +
+          button("push", "push", `<b>${word("attack")}</b><kbd>2</kbd>`, "order") +
           "<hr>" +
-          button("units", "truck", "<b></b>", "reserves"),
+          button("units", "truck", `<b></b><small class="lbl">${word("lblReserves")}</small><kbd>3</kbd>`, "reserves"),
       ) +
-      plate(button("gun", "gun", '<b></b><i class="meter"></i>', "gun")) +
+      plate(
+        button("gun", "gun", `<b></b><small class="lbl">${word("lblArty")}</small><i class="meter"></i><kbd>F</kbd>`, "gun"),
+      ) +
       (op.storm
-        ? '<div class="plate quick">' + heavy.map((k) => button("quick-" + k, k, "<b></b>")).join("") + "</div>"
+        ? '<div class="plate quick">' +
+          heavy.map((k) => button("quick-" + k, k, `<b></b><small class="lbl">${word(weaponMicro[k])}</small>`)).join("") +
+          "</div>"
         : "")
     );
   }
   function build(op) {
-    const step = (symbol, title, key) => `<span>${icon(symbol)}${word(title)}<kbd>${key}</kbd></span>`;
+    const step = (symbol, title, key) => `<span>${icon(symbol)}<b>${word(title)}</b><kbd>${key}</kbd></span>`;
+    const tag = op.combined ? "breakthrough" : op.storm ? "storm" : "classicTag";
     root.innerHTML = `<div class="briefing" hidden>
       <section aria-labelledby="wc-title">
-        <div class="call-sign">${icon("drone")}${op.storm ? word(op.combined ? "breakthrough" : "storm") + " / " : ""}${word("origin")}</div>
+        <div class="call-sign">${icon("drone")}${word(tag)}</div>
         <h1 id="wc-title">Winter Command</h1>
-        <p>${word("objectiveShort")}</p>
+        <div class="sides">
+          <span class="side-blue"><i></i>${word("sideBlue")}</span>
+          <span class="side-red"><i></i>${word("sideRed")}</span>
+        </div>
+        <p class="obj">${word("objectiveShort")}</p>
+        <p class="ctx">${word("startContext")}</p>
         ${button("start", "play", "<strong>" + word("start") + "</strong>")}
-        <div class="steps">${step("gun", "target", "F")}${step("fire", "fireNow", "Enter")}${step("push", "attackNow", "2")}${step("shield", "holdNow", "1")}</div>
-        <p>${word("tip")}</p>${op.combined ? "<small>" + word("kit") + "</small>" : ""}
-        ${button("plan", "pause", word("plan"))}
+        <div class="steps">${step("gun", "stepShell", "F")}${step("push", "stepAssault", "2")}${step("map", "stepMap", "Home")}</div>
+        <div class="brief-actions">
+          ${button("startMap", "map", word("startMap"))}
+          ${button("plan", "pause", word("plan"))}
+        </div>
       </section>
     </div><div class="top">
  <div class="plate">${document.getElementById("catalogBtn") ? button("catalog", "grid") : ""}
@@ -257,7 +380,21 @@ export function mountHud(host, dispatch) {
  ${button("rate", "speed", "<b></b>")}<div class="beacons"></div></div>
  <div class="plate">${button("pause") + button("reset") + button("sound") + button("help") + (document.getElementById("lang") ? button("lang", null, lang === "pl" ? "EN" : "PL") : "")}</div>
  </div>
- <div class="flight plate">${button("map") + button("director") + (op.combined ? button("thermal") : "")}<button type="button" class="alt" data-cmd="quick-scout"><strong></strong>${icon("drone")}<span></span><i></i><b></b></button>${button("plus") + button("minus")}</div>
+ <div class="coach plate" hidden>
+   <div class="coach-copy">
+     <strong class="coach-title"></strong>
+     <span class="coach-body"></span>
+   </div>
+   <div class="coach-btns">
+     <button type="button" class="coach-go" data-cmd="coachDo"></button>
+     <button type="button" class="coach-skip" data-cmd="skipCoach" aria-label="${word("skipCoach")}">×</button>
+   </div>
+ </div>
+ <div class="flight plate">${
+   button("map", "map", `<small class="lbl">${word("lblMap")}</small>`) +
+   button("director", "director", `<small class="lbl">${word("lblAuto")}</small>`) +
+   (op.combined ? button("thermal", "thermal", `<small class="lbl">${word("lblThermal")}</small>`) : "")
+ }<button type="button" class="alt" data-cmd="quick-scout"><strong></strong>${icon("drone")}<span></span><i></i><b></b></button>${button("plus") + button("minus")}</div>
 
  ${button("contact", "inspect", "<b></b>", "contact plate")}
  ${button("jump", "target", "<b></b>", "jump plate")}
@@ -277,12 +414,32 @@ export function mountHud(host, dispatch) {
  }</div>
  ${
    op.combined
-     ? `<div class="field-kit plate" hidden>${["tank", "truck", ...fieldOrders].map((k) => button(k, k, "<b></b>")).join("")}</div>
+     ? `<div class="field-kit plate" hidden>${["tank", "truck", ...fieldOrders]
+         .map((k) => button(k, k, `<b></b><small class="lbl">${word(fieldMicro[k])}</small>`))
+         .join("")}</div>
  <div class="debrief plate" hidden><strong></strong><svg viewBox="0 0 320 60" aria-hidden="true"><path stroke="#52787b" stroke-dasharray="3 3" d="M0 22H320"/><polyline fill="none" stroke="#83f4dc" stroke-width="2"/><polyline fill="none" stroke="#ffca72" stroke-width="2"/></svg><span></span><small></small>
  <div>${button("replay", "play", word("replay")) + button("lastMinute", "lastMinute", word("lastMinute")) + button("reset", "reset")}</div></div>
  ${button("stopReplay", "close", word("stopReplay"), "leave-replay plate")}`
      : ""
  }
+ <div class="guide-drawer" hidden>
+   <section class="plate" role="dialog" aria-label="${word("guideTitle")}">
+     <div class="guide-top">
+       <h2>${icon("help")}${word("guideTitle")}</h2>
+       <button type="button" class="guide-x" data-cmd="help" aria-label="${word("guideClose")}">×</button>
+     </div>
+     <div class="guide-grid">
+       <div><h3>${word("gSec1H")}</h3><p>${word("gSec1P")}</p></div>
+       <div><h3>${word("gSec2H")}</h3><p>${word("gSec2P")}</p></div>
+       <div><h3>${word("gSec3H")}</h3><p>${word("gSec3P")}</p></div>
+       <div><h3>${word("gSec4H")}</h3><p>${word("gSec4P")}</p></div>
+     </div>
+     <div class="guide-foot">
+       <button type="button" class="guide-replay" data-cmd="restartCoach">${word("guideReplay")}</button>
+       <button type="button" class="guide-ok" data-cmd="help">${word("guideClose")}</button>
+     </div>
+   </section>
+ </div>
  <div class="rail"></div><div class="banner" role="status" hidden></div><div class="tip" hidden></div>`;
     tip = find(".tip");
     mode = null;
@@ -303,7 +460,7 @@ export function mountHud(host, dispatch) {
   }
   function point(e) {
     const b = e.target.closest("button");
-    if (b?.matches(".contact,.jump,.briefing button")) return hide();
+    if (b?.matches(".contact,.jump,.briefing button,.coach button,.guide-drawer button")) return hide();
     if (!b || b === hover || b.matches(":disabled")) return;
     hide();
     hover = b;
@@ -318,6 +475,10 @@ export function mountHud(host, dispatch) {
   root.addEventListener("focusin", point);
   root.addEventListener("focusout", hide);
   root.addEventListener("click", (e) => {
+    if (e.target.classList.contains("guide-drawer")) {
+      dispatch("help");
+      return;
+    }
     const b = e.target.closest("button");
     if (!b) return;
     hide();
@@ -349,6 +510,55 @@ export function mountHud(host, dispatch) {
       b.style.left = r * Math.cos(angle) + "px";
       b.style.top = r * Math.sin(angle) + "px";
       b.style.setProperty("--turn", angle + "rad");
+    }
+  }
+  function updateCoach(state) {
+    const el = find(".coach");
+    const c = state.coach;
+    const showCoach = Boolean(c && !state.briefing && !state.help && !state.op.finished && !state.replay);
+    el.hidden = !showCoach;
+    for (const p of root.querySelectorAll(".coach-pulse")) p.classList.remove("coach-pulse");
+    if (!showCoach) return;
+
+    const titleEl = el.querySelector(".coach-title");
+    const bodyEl = el.querySelector(".coach-body");
+    const goEl = el.querySelector(".coach-go");
+    const { op, mode: panel, target } = state;
+    el.classList.toggle("is-done", c.step === 3);
+
+    if (c.step === 0) {
+      text(titleEl, word("c1Title"));
+      if (panel === "aim") {
+        text(bodyEl, word(target ? "c1Fire" : "c1Aim"));
+        goEl.hidden = !target;
+        if (target) {
+          text(goEl, word("c1BtnFire"));
+          btn("send")?.classList.add("coach-pulse");
+        }
+      } else {
+        text(bodyEl, word("c1Body"));
+        goEl.hidden = false;
+        const useRockets = op.storm && ready(op, "rockets");
+        text(goEl, word(useRockets ? "c1Btn" : "c1BtnShell"));
+        (btn(useRockets ? "quick-rockets" : "gun") || btn("gun"))?.classList.add("coach-pulse");
+      }
+    } else if (c.step === 1) {
+      text(titleEl, word("c2Title"));
+      text(bodyEl, word("c2Body"));
+      goEl.hidden = false;
+      text(goEl, word("c2Btn"));
+      if (panel === "normal") btn("push")?.classList.add("coach-pulse");
+    } else if (c.step === 2) {
+      text(titleEl, word("c3Title"));
+      text(bodyEl, word("c3Body"));
+      goEl.hidden = false;
+      text(goEl, word("c3Btn"));
+      btn("map")?.classList.add("coach-pulse");
+    } else {
+      text(titleEl, word("cDoneTitle"));
+      text(bodyEl, word("cDoneBody"));
+      goEl.hidden = false;
+      text(goEl, word("cDoneBtn"));
     }
   }
   function update(state, locale) {
@@ -410,6 +620,7 @@ export function mountHud(host, dispatch) {
       }
     }
     find(".briefing").hidden = !state.briefing;
+    find(".guide-drawer").hidden = !help;
     document.body.classList.toggle("winter-help", help);
     pressed(btn("help"), help);
     pressed(btn("director"), !!state.director);
@@ -432,7 +643,7 @@ export function mountHud(host, dispatch) {
     label(alt, word(feed) + " · " + scoutHint);
     alt.classList.toggle("live", !!op.scout);
     alt.disabled = op.finished || !!state.replay;
-    text(alt.querySelector("strong"), map ? "MAP" : channel === "IN" ? "↗" : (channel ?? "HQ"));
+    text(alt.querySelector("strong"), map ? word("lblMap") : channel === "IN" ? "↗" : (channel ?? "HQ"));
     alt.querySelector("svg").style.transform = "rotate(" + -drone.yaw + "rad)";
     const lens = alt.querySelector("b");
     lens.hidden = map || (drone.magnification < 1.1 && !drone.inbound && !drone.offline);
@@ -448,9 +659,15 @@ export function mountHud(host, dispatch) {
       order = op.orders[selected];
     const stats = op.status(selected);
     compass(state, stats);
-    text(find(".beacons"), "D–I " + op.owned + "/" + goal + " · D–G " + op.advanced + "/3");
+    const wideHud = innerWidth >= 780;
+    const pl = lang === "pl";
+    text(
+      find(".beacons"),
+      wideHud
+        ? (pl ? "Front D–I " : "Front D–I ") + op.owned + "/" + goal + (pl ? " · Głąb D–G " : " · Deep D–G ") + op.advanced + "/3"
+        : "D–I " + op.owned + "/" + goal + " · D–G " + op.advanced + "/3",
+    );
     const contact = btn("contact");
-    // A single jump to the selected action or the most urgent radio call.
     const key = selected;
     const event = report(op, key, drone);
     const alarm = op.incoming?.key === key;
@@ -477,7 +694,7 @@ export function mountHud(host, dispatch) {
       !site || site.destroyed != null || mode !== "normal" || help || op.finished || op.time >= op.incoming.at;
     if (!launcher.hidden) {
       const seconds = op.incoming.at - 3 - op.time;
-      const title = site.key + " · " + (seconds > 0 ? word("launcher") + " " + clock(seconds) : word("shooting"));
+      const title = "▸ " + site.key + " · " + (seconds > 0 ? word("launcher") + " " + clock(seconds) : word("shooting"));
       text(launcher.querySelector("b"), title);
       label(launcher, title + (ready(op, "fpv") ? " · FPV" : ""));
     }
@@ -495,7 +712,7 @@ export function mountHud(host, dispatch) {
             ? word(other.kind === "mortar" ? "shellsIn" : "escort")
             : word(spottedColumn(op, drone, remote) ? "column" : "counter")
           : word(news.type === "blue" ? "wonGround" : "lostGround");
-      const caption = state.jump + " · " + title;
+      const caption = "▸ " + state.jump + " · " + title;
       text(jump.querySelector("b"), caption);
       picture(jump, alert ? "target" : remote ? "fire" : "shield");
       jump.classList.toggle("alarm", !!remote || news?.type !== "blue");
@@ -504,7 +721,7 @@ export function mountHud(host, dispatch) {
     contact.hidden = mode !== "normal" || help || op.finished || (!event && !alarm && !action);
     if (!contact.hidden) {
       const stage = alarm ? warning : action ? (action.kind === "mortar" ? "shellsIn" : "escort") : event.stage;
-      const urgent =
+      const isUrgent =
         alarm ||
         action?.red ||
         ["pinned", "counter", "column", "retreat", "needInfantry", "raid", "incoming"].includes(stage);
@@ -515,9 +732,9 @@ export function mountHud(host, dispatch) {
       text(contact.querySelector("b"), caption);
       picture(
         contact,
-        alarm ? "target" : stage === "waiting" ? "gun" : urgent ? "fire" : stage === "secured" ? "shield" : "inspect",
+        alarm ? "target" : stage === "waiting" ? "gun" : isUrgent ? "fire" : stage === "secured" ? "shield" : "inspect",
       );
-      contact.classList.toggle("alarm", urgent);
+      contact.classList.toggle("alarm", isUrgent);
       contact.classList.toggle("ready", stage === "rush" || stage === "opening");
       label(contact, word("contact") + " · " + caption);
     }
@@ -557,14 +774,14 @@ export function mountHud(host, dispatch) {
     find(".recalls").hidden = mode !== "normal" || op.finished || help || (!ticket && !tasks.some((k) => op[k]));
     if (mode === "normal") {
       text(btn("inspect").querySelector("span"), selected);
-      const report = intel(drone, selected);
+      const rep = intel(drone, selected);
       text(
-        find(".strength b"),
+        find(".strength .you span"),
         stats.present + (stats.inbound ? " ↑" + stats.inbound : "") + (stats.departing ? " ↓" + stats.departing : ""),
       );
-      text(find(".strength small"), report.current ? report.count : report.seen ? "~" + report.count : "?");
+      text(find(".strength .foe span"), rep.current ? rep.count : rep.seen ? "~" + rep.count : "?");
       const bar = find(".control");
-      bar.hidden = !(stats.present || order.owner === "blue" || report.current);
+      bar.hidden = !(stats.present || order.owner === "blue" || rep.current);
       if (!bar.hidden) {
         const value = Math.round(order.control);
         label(bar, word("control") + " · " + selected);
@@ -593,7 +810,7 @@ export function mountHud(host, dispatch) {
                 ? "×12"
                 : kind === "heli"
                   ? "×2"
-                  : "FPV",
+                  : "×1",
           );
         }
       const gun = btn("gun");
@@ -627,11 +844,12 @@ export function mountHud(host, dispatch) {
       btn("send").disabled = !target || edge || !ready(op, kind);
       warn = !!target && (edge || (kind !== "scout" && dangerClose(op, points, delays[kind], op.blue, kind)));
       btn("send").classList.toggle("danger", warn);
-      if (!target) message = kind === "scout" ? word("sweep") : heavy.includes(kind) ? word(kind) : word("aim");
+      if (!target) message = kind === "scout" ? word("sweep") : word("aim");
       else if (edge) message = word("edge");
       else if (warn) message = word("danger");
       else if (kind === "fpv") message = word(confirmedLock(drone, op, target) ? "fpvLock" : "fpvPoint");
       else if (kind === "scout") message = word("sweep");
+      else message = word("aimReady");
     } else {
       for (const role of ["line", "support"]) {
         const b = btn(role),
@@ -650,7 +868,7 @@ export function mountHud(host, dispatch) {
         label(btn(id), word(id) + " " + v);
       }
       btn("withdraw").disabled = !(stats.line || stats.support || stats.vehicles);
-      message = selected + "   + " + clock(stats.travel);
+      message = selected + " · +" + clock(stats.travel) + " · " + word("unitsHint");
     }
     if (op.combined) {
       const kit = find(".field-kit");
@@ -693,8 +911,10 @@ export function mountHud(host, dispatch) {
       message = word("blocked") + " " + op.blocked.key;
       warn = true;
     }
+    const coachActive = Boolean(state.coach && !state.briefing && !help && !op.finished && !state.replay);
     if (
       !message &&
+      !coachActive &&
       mode === "normal" &&
       !help &&
       !op.finished &&
@@ -712,8 +932,12 @@ export function mountHud(host, dispatch) {
       message = op.blocked?.time === op.time ? word("blocked") + " " + op.blocked.key : word("failed");
       warn = true;
     }
+    if (!message && mode === "normal" && !help && !op.finished && state.directions) {
+      message = word("mapCompassHint");
+    }
     if (
       !message &&
+      !coachActive &&
       !paused &&
       !op.finished &&
       !help &&
@@ -730,10 +954,16 @@ export function mountHud(host, dispatch) {
     if (reward && !message && mode === "normal" && !op.finished)
       message = reward.key + " · " + word("resupply") + reward.n;
     const killed = op.events.findLast((e) => e.type === "launcher" && op.time - e.time < 7);
-    if (killed && mode === "normal" && !op.finished)
+    if (killed && !message && mode === "normal" && !op.finished)
       message = killed.key + " · " + word("neutralized") + (killed.n ? " −" + killed.n : "");
     const brief =
-      !message && mode === "normal" && paused && !help && !op.finished && (innerWidth >= 1160 || !op.sequence);
+      !message &&
+      !coachActive &&
+      mode === "normal" &&
+      paused &&
+      !help &&
+      !op.finished &&
+      (innerWidth >= 1160 || !op.sequence);
     if (brief) message = word("objective") + "  " + word("resume");
     banner.classList.toggle(
       "brief",
@@ -741,7 +971,8 @@ export function mountHud(host, dispatch) {
         message === word("objective") ||
         message === word("prepare") ||
         message === word("more") ||
-        message === word("expand"),
+        message === word("expand") ||
+        message === word("mapCompassHint"),
     );
     if (drone.inbound && mode === "normal")
       message = word("lost") + " · " + clock(drone.inbound) + (op.combined ? " · Home" : "");
@@ -762,6 +993,7 @@ export function mountHud(host, dispatch) {
     banner.classList.toggle("warn", warn);
     banner.classList.toggle("end", op.finished);
     text(banner, message);
+    updateCoach(state);
     if (!tip.hidden) show();
   }
   return {

@@ -1,9 +1,13 @@
 .winter-session header,
-.winter-session:not(.winter-help) .stage,
+.winter-session .stage,
 .winter-session .card-intro,
 .winter-session .card-toggle,
 .winter-session #moreGdcBtn {
   display: none !important;
+}
+body:has(#sceneLoader.is-visible) #winter .briefing {
+  opacity: 0;
+  pointer-events: none;
 }
 .winter-session.winter-help .stage {
   position: fixed;
@@ -201,14 +205,44 @@
   flex-direction: column;
   gap: 3px;
   padding: 4px;
-  width: 47px;
+  width: 56px;
 }
 #winter .flight button {
   width: 100%;
-  height: 39px;
+  height: 44px;
+  flex-direction: column;
+  gap: 2px;
 }
 #winter .flight svg {
-  width: 23px;
+  width: 21px;
+  height: 21px;
+}
+#winter .lbl {
+  display: block;
+  font: 700 9px/1 system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #b8cfd6;
+  white-space: nowrap;
+}
+#winter .aim [data-cmd="send"]:not(:disabled) .lbl {
+  color: #15242b;
+}
+#winter .rail button kbd {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  font: 700 9px/1 ui-monospace, Menlo, monospace;
+  color: #9cb4bc;
+  background: #0a1b24c8;
+  padding: 2px 4px;
+  border-radius: 3px;
+  pointer-events: none;
+}
+@media (max-width: 780px), (hover: none) and (pointer: coarse) {
+  #winter .rail button kbd {
+    display: none;
+  }
 }
 #winter .alt {
   display: grid;
@@ -331,30 +365,36 @@
   color: var(--amber);
 }
 #winter .rail .gun {
-  width: calc(1.48 * var(--step));
-  flex-wrap: wrap;
-  align-content: center;
-  gap: 3px 6px;
+  width: calc(1.56 * var(--step));
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding-top: 2px;
 }
 #winter .gun svg {
-  width: 44px;
-  height: 39px;
+  width: 32px;
+  height: 28px;
 }
 #winter .gun b {
-  font-size: 16px;
+  font-size: 13px;
 }
 #winter .gun .meter {
-  width: 80%;
+  width: 82%;
   background: #7380896e;
   height: 4px;
   mask-image: repeating-linear-gradient(90deg, black 0 calc(8.333% - 2px), transparent calc(8.333% - 2px) 8.333%);
 }
 #winter .rail .reserves,
-#winter .rail.aim button:not([data-cmd="close"]),
+#winter .rail.aim button,
 #winter .rail.units button {
   flex-direction: column;
-  font-size: 12px;
+  font-size: 11px;
   gap: 1px;
+}
+#winter .rail.aim button svg,
+#winter .rail.units button svg {
+  width: 24px;
+  height: 24px;
 }
 #winter .aim [data-cmd="send"]:not(:disabled) {
   color: #15242b !important;
@@ -644,15 +684,25 @@
 
 #winter .strength {
   display: grid;
-  gap: 6px;
-  min-width: 31px;
-  justify-items: center;
+  gap: 5px;
+  min-width: 58px;
+  justify-items: start;
   margin-right: 6px;
 }
 #winter .strength b,
 #winter .strength small {
-  font-size: 13px;
-  font-weight: bold;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#winter .strength em {
+  font: 700 8.5px/1 system-ui, sans-serif;
+  font-style: normal;
+  opacity: 0.78;
+  letter-spacing: 0.04em;
 }
 #winter .strength b,
 #winter .beacons {
@@ -967,10 +1017,10 @@
 }
 #winter .quick button {
   flex-direction: column;
-  gap: 4px;
+  gap: 1px;
   color: var(--amber);
   font-size: 11px;
-  width: calc(var(--step) * 0.83);
+  width: calc(var(--step) * 0.94);
 }
 #winter .quick button + button {
   border-left: 1px solid #caeefa17;
@@ -979,8 +1029,8 @@
   color: #a6bbc5;
 }
 #winter .quick svg {
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
 }
 #winter .recalls {
   flex-wrap: wrap;
@@ -1074,22 +1124,90 @@
   position: absolute;
   inset: 0;
   pointer-events: auto;
-  background: radial-gradient(ellipse at center, #0a1a230f 24%, #0719246b);
+  background: radial-gradient(ellipse at center, #0a1a2328 24%, #0719248c);
   display: grid;
   place-items: center;
   overflow: auto;
   touch-action: pan-y;
   padding: 56px 12px 30px;
+  transition: opacity 0.22s ease;
 }
 #winter .briefing section {
-  width: min(438px, 100%);
-  margin-top: -26px;
-  background: linear-gradient(140deg, #1d3540f7, #0b1b25f7 73%);
+  width: min(476px, 100%);
+  margin-top: -18px;
+  background: linear-gradient(145deg, #1b3440fa, #0a1a24fa 74%);
   text-align: center;
-  padding: 23px 26px 8px;
+  padding: 22px 26px 14px;
   border-top: 3px solid var(--ice);
   border-bottom: 1px solid #82abac;
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 13px), calc(100% - 13px) 100%, 13px 100%, 0 calc(100% - 13px));
+}
+#winter .sides {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+#winter .sides span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font: 700 11px/1 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+}
+#winter .sides i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  display: inline-block;
+}
+#winter .sides .side-blue {
+  background: #83f4dc1e;
+  color: var(--ice);
+  border: 1px solid #83f4dc52;
+}
+#winter .sides .side-red {
+  background: #ff91731e;
+  color: var(--red);
+  border: 1px solid #ff917352;
+}
+#winter .briefing p.obj {
+  font: 600 15px/1.4 system-ui, sans-serif;
+  margin: 0 auto 8px;
+  max-width: 39ch;
+  color: #f3fbff;
+  text-wrap: balance;
+}
+#winter .briefing p.ctx {
+  font: 500 12.5px/1.38 system-ui, sans-serif;
+  margin: 0 auto 16px;
+  max-width: 44ch;
+  color: #b7d2da;
+}
+#winter .brief-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 14px;
+}
+#winter .brief-actions button {
+  width: 100%;
+  min-height: 40px;
+  gap: 7px;
+  padding: 0 10px;
+  font: 600 12.5px/1 system-ui, sans-serif;
+  color: var(--ice);
+  background: #ffffff0c;
+  border: 1px solid #83f4dc30;
+  border-radius: 4px;
+}
+#winter .brief-actions button svg {
+  width: 16px;
+  height: 16px;
 }
 #winter .call-sign {
   display: flex;
@@ -1155,28 +1273,31 @@
 }
 #winter .steps {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin: 22px -8px 0;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 18px -6px 0;
 }
 #winter .steps span {
   display: grid;
   justify-items: center;
   align-content: start;
-  gap: 7px;
+  gap: 6px;
   color: white;
   font:
-    600 13px/1.15 system-ui,
+    600 12.5px/1.15 system-ui,
     sans-serif;
+}
+#winter .steps span b {
+  font-weight: 600;
 }
 #winter .steps span + span {
   border-left: 1px solid #99b4c33b;
 }
 #winter .steps svg {
-  width: 27px;
-  height: 27px;
+  width: 24px;
+  height: 24px;
   color: var(--amber);
 }
-#winter .steps span:nth-child(n + 3) svg {
+#winter .steps span:nth-child(n + 2) svg {
   color: var(--ice);
 }
 #winter .steps kbd {
@@ -1202,7 +1323,7 @@
     font-size: 11px;
   }
 }
-@media (hover: none) and (pointer: coarse) {
+@media (max-width: 620px), (hover: none) and (pointer: coarse) {
   #winter .steps kbd {
     display: none;
   }
@@ -1255,8 +1376,17 @@
   pointer-events: auto;
 }
 #winter .field-kit button {
-  padding: 5px 9px;
-  min-width: 55px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  min-width: 60px;
+}
+#winter .field-kit button svg {
+  width: 22px;
+  height: 22px;
+}
+#winter .field-kit button b {
+  font-size: 11px;
 }
 #winter .field-kit button b:empty {
   display: none;
@@ -1377,4 +1507,255 @@
   #winter .launcher {
     top: calc(var(--edge) + 179px);
   }
+}
+
+/* === Guided 3-step live onboarding coach === */
+#winter .coach {
+  position: absolute;
+  top: calc(max(env(safe-area-inset-top), 14px) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(500px, calc(100vw - 480px));
+  min-width: 340px;
+  padding: 9px 12px 9px 14px;
+  gap: 12px;
+  justify-content: space-between;
+  border-left: 3px solid var(--amber);
+  z-index: 6;
+}
+#winter .coach.is-done {
+  border-left-color: var(--ice);
+}
+#winter .coach-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  min-width: 0;
+}
+#winter .coach-title {
+  font: 700 12.5px/1.2 system-ui, -apple-system, sans-serif;
+  color: var(--amber);
+}
+#winter .coach.is-done .coach-title {
+  color: var(--ice);
+}
+#winter .coach-body {
+  font: 500 12px/1.32 system-ui, -apple-system, sans-serif;
+  color: #e4f2f5;
+}
+#winter .coach-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+#winter .coach-go {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 4px;
+  background: var(--amber);
+  color: #10232c;
+  font: 700 12px/1 system-ui, sans-serif;
+  white-space: nowrap;
+}
+#winter .coach.is-done .coach-go {
+  background: var(--ice);
+}
+#winter .coach-go:hover {
+  background: #ffe19e;
+  color: #0b1c24;
+}
+#winter .coach-skip {
+  min-width: 28px;
+  min-height: 28px;
+  font-size: 18px;
+  color: #9bb5bd;
+  border-radius: 4px;
+}
+@keyframes wcPulse {
+  0%, 100% {
+    box-shadow: inset 0 0 0 2px var(--amber), 0 0 12px #ffca7288;
+  }
+  50% {
+    box-shadow: inset 0 0 0 2px #fff2c4, 0 0 20px #ffca72d6;
+  }
+}
+#winter .coach-pulse {
+  animation: wcPulse 1.3s ease-in-out infinite;
+  border-radius: 4px;
+}
+@media (max-width: 1120px) {
+  #winter .coach {
+    top: calc(max(env(safe-area-inset-top), 14px) + 52px);
+    width: min(520px, calc(100vw - 140px));
+    min-width: 0;
+  }
+}
+@media (max-width: 620px), (max-aspect-ratio: 3/4) {
+  #winter .coach {
+    top: auto;
+    bottom: calc(var(--bottom) + 70px);
+    width: calc(100vw - 16px);
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  #winter:has(.recalls:not([hidden])) .coach {
+    bottom: calc(var(--bottom) + 108px);
+  }
+  #winter:has(.rail.aim) .coach {
+    bottom: calc(var(--bottom) + 114px);
+  }
+  #winter .coach-title {
+    font-size: 12px;
+  }
+  #winter .coach-body {
+    font-size: 11px;
+  }
+  #winter .coach-go {
+    min-height: 30px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+  #winter .flight .lbl {
+    font-size: 8px;
+  }
+  #winter .rail .lbl {
+    font-size: 8px;
+  }
+  #winter .strength {
+    min-width: 46px;
+    gap: 3px;
+  }
+  #winter .strength b,
+  #winter .strength small {
+    font-size: 11px;
+    gap: 3px;
+  }
+  #winter .strength em {
+    font-size: 7.5px;
+  }
+  #winter .flight {
+    width: auto;
+  }
+  #winter .flight button {
+    height: 38px;
+  }
+  #winter .rail .sector {
+    padding-bottom: 6px;
+  }
+  #winter .rail .sector > svg {
+    width: 22px;
+    height: 22px;
+  }
+  #winter .field-kit button {
+    min-width: 52px;
+    padding: 4px 5px;
+  }
+}
+
+/* === Built-in clean Field Guide drawer (? button) === */
+#winter .guide-drawer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: #06131bb8;
+  display: grid;
+  place-items: center;
+  padding: 58px 14px 20px;
+  pointer-events: auto;
+  overflow: auto;
+  touch-action: pan-y;
+}
+#winter .guide-drawer section {
+  width: min(680px, 100%);
+  max-height: calc(100dvh - 84px);
+  overflow: auto;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 18px 20px 16px;
+  gap: 14px;
+  border-top: 3px solid var(--ice);
+}
+#winter .guide-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#winter .guide-top h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font: 800 18px/1.2 system-ui, -apple-system, sans-serif;
+  color: #fff;
+}
+#winter .guide-top h2 svg {
+  color: var(--ice);
+  width: 22px;
+  height: 22px;
+}
+#winter .guide-x {
+  min-width: 34px;
+  min-height: 34px;
+  font-size: 22px;
+  color: #b7cfd6;
+  border-radius: 4px;
+}
+#winter .guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+#winter .guide-grid > div {
+  background: #091923b5;
+  border: 1px solid #83f4dc24;
+  border-radius: 6px;
+  padding: 12px 13px;
+}
+#winter .guide-grid h3 {
+  margin: 0 0 6px;
+  font: 700 13px/1.25 system-ui, -apple-system, sans-serif;
+  color: var(--ice);
+}
+#winter .guide-grid p {
+  margin: 0;
+  font: 400 12.5px/1.48 system-ui, -apple-system, sans-serif;
+  color: #d6e7ec;
+}
+#winter .guide-grid b {
+  color: #fff;
+  font-weight: 700;
+}
+#winter .guide-grid b.b {
+  color: var(--ice);
+}
+#winter .guide-grid b.r {
+  color: var(--red);
+}
+#winter .guide-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 4px;
+}
+#winter .guide-replay {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 4px;
+  background: #83f4dc1c;
+  border: 1px solid #83f4dc55;
+  color: var(--ice);
+  font: 700 12.5px/1 system-ui, sans-serif;
+}
+#winter .guide-ok {
+  min-height: 36px;
+  padding: 0 20px;
+  border-radius: 4px;
+  background: var(--ice);
+  color: #0e242e;
+  font: 800 13px/1 system-ui, sans-serif;
 }

@@ -12,6 +12,7 @@ import { aerial } from "./aerial.js";
 import { columns, forces } from "./sector.js";
 import { observe } from "./intelligence.js";
 import { groundFor } from "./navigation.js";
+import { overview } from "./command-map.js";
 import { telemetry } from "./recon.js";
 import { gestures } from "./gestures.js";
 import { ready } from "./support.js";
@@ -84,6 +85,52 @@ export function createEntry(gl, host) {
     sound.reset();
     lastBlast = state.op.impacts.length;
   }
+  function initCoach(opening) {
+    if (!opening) return null;
+    try {
+      if (sessionStorage.getItem("wc-coach-done") === "1") return null;
+    } catch {}
+    return { step: 0, doneAt: 0 };
+  }
+  function dismissCoach() {
+    state.coach = null;
+    try {
+      sessionStorage.setItem("wc-coach-done", "1");
+    } catch {}
+  }
+  function syncCoach(now) {
+    const c = state.coach;
+    if (!c) return;
+    const { op, drone } = state;
+    if (op.finished || state.replay) {
+      state.coach = null;
+      return;
+    }
+    const fired = Boolean(op.shell || op.rockets || op.air || op.heli || op.fpv || op.impacts.some((e) => e.time >= 345));
+    const assaulting = op.orders.F2?.stance === "push" || keys.some((k) => k !== "G5" && op.orders[k].stance === "push");
+    if (c.step === 0) {
+      if (fired) c.step = assaulting ? 2 : 1;
+      else if (assaulting) c.step = 2;
+    } else if (c.step === 1) {
+      if (assaulting) c.step = 2;
+    } else if (c.step === 2) {
+      if (overview(drone)) {
+        c.step = 3;
+        c.doneAt = now;
+        try {
+          sessionStorage.setItem("wc-coach-done", "1");
+        } catch {}
+      }
+    } else if (c.step === 3 && c.doneAt && now - c.doneAt > 7500) {
+      state.coach = null;
+    }
+  }
+  function focusF2Battlefield(drone) {
+    // Frame both our unloading blue APCs on the east and the red enemy trench on the west!
+    const span = Math.max(152, 168 / Math.max(0.55, drone.ratio));
+    drone.fly([sectors.F2.at[0] - 4, sectors.F2.at[1]], span);
+    if (drone.flight) drone.flight.align = true;
+  }
   function reset(opening = false) {
     cancelReplay();
     sound.reset();
@@ -106,7 +153,9 @@ export function createEntry(gl, host) {
       );
     }
     state.briefing = opening;
-    state.director = opening && op.storm ? { next: 354, dwell: 0 } : null;
+    state.coach = initCoach(opening);
+    // Do not hijack the camera with auto-director while the guided first-3-moves coach is active.
+    state.director = opening && op.storm && !state.coach ? { next: 354, dwell: 0 } : null;
     time = lastBlast = 0;
     state.rounds = 3;
     state.weapon = "shell";
@@ -115,11 +164,55 @@ export function createEntry(gl, host) {
   function action(id, value) {
     const { op, drone } = state;
     const k = op.selected;
+    if (id === "skipCoach") {
+      dismissCoach();
+      return;
+    }
+    if (id === "restartCoach") {
+      try {
+        sessionStorage.removeItem("wc-coach-done");
+      } catch {}
+      state.help = false;
+      state.coach = { step: 0, doneAt: 0 };
+      manual(state);
+      op.command("select", "F2");
+      focusF2Battlefield(drone);
+      return;
+    }
+    if (id === "coachDo") {
+      const step = state.coach?.step;
+      if (step === 0) {
+        if (overview(drone)) {
+          op.command("select", "F2");
+          focusF2Battlefield(drone);
+        }
+        if (state.mode !== "aim") action(op.storm && ready(op, "rockets") ? "quick-rockets" : "gun");
+        else if (state.target) action("send");
+      } else if (step === 1) {
+        op.command("select", "F2");
+        action("push");
+      } else if (step === 2) {
+        action("map");
+      } else if (step === 3) {
+        dismissCoach();
+      }
+      return;
+    }
     if (state.briefing && !["lang", "catalog", "sound"].includes(id)) {
       state.briefing = false;
-      const run = id === "start" || id === "pause";
+      const run = id === "start" || id === "startMap" || id === "pause";
       if (host.isPaused() === run) document.getElementById("pauseBtn")?.click();
-      if (run || id === "plan" || id === "close") return;
+      if (id === "startMap") {
+        manual(state);
+        drone.home();
+        return;
+      }
+      if (id === "start" || id === "plan") {
+        // Immediately frame the full F2 fight (blue APCs + red western trench) instead of staying stuck on an APC ramp.
+        focusF2Battlefield(drone);
+        return;
+      }
+      if (run || id === "close") return;
     }
     if (id === "stopReplay" && state.replay) return endReplay();
     if (
@@ -350,7 +443,8 @@ export function createEntry(gl, host) {
     );
 
     lastBlast = op.impacts.length;
-    telemetry(c, state, groups, world.smoke, time);
+    syncCoach(now);
+    telemetry(c, state, groups, world.smoke, time, lang);
     gl.canvas.style.cursor = state.mode === "aim" ? "crosshair" : "grab";
     hud.update(state, lang);
   }

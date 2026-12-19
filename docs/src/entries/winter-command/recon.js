@@ -1,5 +1,5 @@
 import { confirmedLock } from "./intelligence.js";
-import { convoyPoint } from "./routes.js";
+import { convoyPoint, sectors } from "./routes.js";
 import { smoothstep } from "./gl-utils.js";
 import { missions, remaining } from "./ordnance.js";
 import { arc } from "./assault.js";
@@ -423,15 +423,60 @@ function damageMarks(c, cam, op, groups) {
   for (const { cars } of groups) for (const p of cars) if (p.damage) mark(p, p.damage.at, false, p.damage.disabled);
   for (const p of op.wrecks) if (p.side === "blue" || cam.live.has(p.group) || cam.span < 650) mark(p, p.at, true);
 }
-export function telemetry(c, state, groups, chimneys, time) {
+// Subtle battlefield callout pins during opening guided coach so first-time players
+// immediately see which side is Blue (yours) and where the Red trench in F2 sits.
+function coachPins(c, state, groups, time, lang) {
+  const { op, drone: cam, coach, briefing } = state;
+  if (briefing || !coach || coach.step > 0 || overview(cam) || op.selected !== "F2" || cam.span > 520) return;
+  const pl = lang === "pl";
+  const trenchPt = [sectors.F2.at[0] - 24, sectors.F2.at[1] - 12];
+  const [tx, ty] = cam.screen(...trenchPt);
+  if (tx > 20 && tx < cam.width - 20 && ty > 40 && ty < cam.height - 60) {
+    const pulse = 18 + 5 * sin(time * 4.5);
+    c.save();
+    const aiming = state.mode === "aim" && !state.target;
+    const col = aiming ? amber : warm;
+    c.strokeStyle = col;
+    c.fillStyle = col + "22";
+    c.lineWidth = 2;
+    c.setLineDash([6, 4]);
+    c.beginPath();
+    c.arc(tx, ty, pulse, 0, PI * 2);
+    c.fill();
+    c.stroke();
+    c.setLineDash([]);
+    const caption = aiming
+      ? pl
+        ? "▼ KLIKNIJ TU, BY WSKAZAĆ CEL"
+        : "▼ CLICK HERE TO TARGET"
+      : pl
+        ? "▼ OKOP WROGA (CZERWONI)"
+        : "▼ ENEMY TRENCH (RED)";
+    label(c, tx, ty - pulse - 8, caption, col);
+    c.restore();
+  }
+  // Label friendly F2 unloading force briefly so side colors click instantly.
+  if (coach.step === 0 && op.time < 365) {
+    const blueF2 = groups.find((x) => x.g.side === "blue" && x.g.to === "F2" && x.cars.length);
+    if (blueF2) {
+      const p = blueF2.cars[0];
+      const [bx, by] = cam.screen(p.x, p.z, height(p.x, p.z) + 3.2);
+      if (bx > 30 && bx < cam.width - 30 && by > 50 && by < cam.height - 80) {
+        label(c, bx, by - 16, pl ? "TWOJE ODDZIAŁY (NIEBIESCY)" : "YOUR TROOPS (BLUE)", cold);
+      }
+    }
+  }
+}
+export function telemetry(c, state, groups, chimneys, time, lang = "en") {
   const { op, drone: cam } = state;
   const w = cam.width,
     h = cam.height;
   c.clearRect(0, 0, w, h);
   c.save();
   atmosphere(c, groups, op, cam, chimneys, time);
-  if (overview(cam)) tactical(c, state, groups, time);
+  if (overview(cam)) tactical(c, state, groups, time, lang);
   else sections(c, op, cam, groups);
+  coachPins(c, state, groups, time, lang);
   if (op.combined && cam.span > 107) {
     const t = op.time + op.fraction,
       field = op.combined;

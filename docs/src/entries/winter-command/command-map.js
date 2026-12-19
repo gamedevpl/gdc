@@ -104,7 +104,7 @@ function token(c, x, y, side, stance, count, active, small) {
   c.fillText(count, 0, 3);
   c.restore();
 }
-function flag(c, p, color) {
+function flag(c, p, color, caption) {
   c.save();
   c.translate(...p);
   c.beginPath();
@@ -117,6 +117,35 @@ function flag(c, p, color) {
   c.fillStyle = color;
   c.fillRect(-3, -6, 1.8, 13);
   c.fillRect(-3, -6, 9, 6);
+  if (caption) {
+    c.font = "bold 10px ui-monospace,Menlo,monospace";
+    c.textAlign = "center";
+    const w = c.measureText(caption).width + 10;
+    c.fillStyle = "#0b1d26e8";
+    c.fillRect(-w / 2, 15, w, 15);
+    c.strokeStyle = color;
+    c.lineWidth = 1;
+    c.strokeRect(-w / 2, 15, w, 15);
+    c.fillStyle = color;
+    c.fillText(caption, 0, 26);
+  }
+  c.restore();
+}
+function zoneBadge(c, x, y, txt, color, cam) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  c.save();
+  c.font = "bold 10px ui-monospace,Menlo,monospace";
+  c.textAlign = "center";
+  const w = c.measureText(txt).width + 12;
+  const px = Math.max(w / 2 + 8, Math.min(cam.width - w / 2 - 8, x));
+  const py = Math.max(58, Math.min(cam.height - 92, y));
+  c.fillStyle = "#0c202ae6";
+  c.fillRect(px - w / 2, py - 9, w, 17);
+  c.strokeStyle = color;
+  c.lineWidth = 1.2;
+  c.strokeRect(px - w / 2, py - 9, w, 17);
+  c.fillStyle = color;
+  c.fillText(txt, px, py + 3);
   c.restore();
 }
 function projectedGrid(cam) {
@@ -124,7 +153,7 @@ function projectedGrid(cam) {
     Array.from({ length: cols + 1 }, (_, i) => cam.screen(i * cellWidth, j * cellHeight)),
   );
 }
-function paint(c, state, cam) {
+function paint(c, state, cam, lang) {
   const { op, directions, hover, mode } = state;
   const corners = projectedGrid(cam);
   const hovered = cellAt(hover ?? []);
@@ -260,12 +289,27 @@ function paint(c, state, cam) {
     c.stroke();
     c.setLineDash([]);
   }
+  // Label the two scoring zones directly on the staff map (both landscape & rotated portrait!).
+  if (cam.width >= 320) {
+    const pl = lang === "pl";
+    if (cam.portrait) {
+      const [gx, gy] = cam.screen(5.0 * cellWidth, 1.35 * cellHeight);
+      const [ix, iy] = cam.screen(8.0 * cellWidth, 1.35 * cellHeight);
+      zoneBadge(c, gx, gy, pl ? "GŁĄB D–G (3)" : "DEEP D–G (3)", mint, cam);
+      zoneBadge(c, ix, iy, pl ? "FRONT D–I (5)" : "FRONT D–I (5)", gold, cam);
+    } else {
+      const [gx, gy] = cam.screen(5.0 * cellWidth, 0.34 * cellHeight);
+      const [ix, iy] = cam.screen(8.0 * cellWidth, 0.34 * cellHeight);
+      zoneBadge(c, gx, gy, pl ? "GŁĄB D–G (cel: 3)" : "DEEP D–G (need 3)", mint, cam);
+      zoneBadge(c, ix, iy, pl ? "FRONT D–I (cel: 5)" : "FRONT D–I (need 5)", gold, cam);
+    }
+  }
 }
-export function tactical(c, state, groups, time) {
+export function tactical(c, state, groups, time, lang) {
   const { op, drone: cam, directions } = state;
   const project = (p) => cam.screen(...p);
   const small = (cam.height * cellWidth) / cam.span < 56;
-  if (state.mode !== "aim") paint(c, state, cam);
+  if (state.mode !== "aim") paint(c, state, cam, lang);
   for (const [id, r] of cam.reports ?? []) {
     if (cam.live.has(id)) continue;
     const [x, y] = project([r.x, r.z]);
@@ -396,6 +440,7 @@ export function tactical(c, state, groups, time) {
       c.fillText(clock(eta), x, y + 24);
     }
   }
-  flag(c, project(hq), mint);
-  flag(c, project(west), red);
+  const pl = lang === "pl";
+  flag(c, project(hq), mint, pl ? "TWOJA BAZA" : "YOUR HQ");
+  flag(c, project(west), red, pl ? "BAZA WROGA" : "ENEMY HQ");
 }

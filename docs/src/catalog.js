@@ -29,12 +29,12 @@ export const CODEX_ENTRIES = [
       pl: "Które pięć sektorów utrzymasz do 15:00?",
     },
     note: {
-      en: "Hold five sectors in D–I at 15:00, including three in D–G. Pause at F2. Press F, pick twelve rockets and mark the left trench beside the road. Press Enter, then 2. Infantry moves after the last wave. Tap the launcher alert to aim an available FPV. Confirm with Enter. On the map, defend (1) or assault (2) sends a platoon to empty ground.",
-      pl: "O 15:00 utrzymaj pięć sektorów od D do I, w tym trzy od D do G. Na pauzie w F2 wciśnij F, wybierz 12 rakiet i wskaż lewy okop przy drodze. Wciśnij Enter, potem 2. Piechota ruszy po salwie. Kliknij alarm o wyrzutni, by wycelować dostępnego drona FPV. Potwierdź Enterem. Na pustym polu obrona (1) lub szturm (2) wzywa pluton.",
+      en: "Command Blue forces (east) against Red (west) through a recon drone. By 15:00 hold 5 frontline sectors in D–I, including 3 deep in D–G. Soften the red trench in F2 with rockets or artillery (F), then order Assault (2) — infantry waits until shells land. Open the full map (Home) to move platoons and send reserves (3).",
+      pl: "Dowódź Niebieskimi (wschód) przeciwko Czerwonym (zachód) z pokładu drona. Do 15:00 utrzymaj 5 sektorów frontu w D–I, w tym 3 głęboko w D–G. Osłab czerwony okop w F2 rakietami lub artylerią (F), potem kliknij Szturm (2) — piechota poczeka na koniec salwy. Otwórz mapę (Home), by przesuwać plutony i wysyłać odwody (3).",
     },
     hint: {
-      en: "C follow action · Home map · 1 defend · 2 assault · 3 reserves · F fire support and recon · Z cancel order · × abort support",
-      pl: "C śledź akcję · Home mapa · 1 broń · 2 szturm · 3 odwody · F wsparcie i zwiad · Z anuluj rozkaz · × odwołaj wsparcie",
+      en: "Home map · F artillery & rockets · 2 assault · 1 defend · 3 reserves · C auto-cam · P pause · ? field guide",
+      pl: "Home mapa · F artyleria i rakiety · 2 szturm · 1 obrona · 3 odwody · C auto-kamera · P pauza · ? instrukcja",
     },
   },
   {
