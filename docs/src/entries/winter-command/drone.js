@@ -26,12 +26,26 @@ const keysHeld = [
   "Minus",
 ];
 
+function createFleet() {
+  return [
+    { id: 1, name: "SPOT-1", battery: 100, status: "active", cooldown: 0 },
+    { id: 2, name: "SPOT-2", battery: 100, status: "ready", cooldown: 0 },
+    { id: 3, name: "SPOT-3", battery: 100, status: "ready", cooldown: 0 },
+  ];
+}
+
 export { convoyPoint };
 export class Drone {
   held = new Set();
   clear = () => this.held.clear();
-  constructor(cam) {
+  constructor(cam, opts = {}) {
     this.cam = cam;
+    this.orbitGround = !!opts.orbitGround;
+    this.altitudeMode = opts.altitudeMode ?? "auto";
+    this.fleet = opts.tactical ? createFleet() : null;
+    this.activeDrone = 0;
+    this.ewStrength = 0;
+    this.laserMark = null;
     this.width = 1200;
     this.height = 800;
     this.x = 3000;
@@ -46,6 +60,61 @@ export class Drone {
     this.exposure = 0;
     this.returnFlight = null;
     this.home(true);
+  }
+  get currentUnit() {
+    return this.fleet ? this.fleet[this.activeDrone] : null;
+  }
+  setAltitudeMode(mode) {
+    if (!["auto", "low", "high"].includes(mode)) return;
+    this.altitudeMode = mode;
+    if (mode === "high") {
+      this.escape = this.previousEscape = 1;
+    } else if (mode === "low") {
+      this.escape = this.previousEscape = 0;
+    }
+  }
+  toggleAltitudeMode() {
+    const nextMode = this.altitudeMode === "low" ? "high" : "low";
+    this.setAltitudeMode(nextMode);
+    return nextMode;
+  }
+  swapDrone(index = -1) {
+    if (!this.fleet) return false;
+    let pick = index;
+    if (pick < 0) {
+      let bestBat = -1;
+      for (let i = 0; i < this.fleet.length; i++) {
+        const u = this.fleet[i];
+        if (i === this.activeDrone || u.status !== "ready" || u.battery < 18) continue;
+        if (u.battery > bestBat) {
+          bestBat = u.battery;
+          pick = i;
+        }
+      }
+    }
+    if (pick < 0 || pick >= this.fleet.length || pick === this.activeDrone) return false;
+    const target = this.fleet[pick];
+    if (target.status !== "ready" || target.battery < 10) return false;
+    const prev = this.fleet[this.activeDrone];
+    if (prev.status === "active") prev.status = "rtb";
+    this.activeDrone = pick;
+    target.status = "active";
+    this.returnFlight = null;
+    this.offline = 0;
+    this.exposure = 0;
+    this.attacker = null;
+    this.serial++;
+    return true;
+  }
+  get laserActive() {
+    return (
+      !this.offline &&
+      !this.inbound &&
+      this.span < 420 &&
+      this.altitudeMode === "low" &&
+      this.altitude < safeAltitude &&
+      this.ewStrength < 0.72
+    );
   }
   // The reticle is a ground point. The aircraft can back away along
   // the view ray without changing the lens footprint on that point.
@@ -89,7 +158,10 @@ export class Drone {
     return this.returnFlight?.remaining || 0;
   }
   get signal() {
-    return 1 - this.exposure / exposureLimit;
+    const expSig = 1 - this.exposure / exposureLimit;
+    const ewPen = this.ewStrength ? this.ewStrength * 0.68 : 0;
+    const batPen = this.currentUnit && this.currentUnit.battery < 12 ? (12 - this.currentUnit.battery) / 24 : 0;
+    return clamp(expSig - ewPen - batPen, 0.04, 1);
   }
   resize(w, h) {
     const wasWide = this.cam.dist === this.wide;
@@ -210,6 +282,13 @@ export class Drone {
     if (rotate) {
       this.cancel();
       const map = this.span >= 650;
+      if (this.orbitGround && !map) {
+        // Orbit smoothly around the watched ground point instead of sweeping away from the fight.
+        this.yaw -= dx * 0.0052;
+        this.basePitch = clamp(this.basePitch + dy * 0.0044, 0.36, 1.48);
+        this.trim = 0;
+        return;
+      }
       const eye = this.aircraft,
         alt = this.altitude,
         datum = (this.floor ?? height)(this.x, this.z);
@@ -359,6 +438,49 @@ export class Drone {
   }
   tick(op) {
     linkCamera(this, op);
+    if (this.laserMark && op.time >= this.laserMark.until) this.laserMark = null;
+    // Update EW interference from active enemy rocket/EW batteries and rear sectors.
+    if (this.fleet && !op.finished && this.span < 650 && this.channel !== "ISR") {
+      let ew = 0;
+      for (const site of op.storm?.sites ?? []) {
+        if (site.destroyed != null) continue;
+        const d = distance([this.x, this.z], [site.x, site.z]);
+        if (d < 460) ew = max(ew, 1 - smoothstep(120, 460, d));
+      }
+      if (this.x < 1750) ew = max(ew, (1 - smoothstep(900, 1750, this.x)) * 0.55);
+      this.ewStrength = ew;
+    } else {
+      this.ewStrength = 0;
+    }
+    // Tick tactical drone pool batteries and recharge parked/RTB airframes.
+    if (this.fleet && !op.finished) {
+      for (let i = 0; i < this.fleet.length; i++) {
+        const u = this.fleet[i];
+        if (u.status === "down") {
+          u.cooldown = max(0, u.cooldown - 1);
+          if (u.cooldown === 0) {
+            u.status = "ready";
+            u.battery = 100;
+          }
+        } else if (u.status === "rtb") {
+          u.battery = min(100, u.battery + 3.4);
+          if (u.battery >= 99.5) u.status = "ready";
+        } else if (u.status === "ready") {
+          u.battery = min(100, u.battery + 2.2);
+        } else if (u.status === "active" && this.span < 650 && this.channel !== "ISR" && !this.offline && !this.inbound) {
+          const drain = (this.altitudeMode === "low" ? 0.85 : 0.28) + this.ewStrength * 0.65;
+          u.battery = max(0, u.battery - drain);
+          if (u.battery <= 0) {
+            u.status = "rtb";
+            if (!this.swapDrone()) {
+              u.status = "active";
+              this.replace();
+              downlink(this, op);
+            }
+          }
+        }
+      }
+    }
     if ((op.combined && this.flight) || this.offline || this.channel === "ISR" || this.channel === "MAP") return;
     if (this.returnFlight) {
       const f = this.returnFlight;
@@ -367,7 +489,7 @@ export class Drone {
       this.approach(0);
       if (!f.remaining) {
         this.returnFlight = null;
-        this.escape = this.previousEscape = this.lift = 1;
+        this.escape = this.previousEscape = this.lift = this.altitudeMode === "low" ? 0 : 1;
       }
       return;
     }
@@ -377,7 +499,9 @@ export class Drone {
       return;
     }
     const eye = this.aircraft;
-    const low = this.span * 0.82 * sin(this.basePitch) < safeAltitude;
+    const forcedHigh = this.altitudeMode === "high";
+    const forcedLow = this.altitudeMode === "low";
+    const low = !forcedHigh && (forcedLow || this.span * 0.82 * sin(this.basePitch) < safeAltitude);
     let danger = false,
       nearby = 0,
       nearest = 235;
@@ -389,7 +513,7 @@ export class Drone {
         const range = distance(eye, [x, z]);
         // Keep the lens extended over a dangerous focus after gaining height.
         if (distance([this.x, this.z], [x, z]) < 235 || range < 235) danger = true;
-        if (this.altitude >= safeAltitude) continue;
+        if (!forcedLow && this.altitude >= safeAltitude) continue;
         if (range < 235 && op.impacts) {
           const field = groundFor(op.impacts);
           if (
@@ -409,12 +533,20 @@ export class Drone {
         }
       }
     this.previousEscape = this.escape;
-    this.escape = clamp(this.escape + (danger ? 1 / climbTime : -1 / 9), 0, 1);
+    if (forcedHigh) this.escape = clamp(this.escape + 1 / 3, 0, 1);
+    else if (forcedLow) this.escape = clamp(this.escape - 1 / 3, 0, 1);
+    else this.escape = clamp(this.escape + (danger ? 1 / climbTime : -1 / 9), 0, 1);
     this.lift = this.escape;
     // Crossfire directly over a column can outrun the climb.
-    const delta = this.attacker ? (nearby >= 2 ? 4 : 1) : -3;
+    const delta = this.attacker ? (nearby >= 2 ? 4 : forcedLow ? 1.5 : 1) : -3;
     this.exposure = clamp(this.exposure + delta, 0, exposureLimit);
     if (this.exposure === exposureLimit) {
+      if (this.currentUnit) {
+        this.currentUnit.status = "down";
+        this.currentUnit.battery = 0;
+        this.currentUnit.cooldown = 42;
+        if (this.swapDrone()) return;
+      }
       this.replace();
       downlink(this, op);
     }

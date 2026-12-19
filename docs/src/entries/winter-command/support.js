@@ -19,12 +19,13 @@ const { sin, cos, hypot } = Math;
 export const delays = { shell: fireDelay, air: 16, scout: 7, rockets: 13, heli: 11, fpv: 8 };
 export const patrolRadius = 240;
 export const patrolTime = 65;
-export function supportPattern(kind, mark, rounds, red = false) {
-  if (heavy.includes(kind)) return strikePattern(kind, mark, red);
+export function supportPattern(kind, mark, rounds, red = false, laser = false) {
+  if (heavy.includes(kind)) return strikePattern(kind, mark, red, laser);
   if (kind === "scout") return [];
-  if (kind === "shell") return pattern(mark, rounds);
+  if (kind === "shell") return pattern(mark, rounds, laser);
   const dir = red ? 1 : -1;
-  return [-1.5, -0.5, 0.5, 1.5].map((i) => ({ x: mark[0] + i * dir * 39, z: mark[1] + i * dir * 11 }));
+  const k = laser ? 0.65 : 1;
+  return [-1.5, -0.5, 0.5, 1.5].map((i) => ({ x: mark[0] + i * dir * 39 * k, z: mark[1] + i * dir * 11 * k }));
 }
 export function ready(op, kind) {
   if (kind === "shell") return canLoad(op, 1);
@@ -39,11 +40,12 @@ export function ready(op, kind) {
 export function requestSupport(op, kind, point) {
   if (!point || !ready(op, kind) || !onMap([point.x, point.z])) return false;
   const { x, z } = point,
+    laser = !!point.laser && ["rockets", "heli", "air"].includes(kind),
     key = cellAt([x, z]),
-    at = op.time + delays[kind];
-  const points = supportPattern(kind, [x, z]);
+    at = op.time + (laser ? Math.max(4, delays[kind] - 2) : delays[kind]);
+  const points = supportPattern(kind, [x, z], 1, false, laser);
   if (points.some((p) => !onMap([p.x, p.z]))) return false;
-  op[kind] = { kind, x, z, key, at, points };
+  op[kind] = { kind, x, z, key, at, laser, points };
   if (kind === "fpv") {
     op[kind].lock = lock(op, x, z);
     op[kind].origin = [x + 154, z + 66];

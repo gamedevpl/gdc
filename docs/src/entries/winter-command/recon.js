@@ -19,8 +19,37 @@ const cold = "#83f4dc",
   ink = "#142329",
   white = "#eaf4f5";
 const font = "ui-monospace,Menlo,monospace";
+const glowSprites = new Map();
+function glowSprite(tint) {
+  let sprite = glowSprites.get(tint);
+  if (sprite !== undefined) return sprite;
+  if (typeof document === "undefined") {
+    glowSprites.set(tint, null);
+    return null;
+  }
+  const sz = 64;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = sz;
+  const g = cv.getContext("2d");
+  if (!g) {
+    glowSprites.set(tint, null);
+    return null;
+  }
+  const grad = g.createRadialGradient(sz * 0.5, sz * 0.5, 0, sz * 0.5, sz * 0.5, sz * 0.5);
+  grad.addColorStop(0, tint);
+  grad.addColorStop(1, tint === "#fff" ? "rgba(255,255,255,0)" : "transparent");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, sz, sz);
+  glowSprites.set(tint, cv);
+  return cv;
+}
 function glow(c, x, y, r, tint) {
   if (r < 0.5 || x + r < 0 || y + r < 0) return;
+  const sprite = glowSprite(tint);
+  if (sprite) {
+    c.drawImage(sprite, x - r, y - r, r * 2, r * 2);
+    return;
+  }
   const gradient = c.createRadialGradient(x, y, 0, x, y, r);
   gradient.addColorStop(0, tint);
   gradient.addColorStop(1, tint === "#fff" ? "rgba(255,255,255,0)" : "transparent");
@@ -114,15 +143,21 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
       const [u, v] = screen(f);
       const fade = max(0, 1 - (t - e.flight) * 4);
       if (fade > 0) {
+        const [sx, sy] = screen(max(0, f - (e.rocket ? 0.038 : 0.1)));
         c.save();
-        c.globalAlpha = min(1, fade) * 0.88;
         c.lineCap = "round";
+        c.globalAlpha = min(1, fade) * 0.34;
+        c.lineWidth = e.rocket ? 7.2 : 4.2;
+        c.strokeStyle = "#ff8e37";
+        c.beginPath();
+        c.moveTo(sx, sy);
+        c.lineTo(u, v);
+        c.stroke();
+        c.globalAlpha = min(1, fade) * 0.92;
         c.lineWidth = e.rocket ? 2.8 : 1.55;
         c.strokeStyle = e.rocket ? "#ffe8c7" : "#ffdc84";
-        c.shadowBlur = 6;
-        c.shadowColor = "#ff8e37";
         c.beginPath();
-        c.moveTo(...screen(max(0, f - (e.rocket ? 0.038 : 0.1))));
+        c.moveTo(sx, sy);
         c.lineTo(u, v);
         c.stroke();
         if (e.rocket && scale > 0.42) {
@@ -162,10 +197,11 @@ function atmosphere(c, groups, op, drone, chimneys, time) {
     c.arc(u, v, 1.65, 0, 2 * PI);
     c.fill();
   }
-  if (drone.span < 168) {
+  if (drone.span < 168 && !drone.persp) {
     const w = drone.width,
       h = drone.height;
-    for (let i = 0; i < 315; i++) {
+    const flakeCount = w * h > 1100000 ? 160 : 220;
+    for (let i = 0; i < flakeCount; i++) {
       const d = (i * 17.1347) % 1;
       const speed = 0.042 + d * d * 0.17;
       const x = (((0.1271 * i + speed * time * 0.32 + 0.008 * sin(time + i) - drone.x * 0.001) % 1) + 1) % 1;
@@ -189,22 +225,39 @@ function label(c, x, y, txt, col) {
 }
 function ring(c, cam, point, r) {
   c.beginPath();
-  for (let i = 0; i < 48; i++) {
-    const a = (i / 24) * PI;
-    c.lineTo(...cam.screen(point.x + cos(a) * r, point.z + sin(a) * r));
+  let started = false;
+  for (let i = 0; i <= 48; i++) {
+    const a = ((i % 48) / 24) * PI;
+    const [sx, sy] = cam.screen(point.x + cos(a) * r, point.z + sin(a) * r);
+    if (sx < -2000 || sy < -2000) {
+      started = false;
+      continue;
+    }
+    if (!started) {
+      c.moveTo(sx, sy);
+      started = true;
+    } else c.lineTo(sx, sy);
   }
-  c.closePath();
 }
-function reticle(c, state, shell, kind) {
-  const { op, drone: cam, rounds, target, hover } = state;
+function reticle(c, state, shell, kind, camOverride = null) {
+  const { op, rounds, target, hover } = state;
+  const cam = camOverride ?? state.drone;
   const mark = shell ? [shell.x, shell.z] : target || hover;
   if (!mark) return;
   const [x, y] = cam.screen(...mark),
     locked = target || shell;
-  const points = shell ? remaining(shell, op.time + op.fraction) : supportPattern(kind, mark, rounds);
+  if (x < -800 || y < -800) return;
+  const lm = state.drone.laserMark;
+  const isLaser = shell
+    ? !!shell.laser
+    : !!(
+        (lm && op.time < lm.until && Math.hypot(mark[0] - lm.x, mark[1] - lm.z) < 38) ||
+        (state.drone.laserActive && Math.hypot(mark[0] - state.drone.x, mark[1] - state.drone.z) < 165)
+      ) && ["shell", "rockets", "heli", "air"].includes(kind);
+  const points = shell ? remaining(shell, op.time + op.fraction) : supportPattern(kind, mark, rounds, false, isLaser);
   const tint = shell?.red
     ? warm
-    : kind === "scout"
+    : kind === "scout" || isLaser
       ? cold
       : !shell && dangerClose(op, points, delays[kind], op.blue, kind)
         ? warm
@@ -300,13 +353,14 @@ function reticle(c, state, shell, kind) {
   }
   if (locked) {
     const dy = kind === "air" ? 42 : kind === "scout" ? -60 : -34;
+    const delayShown = isLaser && !shell ? Math.max(4, delays[kind] - (kind === "shell" ? 3 : 2)) : delays[kind];
     const caption = shell
       ? shell.at > op.time
-        ? clock(shell.at - op.time)
+        ? (shell.laser ? "✦ " : "") + clock(shell.at - op.time)
         : "×" + points.length
       : kind === "scout"
         ? clock(patrolTime)
-        : "×" + points.length + " · " + delays[kind] + "s";
+        : (isLaser ? "✦ LASER · " : "") + "×" + points.length + " · " + delayShown + "s";
     label(c, 0, dy, caption, tint);
   }
   c.restore();
@@ -467,17 +521,249 @@ function coachPins(c, state, groups, time, lang) {
     }
   }
 }
-export function telemetry(c, state, groups, chimneys, time, lang = "en") {
-  const { op, drone: cam } = state;
+function drawLaserAndEw(c, state, cam, time, lang) {
+  const { op, drone } = state;
+  const pl = lang === "pl";
+  // Active Laser Designation / Target Ping diamond
+  const lm = drone.laserMark;
+  if (lm && op.time < lm.until) {
+    const [lx, ly] = cam.screen(lm.x, lm.z);
+    if (lx > -40 && ly > -40 && lx < cam.width + 40 && ly < cam.height + 40) {
+      const rem = Math.max(0, Math.ceil(lm.until - op.time));
+      const pulse = 10 + 3 * sin(time * 7);
+      c.save();
+      c.strokeStyle = "#5cf2c7";
+      c.fillStyle = "rgba(92,242,199,0.16)";
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(lx, ly - pulse);
+      c.lineTo(lx + pulse, ly);
+      c.lineTo(lx, ly + pulse);
+      c.lineTo(lx - pulse, ly);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      c.beginPath();
+      c.arc(lx, ly, 2.5, 0, PI * 2);
+      c.fillStyle = "#5cf2c7";
+      c.fill();
+      label(c, lx, ly - pulse - 10, (pl ? "✦ LASER · " : "✦ LASER · ") + rem + "s", "#5cf2c7");
+      c.restore();
+    }
+  }
+  // Detected enemy EW jamming zones on Drone / Map view
+  if (!cam.persp && op.storm?.sites) {
+    for (const site of op.storm.sites) {
+      if (site.destroyed != null || !site.reported) continue;
+      c.save();
+      c.strokeStyle = "rgba(255, 110, 92, 0.45)";
+      c.fillStyle = "rgba(255, 90, 72, 0.05)";
+      c.lineWidth = 1.4;
+      c.setLineDash([8, 6]);
+      ring(c, cam, site, 460);
+      c.fill();
+      c.stroke();
+      c.setLineDash([]);
+      const [sx, sy] = cam.screen(site.x, site.z);
+      if (sx > 20 && sx < cam.width - 20 && sy > 20 && sy < cam.height - 20)
+        label(c, sx, sy + 24, pl ? "⌁ WRE WROGA" : "⌁ ENEMY EW", warm);
+      c.restore();
+    }
+  }
+}
+
+function drawCompassTape(c, cx, y, yawRad, col) {
+  const deg = ((((yawRad * 180) / PI) % 360) + 360) % 360;
+  const spanW = 220;
+  c.save();
+  c.beginPath();
+  c.rect(cx - spanW / 2, y - 14, spanW, 24);
+  c.clip();
+  c.fillStyle = "rgba(8, 18, 24, 0.64)";
+  c.fillRect(cx - spanW / 2, y - 14, spanW, 24);
+  c.strokeStyle = col;
+  c.fillStyle = col;
+  c.font = "bold 10px " + font;
+  c.textAlign = "center";
+  const labels = { 0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW" };
+  const base = Math.floor(deg / 15) * 15;
+  for (let d = base - 75; d <= base + 75; d += 15) {
+    const wrapped = ((d % 360) + 360) % 360;
+    const x = cx + (d - deg) * 2.2;
+    const major = wrapped % 45 === 0;
+    c.beginPath();
+    c.moveTo(x, y + 8);
+    c.lineTo(x, y + (major ? 1 : 4));
+    c.stroke();
+    if (major) c.fillText(labels[wrapped] ?? String(wrapped), x, y - 2);
+  }
+  c.fillStyle = amber;
+  c.beginPath();
+  c.moveTo(cx, y + 10);
+  c.lineTo(cx - 4, y + 15);
+  c.lineTo(cx + 4, y + 15);
+  c.closePath();
+  c.fill();
+  c.restore();
+}
+
+function opticOverlay(c, state, cam, time, lang) {
+  if (!cam.persp || !cam.meta) return;
+  const w = cam.width,
+    h = cam.height,
+    m = cam.meta,
+    pl = lang === "pl";
+  const isThermal = cam.thermalPalette === 1 || cam.thermalPalette === 2;
+  const isNvg = cam.thermalPalette === 3;
+  const accent = isNvg ? "#74ff8b" : isThermal ? "#d8f0ff" : m.mode === "fpv" ? amber : cold;
+  const cx = w * 0.5,
+    cy = h * 0.5;
+  c.save();
+
+  // Corner viewfinder framing brackets
+  const pad = Math.min(28, w * 0.03),
+    bl = 18;
+  c.strokeStyle = accent;
+  c.globalAlpha = 0.62;
+  c.lineWidth = 1.6;
+  for (const [sx, sy, dx, dy] of [
+    [pad, pad + 44, 1, 1],
+    [w - pad, pad + 44, -1, 1],
+    [pad, h - 108, 1, -1],
+    [w - pad, h - 108, -1, -1],
+  ]) {
+    c.beginPath();
+    c.moveTo(sx, sy + dy * bl);
+    c.lineTo(sx, sy);
+    c.lineTo(sx + dx * bl, sy);
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+
+  // Top-center live feed header directly beneath compass tape (clear of top bars on both desktop & portrait mobile)
+  const topBase = w < 620 ? 150 : pad + 58;
+  const hdrY = topBase + 30;
+  c.font = "bold 11.5px " + font;
+  c.textAlign = "center";
+  const hdr =
+    m.mode === "helmet"
+      ? `${m.channel} · ${m.callsign} · ${m.sector} · ${m.stance}`
+      : m.mode === "vehicle"
+        ? `${m.channel} · ${m.callsign} · ${m.zoom} · ${m.sector}`
+        : m.mode === "fpv"
+          ? `${m.channel} · ${m.callsign} · ${m.sector} · ${m.dist}m · T-${m.eta}s`
+          : `${m.channel} · ${m.callsign} · ${m.zoom} · EW-IMMUNE`;
+  const hw = c.measureText(hdr).width + 32;
+  c.fillStyle = "rgba(8, 18, 24, 0.78)";
+  c.fillRect(cx - hw * 0.5, hdrY - 13, hw, 21);
+  c.fillStyle = m.lost ? warm : sin(time * 5) > 0 ? "#ff4d4d" : "#7a1e1e";
+  c.beginPath();
+  c.arc(cx - hw * 0.5 + 11, hdrY - 3, 3.8, 0, PI * 2);
+  c.fill();
+  c.fillStyle = accent;
+  c.fillText(hdr, cx + 6, hdrY + 1);
+
+  // Rangefinder readout to hovered ground point
+  if (state.hover && cam.view?.eye) {
+    const rng = Math.round(
+      Math.hypot(state.hover[0] - cam.view.eye[0], state.hover[1] - cam.view.eye[2]),
+    );
+    const rTxt = `LRF ${rng}m`;
+    c.fillStyle = "rgba(8, 18, 24, 0.74)";
+    c.fillRect(cx - 42, hdrY + 11, 84, 17);
+    c.fillStyle = amber;
+    c.font = "bold 10.5px " + font;
+    c.fillText(rTxt, cx, hdrY + 23);
+  }
+  const bx = pad + 10;
+
+  // Feed-specific tactical reticle
+  if (m.mode === "vehicle" || m.mode === "op") {
+    c.strokeStyle = accent;
+    c.lineWidth = 1.25;
+    c.globalAlpha = 0.85;
+    c.beginPath();
+    c.moveTo(cx - 56, cy);
+    c.lineTo(cx - 10, cy);
+    c.moveTo(cx + 10, cy);
+    c.lineTo(cx + 56, cy);
+    c.moveTo(cx, cy - 42);
+    c.lineTo(cx, cy - 10);
+    c.moveTo(cx, cy + 10);
+    c.lineTo(cx, cy + 52);
+    for (let k = 1; k <= 3; k++) {
+      c.moveTo(cx - 8 + k * 1.5, cy + k * 12);
+      c.lineTo(cx + 8 - k * 1.5, cy + k * 12);
+    }
+    c.stroke();
+    c.beginPath();
+    c.arc(cx, cy, 3, 0, PI * 2);
+    c.stroke();
+  } else if (m.mode === "fpv") {
+    c.strokeStyle = amber;
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(cx - 14, cy);
+    c.lineTo(cx + 14, cy);
+    c.moveTo(cx, cy - 14);
+    c.lineTo(cx, cy + 14);
+    c.stroke();
+    c.font = "bold 11px " + font;
+    c.fillStyle = amber;
+    c.textAlign = "center";
+    c.fillText(
+      m.locked ? (pl ? "ARMED · CEL ZABLOKOWANY" : "ARMED · TARGET LOCK") : "ARMED · TERMINAL DIVE",
+      cx,
+      cy + 36,
+    );
+    c.textAlign = "left";
+    c.fillText("BAT 14.8V  RSSI " + Math.round(cam.signal * 100) + "%", bx, h - 120);
+  } else if (m.mode === "helmet") {
+    // Minimal GoPro/bodycam center dot only while aiming or pinging
+    if (state.mode === "aim" || state.mode === "ping") {
+      c.strokeStyle = "#5cf2c7";
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.arc(cx, cy, 8, 0, PI * 2);
+      c.stroke();
+    }
+  }
+
+  // Compass heading tape
+  drawCompassTape(c, cx, topBase + 2, cam.yaw, accent);
+
+  // Casualty / Impact signal loss banner
+  if (m.lost) {
+    c.fillStyle = "rgba(18, 6, 8, 0.82)";
+    c.fillRect(cx - 150, cy - 26, 300, 52);
+    c.strokeStyle = warm;
+    c.lineWidth = 2;
+    c.strokeRect(cx - 150, cy - 26, 300, 52);
+    c.fillStyle = warm;
+    c.font = "bold 14px " + font;
+    c.textAlign = "center";
+    c.fillText(m.lostReason || "NO SIGNAL", cx, cy + 5);
+  }
+  c.restore();
+}
+
+export function telemetry(c, state, groups, chimneys, time, lang = "en", activeCam = null) {
+  const { op } = state;
+  const cam = activeCam ?? state.drone;
   const w = cam.width,
     h = cam.height;
   c.clearRect(0, 0, w, h);
   c.save();
-  atmosphere(c, groups, op, cam, chimneys, time);
-  if (overview(cam)) tactical(c, state, groups, time, lang);
-  else sections(c, op, cam, groups);
-  coachPins(c, state, groups, time, lang);
-  if (op.combined && cam.span > 107) {
+  if (!cam.persp) {
+    atmosphere(c, groups, op, cam, chimneys, time);
+    if (overview(cam)) tactical(c, state, groups, time, lang);
+    else sections(c, op, cam, groups);
+    coachPins(c, state, groups, time, lang);
+  } else {
+    opticOverlay(c, state, cam, time, lang);
+  }
+  drawLaserAndEw(c, state, cam, time, lang);
+  if (!cam.persp && op.combined && cam.span > 107) {
     const t = op.time + op.fraction,
       field = op.combined;
     c.save();
@@ -525,11 +811,12 @@ export function telemetry(c, state, groups, chimneys, time, lang = "en") {
     }
     c.restore();
   }
-  for (const kind of missions(op)) if (op[kind]) reticle(c, state, op[kind], kind);
+  for (const kind of missions(op)) if (op[kind]) reticle(c, state, op[kind], kind, cam);
   for (const job of op.storm?.strikes ?? []) {
     if (job.kind === "mortar" && !job.red) continue;
-    if (!overview(cam) && cam.span < 110) continue;
+    if (!cam.persp && !overview(cam) && cam.span < 110) continue;
     const [x, y] = cam.screen(job.x, job.z);
+    if (x < -40 || y < -40 || x > w + 40 || y > h + 40) continue;
     const color = job.red ? warm : cold;
     c.save();
     c.strokeStyle = color;
@@ -542,7 +829,7 @@ export function telemetry(c, state, groups, chimneys, time, lang = "en") {
     c.restore();
   }
   for (const p of op.storm?.sites ?? []) {
-    if (!p.reported || p.destroyed != null || (cam.span < 120 && !overview(cam))) continue;
+    if (cam.persp || !p.reported || p.destroyed != null || (cam.span < 120 && !overview(cam))) continue;
     const [x, y] = cam.screen(p.x, p.z);
     c.save();
     c.strokeStyle = warm;
@@ -556,9 +843,9 @@ export function telemetry(c, state, groups, chimneys, time, lang = "en") {
     c.stroke();
     c.restore();
   }
-  if (op.incoming) reticle(c, state, op.incoming, op.incoming.kind);
-  damageMarks(c, cam, op, groups);
-  if (state.mode === "aim") reticle(c, state, null, state.weapon);
+  if (op.incoming) reticle(c, state, op.incoming, op.incoming.kind, cam);
+  if (!cam.persp) damageMarks(c, cam, op, groups);
+  if (state.mode === "aim") reticle(c, state, null, state.weapon, cam);
   for (const a of flights(op, op.time + op.fraction)) {
     if (cam.span < 650) continue;
     c.save();

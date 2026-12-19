@@ -6,6 +6,22 @@ const clips = ["wind", "diesel", "rifle", "cannon", "shell", "snow", "hull", "me
 export function position(view, point) {
   if (!view || !point) return { pan: 0, gain: 1, distance: 0, cutoff: 20000, send: 0, delay: 0 };
   const { basis, center, half } = view;
+  if (view.persp && view.eye) {
+    const x = point[0] - view.eye[0],
+      y = point[1] - view.eye[1],
+      z = point[2] - view.eye[2];
+    const lateral = x * basis[0] + y * basis[1] + z * basis[2];
+    const distance = Math.hypot(x, y, z);
+    const pan = clamp((1.42 * lateral) / Math.hypot(1.2, distance), -0.95, 0.95);
+    const gain = 1.24 / (1 + (distance / 6.2) ** 2) ** 0.55;
+    const isHelmet = view.opticMode === 1;
+    const isVehicle = view.opticMode === 2;
+    const rawCutoff = 1150 + 17200 / (1 + (distance / 13) ** 1.7);
+    // Helmet mic softens piercing highs slightly; enclosed APC armour muffles outside air.
+    const cutoff = isVehicle ? Math.min(2600, rawCutoff * 0.55) : isHelmet ? Math.min(7200, rawCutoff * 0.84) : rawCutoff;
+    const send = 0.045 + 0.34 * smoothstep(1.4, 15, distance);
+    return { pan, gain: isVehicle ? gain * 0.72 : gain, distance, cutoff, send, delay: Math.min(0.085, distance / 343) };
+  }
   const x = point[0] - center[0],
     y = point[1] - center[1],
     z = point[2] - center[2];
@@ -118,9 +134,12 @@ export function createWinterAudio(host) {
       else param.setTargetAtTime(value, t, 0.032);
     }
     if (field && point && pos.distance < 180) {
-      const eye = view.center.map(
-        (v, k) => v + view.basis[k + 6] * Math.min(180, view.half[1] * 0.85 * Math.sqrt(view.magnification ?? 1)),
-      );
+      const eye =
+        view.persp && view.eye
+          ? view.eye
+          : view.center.map(
+              (v, k) => v + view.basis[k + 6] * Math.min(180, view.half[1] * 0.85 * Math.sqrt(view.magnification ?? 1)),
+            );
       if (obstruction(point, eye, field, 0.55)) {
         pos.gain *= 0.46;
         pos.cutoff *= 0.38;

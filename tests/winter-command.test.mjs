@@ -1,5 +1,6 @@
 import { linkCamera, feedPins, tune, downlink } from "../docs/src/entries/winter-command/observers.js";
-import { footprint, visible as inFrame } from "../docs/src/entries/winter-command/camera.js";
+import { footprint, visible as inFrame, basisFromForward, project } from "../docs/src/entries/winter-command/camera.js";
+import { OpticsController, rayGround } from "../docs/src/entries/winter-command/optics.js";
 import { gunship, fixedWing, fallTime } from "../docs/src/entries/winter-command/ordnance.js";
 import { airbornePose, hardpoint, fallingBomb, rack } from "../docs/src/entries/winter-command/flight-path.js";
 import { playTo, simulate, checkpoint, restore } from "../docs/src/entries/winter-command/replay.js";
@@ -2392,4 +2393,125 @@ test("curved flight glazing has outward unit normals and follows both aircraft",
     assert.ok(mesh.data[shape].every(Number.isFinite));
     assert.ok(materialCount(mesh.data[shape], 11) > 0);
   }
+});
+
+test("ground-orbit drone keeps watched target locked while orbiting and toggles LOW/HIGH + fleet swap", () => {
+  const op = new Operation({ storm: true, combined: true });
+  op.command("select", "G5");
+  op.command("start");
+  op.advance(345);
+  const d = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "low" });
+  d.fly(sectors.F2.at, 120);
+  d.step(2, 0);
+  const before = [d.x, d.z];
+  d.drag(80, 20, 1280, 720, true);
+  assert.deepEqual([d.x, d.z], before);
+  assert.notEqual(d.yaw, 0);
+  assert.equal(d.altitudeMode, "low");
+  assert.ok(d.laserActive);
+  d.toggleAltitudeMode();
+  assert.equal(d.altitudeMode, "high");
+  assert.ok(!d.laserActive);
+  d.setAltitudeMode("low");
+  const bat0 = d.currentUnit.battery;
+  for (let i = 0; i < 6; i++) d.tick(op);
+  assert.ok(d.currentUnit.battery < bat0);
+  const firstUnit = d.activeDrone;
+  assert.ok(d.swapDrone());
+  assert.notEqual(d.activeDrone, firstUnit);
+  assert.equal(d.currentUnit.status, "active");
+});
+
+test("EW jamming from an active enemy battery degrades drone signal", () => {
+  const op = new Operation({ storm: true, combined: true });
+  op.command("select", "G5");
+  op.command("start");
+  op.advance(345);
+  const site = op.storm.sites.find((s) => s.destroyed == null);
+  assert.ok(site);
+  const d = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "high" });
+  d.fly([site.x, site.z], 140);
+  d.step(2, 0);
+  d.tick(op);
+  assert.ok(d.ewStrength > 0.6);
+  assert.ok(d.signal < 0.7);
+});
+
+test("laser designation tightens artillery and rocket spread and cuts strike delay", () => {
+  const opBase = new Operation({ storm: true, combined: true });
+  const opLaser = new Operation({ storm: true, combined: true });
+  for (const op of [opBase, opLaser]) {
+    op.command("select", "G5");
+    op.command("start");
+    op.advance(345);
+  }
+  const aim = { x: 2595, z: 750, rounds: 3 };
+  assert.ok(opBase.command("artillery", "F2", aim));
+  assert.ok(opLaser.command("artillery", "F2", { ...aim, laser: true }));
+  assert.ok(opLaser.shell.at < opBase.shell.at);
+  const spread = (pts) => Math.max(...pts.map((p) => Math.hypot(p.x - aim.x, p.z - aim.z)));
+  assert.ok(spread(opLaser.shell.points) < spread(opBase.shell.points) * 0.7);
+
+  assert.ok(opBase.command("rockets", "F2", { x: 2595, z: 750 }));
+  assert.ok(opLaser.command("rockets", "F2", { x: 2595, z: 750, laser: true }));
+  assert.ok(opLaser.rockets.at < opBase.rockets.at);
+  assert.ok(spread(opLaser.rockets.points) < spread(opBase.rockets.points) * 0.7);
+});
+
+test("perspective optics resolve Helmet Cam, APC Thermal, OP Mast, FPV Nose-Cam and PiP", () => {
+  const op = new Operation({ storm: true, combined: true });
+  op.command("select", "G5");
+  op.command("start");
+  op.advance(352);
+  op.command("select", "F2");
+  const field = groundFor(op.impacts);
+  field.refresh();
+  const drone = new Drone({}, { orbitGround: true, tactical: true });
+  drone.resize(1280, 720);
+  const groups = columns(op);
+  const optics = new OpticsController();
+
+  // Helmet Cam
+  optics.setMode("helmet");
+  const hc = optics.resolve(op, drone, groups, field, 10, "en");
+  assert.ok(hc && hc.persp && hc.view.persp);
+  assert.equal(hc.meta.mode, "helmet");
+  assert.ok(hc.excludeTrooperId != null);
+  const [sx, sy] = hc.screen(hc.x, hc.z);
+  assert.ok(sx > 0 && sx < 1280 && sy > 0 && sy < 720);
+  const hit = rayGround(hc.view, field.height, 0, -0.2);
+  assert.ok(hit && Number.isFinite(hit[0]) && Number.isFinite(hit[1]));
+  assert.ok(inFrame(hc.view, { x: hc.x, z: hc.z }, field.height(hc.x, hc.z)));
+
+  // APC Thermal
+  optics.setMode("vehicle");
+  const vc = optics.resolve(op, drone, groups, field, 10, "en");
+  assert.ok(vc && vc.persp && vc.thermalPalette === 1);
+  assert.equal(vc.meta.mode, "vehicle");
+  assert.equal(optics.cyclePalette(), 2);
+
+  // OP Mast
+  optics.setMode("op");
+  const oc = optics.resolve(op, drone, groups, field, 10, "en");
+  assert.ok(oc && oc.persp && oc.ewStrength === 0);
+  assert.equal(oc.meta.mode, "op");
+
+  // FPV Live + PiP auto-switch
+  optics.setMode("drone");
+  const pipBefore = optics.resolvePiP(op, drone, groups, field, 10, "en");
+  assert.ok(pipBefore && pipBefore.persp);
+  assert.ok(op.command("fpv", "F2", { x: 2595, z: 750 }));
+  const pipFpv = optics.resolvePiP(op, drone, groups, field, 10, "en");
+  assert.ok(pipFpv && pipFpv.meta.mode === "fpv");
+  optics.setMode("fpv");
+  const fc = optics.resolve(op, drone, groups, field, 10, "en");
+  assert.ok(fc && fc.persp && fc.meta.mode === "fpv");
+  const b = basisFromForward([1, 0, 0]);
+  assert.ok(Math.abs(b[6] + 1) < 1e-6);
+  const behind = project(fc.view, [
+    fc.view.eye[0] + fc.view.basis[6] * 5,
+    fc.view.eye[1] + fc.view.basis[7] * 5,
+    fc.view.eye[2] + fc.view.basis[8] * 5,
+  ]);
+  assert.ok(behind[0] > 9000);
 });

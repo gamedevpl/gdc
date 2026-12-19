@@ -223,7 +223,7 @@ export function movement(op) {
           if (g.to !== "F2") return false;
           const q = [u, 0, v];
           wallContact(q, [prev.x, 0, prev.z], 0.22);
-          return q[0] !== u && field.impacts.every((hit) => hit.points.every((p) => hypot(p.x - u, p.z - v) > 5));
+          return q[0] !== u && !field.hasImpactNear(u, v, 5);
         };
         if (
           ((!m.halt && !m.yielding) || g.back) &&

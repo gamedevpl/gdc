@@ -3,36 +3,78 @@ import { batch } from "./primitives.js";
 import { mulberry32 } from "./gl-utils.js";
 const { cos, sin, atan2, hypot, sqrt, min, max } = Math;
 
-export function blastDamage(trees, impacts) {
-  const fallen = [];
+const crownCache = new WeakMap();
+const treeBinsCache = new WeakMap();
+
+function getTreeBins(trees) {
+  let cached = treeBinsCache.get(trees);
+  if (cached) return cached;
   const bins = new Map(),
     key = (x, z) => Math.floor(x / 32) + 65536 * Math.floor(z / 32);
+  for (let i = 0; i < trees.length; i++) {
+    const t = trees[i];
+    const k = key(t[0], t[2]);
+    let list = bins.get(k);
+    if (!list) bins.set(k, (list = []));
+    list.push(i);
+  }
+  cached = bins;
+  treeBinsCache.set(trees, cached);
+  return cached;
+}
+
+export function blastDamage(trees, impacts) {
+  const fallen = [];
+  const fallenIndex = new Set();
+  const key = (x, z) => Math.floor(x / 32) + 65536 * Math.floor(z / 32);
+  const treeBins = getTreeBins(trees);
+  const hitBins = new Map();
   for (const hit of impacts)
     for (const p of hit.points)
       for (const dx of [-10, 10])
         for (const dz of [-10, 10]) {
           const k = key(p.x + dx, p.z + dz);
-          if (!bins.has(k)) bins.set(k, []);
-          const bin = bins.get(k);
+          if (!treeBins.has(k)) continue;
+          let bin = hitBins.get(k);
+          if (!bin) hitBins.set(k, (bin = []));
           if (bin.at(-1) !== hit) bin.push(hit);
         }
-  const standing = trees.filter((tree) => {
+  if (!hitBins.size) return { standing: trees, fallen };
+  const candidateIdx = [];
+  for (const k of hitBins.keys()) {
+    const idxs = treeBins.get(k);
+    if (idxs) for (let i = 0; i < idxs.length; i++) candidateIdx.push(idxs[i]);
+  }
+  candidateIdx.sort((a, b) => a - b);
+  for (let ci = 0; ci < candidateIdx.length; ci++) {
+    const idx = candidateIdx[ci];
+    const tree = trees[idx];
     const [x, y, z, h] = tree;
-    const nearby = bins.get(key(x, z));
-    if (!nearby) return true;
-    for (const { points, time } of nearby)
+    const nearby = hitBins.get(key(x, z));
+    if (!nearby) continue;
+    let felled = false;
+    for (const { points, time } of nearby) {
       for (const p of points) {
         if (Math.abs(x - p.x) > 10) continue;
         const d = hypot(x - p.x, z - p.z);
         if (d > 10 - 0.14 * h) continue;
         const angle = atan2(z - p.z, x - p.x) + 0.15 * sin(z + x);
-        const crown = batch();
-        pine(crown.add, mulberry32((x * 313 + z * 681) | 0), () => y, x, z, h);
-        fallen.push({ tree, crown: crown.data, angle, start: time + d * 0.031 });
-        return false;
+        let crownData = crownCache.get(tree);
+        if (!crownData) {
+          const crown = batch();
+          pine(crown.add, mulberry32((x * 313 + z * 681) | 0), () => y, x, z, h);
+          crownData = crown.data;
+          crownCache.set(tree, crownData);
+        }
+        fallen.push({ tree, crown: crownData, angle, start: time + d * 0.031 });
+        fallenIndex.add(idx);
+        felled = true;
+        break;
       }
-    return true;
-  });
+      if (felled) break;
+    }
+  }
+  const standing = fallenIndex.size ? trees.filter((_, i) => !fallenIndex.has(i)) : trees;
   return { standing, fallen };
 }
 

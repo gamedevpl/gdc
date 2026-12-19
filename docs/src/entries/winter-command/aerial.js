@@ -47,8 +47,8 @@ flat in vec4 vMat;
 uniform sampler2D uGround;
 uniform sampler2DShadow uShadow;
 uniform mat3 uSun;
-uniform vec3 uCenter;
-uniform float uSpan,uShadowRange,uTime;
+uniform vec3 uCenter,uEye;
+uniform float uSpan,uShadowRange,uTime,uPersp;
 uniform float uThermal,uMoving,uCombined;
 uniform vec4 uRoad[8];
 ${GLAZING}
@@ -284,18 +284,31 @@ void main(){
     emit+=vec3(1.,.415,.116)*light.w*bounce/(1.3+dot(d,d));
  }
  rgb+=emit;
- rgb=mix(rgb,vec3(.66,.73,.79),smoothstep(80.,2900.,length(p-uCenter))*.22);
+ float fogDist=uPersp>.5 ? length(p-uEye) : length(p-uCenter);
+ float fogAmt=uPersp>.5 ? smoothstep(55.,840.,fogDist)*.76 : smoothstep(80.,2900.,fogDist)*.22;
+ rgb=mix(rgb,vec3(.69,.76,.82),fogAmt);
  vec2 border=abs(xz-vec2(3000.,2000.))-vec2(2950.,1980.);
  float haze=smoothstep(100.,1800.,max(border.x,border.y));
  float mist=noise(xz*.0023+uTime*.012)+.5*noise(xz*.008);
  rgb=mix(rgb,vec3(.57,.65,.71)+.11*mist,haze);
  if(uThermal>.5){
-   float base=dot(rgb,vec3(.21,.72,.07));
+   float luma=dot(rgb,vec3(.21,.72,.07));
    float heat=max(max(emit.r,emit.g),emit.b);
-   float value=.06+.31*base+heat;
+   float value=.06+.31*luma+heat;
    if(uMoving>.5 && (kind==0.||kind==1.||kind==6.||kind==12.||kind==15.||kind==2.||kind==9.))
-     value+=.53;
-   rgb=vec3(.84,.96,1.)*value+smoothstep(.68,1.,value)*vec3(.16,.04,0.);
+     value+=.56;
+   if(uThermal>2.5){
+     // Phosphor NVG green
+     float nv=clamp(.12+.95*luma+heat*1.6+(uMoving>.5?.14:0.),0.,1.6);
+     rgb=vec3(.14,.92,.29)*nv+smoothstep(.85,1.4,nv)*vec3(.6,.95,.6);
+   }else if(uThermal>1.5){
+     // FLIR Black-Hot
+     float inv=clamp(1.-value*.92,.04,.96);
+     rgb=vec3(.88,.93,.96)*inv;
+   }else{
+     // FLIR White-Hot
+     rgb=vec3(.84,.96,1.)*value+smoothstep(.68,1.,value)*vec3(.16,.04,0.);
+   }
  }
  color=vec4(rgb,1.);
 }`;
@@ -304,7 +317,9 @@ precision highp float;
 in vec2 vUv;
 uniform sampler2D uImage;
 uniform highp sampler2D uDepth;
-uniform float uMetres;
+uniform float uMetres,uPersp,uOpticMode,uEw;
+uniform mat3 uBasis,uSun;
+uniform vec2 uFov;
 uniform vec2 uPx;
 ${CONTACT("24000.")}
 uniform vec2 pixel;
@@ -312,20 +327,78 @@ uniform float time,signal,optical;
 uniform vec3 uWeather;
 out vec4 color;
 float grain(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
+float h2(vec2 p){
+ vec3 t=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
+ t+=dot(t,t.yzx+33.33);
+ return fract((t.x+t.y)*t.z);
+}
+float n2(vec2 p){
+ vec2 a=floor(p),b=fract(p);b=b*b*(3.-2.*b);
+ return mix(mix(h2(a),h2(a+vec2(1,0)),b.x),mix(h2(a+vec2(0,1)),h2(a+1.),b.x),b.y);
+}
+vec3 winterSky(vec2 uv){
+ vec2 ndc=uv*2.-1.;
+ vec3 ray=normalize(uBasis*vec3(ndc/max(vec2(.1),uFov),-1.));
+ float up=clamp(ray.y,-.12,1.);
+ vec3 horiz=vec3(.70,.77,.83);
+ vec3 zenith=vec3(.34,.45,.57);
+ vec3 sky=mix(horiz,zenith,pow(max(0.,up),.58));
+ if(ray.y>.01){
+   vec2 cuv=ray.xz/(ray.y+.18)*.32+vec2(time*.007,time*.002);
+   float c1=n2(cuv*3.2)+.5*n2(cuv*7.8)+.25*n2(cuv*16.);
+   float deck=smoothstep(.68,1.45,c1)*smoothstep(.01,.24,ray.y);
+   sky=mix(sky,vec3(.82,.87,.91),deck*.58);
+ }
+ float sunDot=max(0.,dot(ray,normalize(uSun[2])));
+ sky+=vec3(1.,.89,.72)*(pow(sunDot,18.)*.22+pow(sunDot,140.)*.48);
+ if(uWeather.z>.5){
+   if(uWeather.z>2.5) sky=vec3(.07,.28,.12)*(dot(sky,vec3(.3,.5,.2))+.2);
+   else if(uWeather.z>1.5) sky=vec3(.78,.83,.86);
+   else sky=vec3(.10,.13,.16);
+ }
+ return sky;
+}
 void main(){
  float g=grain(gl_FragCoord.xy+floor(time*17.));
  float line=grain(vec2(floor(gl_FragCoord.y/5.),floor(time*20.)));
- float glitch=pow(1.-signal,3.);
- vec2 uv=vUv+vec2(.038*glitch*(line-.5)*step(.81,line),0.);
+ float ewBand=uEw>0.01 ? step(.72-uEw*.35,grain(vec2(floor(gl_FragCoord.y/3.),floor(time*28.))))*uEw : 0.;
+ float glitch=pow(1.-signal,3.)+ewBand*.42;
+ vec2 baseUv=vUv;
+ // Subtle wide-angle GoPro / FPV barrel warp for helmet & FPV feeds
+ if(uPersp>.5 && (uOpticMode==1. || uOpticMode==3.)){
+   vec2 d=baseUv-.5;
+   float r2=dot(d,d);
+   float k=uOpticMode==3. ? .13 : .085;
+   baseUv=.5+d*(1.+k*r2);
+ }
+ vec2 uv=clamp(baseUv+vec2((.038*glitch+.028*ewBand)*(line-.5)*step(.76,line),0.),vec2(.001),vec2(.999));
+ float depthRaw=texture(uDepth,uv).r;
  vec3 a=texture(uImage,uv).rgb;
- vec3 b=texture(uImage,uv+vec2(pixel.x,0)).rgb;
- vec3 c=texture(uImage,uv+vec2(0,pixel.y)).rgb;
- vec3 d=texture(uImage,uv-pixel).rgb;
- float contrast=length(b+c-d-a);
- vec3 rgb=mix(a,(a+b+c+d)*.25,smoothstep(.12,.75,contrast)*.58);
- float detail=1.-smoothstep(.08,.31,uMetres);
+ vec3 rgb=a;
+ if(uPersp>.5 && depthRaw>=.99992){
+   rgb=winterSky(uv);
+ }else{
+   vec3 b=texture(uImage,uv+vec2(pixel.x,0)).rgb;
+   vec3 c=texture(uImage,uv+vec2(0,pixel.y)).rgb;
+   vec3 d=texture(uImage,uv-pixel).rgb;
+   float contrast=length(b+c-d-a);
+   rgb=mix(a,(a+b+c+d)*.25,smoothstep(.12,.75,contrast)*.58);
+ }
+ if(uPersp>.5 && uOpticMode==1.){
+   // Mild edge chromatic aberration on helmet cam lens
+   vec2 off=(uv-.5)*.0032;
+   rgb.r=mix(rgb.r,texture(uImage,clamp(uv+off,vec2(.001),vec2(.999))).r,.55);
+   rgb.b=mix(rgb.b,texture(uImage,clamp(uv-off,vec2(.001),vec2(.999))).b,.55);
+ }
+ if(uPersp>.5 && uOpticMode==3.){
+   // Analog FPV chroma bleed & rolling scanlines
+   float scan=.91+.09*sin(gl_FragCoord.y*1.9+time*18.);
+   rgb.r=texture(uImage,clamp(uv+vec2(pixel.x*2.4,0.),vec2(.001),vec2(.999))).r;
+   rgb*=scan;
+ }
+ float detail=uPersp>.5 ? 0. : 1.-smoothstep(.08,.31,uMetres);
  if(detail>0.){
-   float z=(.5-texture(uDepth,uv).r)*24000.;
+   float z=(.5-depthRaw)*24000.;
    float focus=abs((uv.y-.51)*1.1-z*.29/max(8.,uMetres/pixel.y));
    float blur=smoothstep(.24,.91,focus)*detail;
    float occ=contact(z)*detail*(1.-.84*blur);
@@ -343,14 +416,16 @@ void main(){
 
  vec2 p=uv-.5;
  rgb=(rgb-.42)*1.115+.42;
- rgb*=1.-.51*dot(p,p);
- rgb+=vec3(.002,.003,.001)+(g-.5)*(.019+.34*glitch);
+ float vig=uPersp>.5 ? (uOpticMode==2. ? .92 : .72) : .51;
+ rgb*=1.-vig*dot(p,p);
+ float noiseAmt=.019+.34*glitch+(uOpticMode==3. ? .055 : uOpticMode==2. ? .026 : 0.)+ewBand*.24;
+ rgb+=vec3(.002,.003,.001)+(g-.5)*noiseAmt;
  // Long-lens contrast loss and a small sensor footprint. Keep HUD sharp.
- if(optical>0.){
+ if(optical>0. && uPersp<.5){
    vec3 low=vec3(0.);
    for(int i=0;i<6;i++){
-     float a=1.0472*float(i);
-     low+=texture(uImage,uv+vec2(cos(a),sin(a))*pixel*(1.+optical*1.35)).rgb;
+     float ang=1.0472*float(i);
+     low+=texture(uImage,uv+vec2(cos(ang),sin(ang))*pixel*(1.+optical*1.35)).rgb;
    }
    rgb=mix(rgb,low/6.,optical*.16);
    rgb=mix(rgb,vec3(.69,.75,.80),optical*.043)+(g-.5)*optical*.032;
@@ -359,7 +434,7 @@ void main(){
    rgb*=mix(vec3(.44,.55,.77),vec3(1.),uWeather.y);
    rgb+=max(vec3(0.),rgb-.52)*.36*(1.-uWeather.y);
  }
- float storm=uWeather.x*(1.-smoothstep(.45,1.3,uMetres));
+ float storm=uWeather.x*(uPersp>.5 ? 1. : 1.-smoothstep(.45,1.3,uMetres));
  if(storm>.001){
    rgb=mix(rgb,vec3(.78,.83,.88),.17*storm);
    for(int i=0;i<3;i++){
@@ -427,30 +502,36 @@ function rimDetails(group, cam, craters, floor, range) {
 function details(trees, cam, craters, floor) {
   const { sin, cos } = Math;
   const group = batch();
-  const bucket = { span: Math.ceil(cam.span / 10) * 10, ratio: cam.ratio, pitch: Math.floor(cam.pitch * 16) / 16 };
-  const range = footprint(bucket, 185, 20) + 84;
+  const bucket = {
+    span: Math.ceil(cam.span / 10) * 10,
+    ratio: cam.ratio,
+    pitch: Math.floor(cam.pitch * 16) / 16,
+    persp: !!cam.persp,
+    view: cam.view,
+  };
+  const range = cam.persp ? 380 : footprint(bucket, 185, 20) + 84;
   if (cam.span < 193) rimDetails(group, cam, craters, floor, range);
   const view = cam.view;
   for (const [x, y, z, h] of trees) {
     const d = Math.hypot(x - cam.x, z - cam.z);
     if (d > range) continue;
-    const pad = 64 + 2.4 * h + 0.19 * d + 0.063 * Math.abs(y - view.center[1]);
+    const pad = cam.persp ? 18 + h * 1.6 : 64 + 2.4 * h + 0.19 * d + 0.063 * Math.abs(y - view.center[1]);
     if (!visible(view, { x, z }, y + h * 0.5, pad)) continue;
-    // Orthographic scale is independent of the distance to the reticle.
-    const pixels = (h * Math.min(960, cam.height)) / bucket.span;
-    // Vary the transition per tree. The final band uses exactly the
-    // same crown and snow cap as the cached overview.
+    // Distance-based LOD in perspective mode; span-based in orthographic mode.
+    const dEye = cam.persp ? Math.max(14, Math.hypot(x - view.eye[0], z - view.eye[2])) : bucket.span;
+    const effSpan = cam.persp ? dEye * 1.15 : bucket.span;
+    const pixels = (h * Math.min(960, cam.height)) / effSpan;
     const blend = 0.5 + 0.5 * sin(x * 31 + z * 13);
-    if (bucket.span >= 310 + blend * 95) {
+    if (effSpan >= 310 + blend * 95) {
       distantPine(group, x, y, z, h);
       continue;
     }
-    if (pixels > 60 + blend * 23 && bucket.span < 166 + blend * 54) {
+    if (pixels > 60 + blend * 23 && effSpan < 166 + blend * 54) {
       pine(group.add, mulberry32((x * 313 + z * 681) | 0), () => y, x, z, h);
       group.add("cone", x, y + h * 0.54, z, h * 0.23, h * 0.74, h * 0.25, 0x243b36);
       continue;
     }
-    if (pixels > 21 + blend * 7 && bucket.span < 248 + blend * 78) {
+    if (pixels > 21 + blend * 7 && effSpan < 248 + blend * 78) {
       group.add("cone", x, y + h * 0.54, z, h * 0.39, h * 0.91, h * 0.39, 0x293d39);
       for (let j = 0; j < 25; j++) {
         const a = j * 2.39 + z,
@@ -625,7 +706,8 @@ export function aerial(gl) {
     moving = instances(),
     forest = instances(),
     timber = instances(),
-    near = instances();
+    near = instances(),
+    pipNear = instances();
   const surfaceMesh = batch();
   surfaceMesh.add("ground", 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 21);
   ground.upload(surfaceMesh.data, gl.STATIC_DRAW);
@@ -680,8 +762,13 @@ export function aerial(gl) {
     };
   }
   const sunMap = target(sunSize, sunSize, true);
-  let frame, treeCache, lastImpact, standing, fallen, fallUntil;
+  let frame, pipFrame, treeCache, pipTreeCache, lastImpact, standing, fallen, fallUntil;
   let backdrop, cachedView, previousView;
+  function thermalValue(cam) {
+    if (cam.offline || (!cam.persp && cam.span >= 650)) return 0;
+    if (cam.thermalPalette != null) return cam.thermalPalette;
+    return cam.thermal ? 1 : 0;
+  }
   function render(w, h, cam, dynamic, time) {
     if (frame?.w !== w || frame?.h !== h) {
       backdrop?.dispose();
@@ -691,8 +778,9 @@ export function aerial(gl) {
       frame = target(w, h);
     }
     const view = cam.view,
-      range = Math.max(26, Math.hypot(...view.half) * 1.24),
-      shadowRange = Math.max(range, footprint(cam, Math.min(45, cam.span * 0.16)) * 1.13);
+      isPersp = !!view.persp,
+      range = isPersp ? 145 : Math.max(26, Math.hypot(...view.half) * 1.24),
+      shadowRange = isPersp ? 128 : Math.max(range, footprint(cam, Math.min(45, cam.span * 0.16)) * 1.13);
     const event = dynamic.impacts.at(-1) ?? null;
     const next = windowFor(cam, area);
     const change = event !== lastImpact;
@@ -718,6 +806,7 @@ export function aerial(gl) {
         fallen.some((f, i) => f.tree !== forestState.fallen[i].tree)
       ) {
         treeCache = null;
+        pipTreeCache = null;
         forestDirty = true;
       }
       ({ standing, fallen } = forestState);
@@ -743,7 +832,7 @@ export function aerial(gl) {
       world.upload(clipped(buildings, area), gl.STATIC_DRAW);
       forts.upload(clipped(defences, area), gl.STATIC_DRAW);
     }
-    if (forestDirty && cam.span >= 415) {
+    if (forestDirty && (cam.span >= 415 || isPersp)) {
       forest.upload(forestMesh(standing), gl.STATIC_DRAW);
       forestDirty = false;
     }
@@ -752,19 +841,20 @@ export function aerial(gl) {
       timber.upload(topple(fallen, dynamic.clock, height));
       if (dynamic.clock >= fallUntil) fallUntil = 0;
     }
-    const trees = cam.span < 415 ? near : forest;
+    const trees = cam.span < 415 || isPersp ? near : forest;
     if (trees === near) {
       const key = [
-        Math.round(cam.x / 22),
-        Math.round(cam.z / 22),
+        isPersp ? "P" : "O",
+        Math.round(cam.x / (isPersp ? 14 : 22)),
+        Math.round(cam.z / (isPersp ? 14 : 22)),
         Math.round(cam.view.center[1] / 20),
         Math.ceil(cam.span / 10),
-        Math.floor(cam.pitch * 16),
-        Math.round(cam.yaw * 8),
+        Math.floor(cam.pitch * (isPersp ? 6 : 16)),
+        Math.round(cam.yaw * (isPersp ? 4 : 8)),
         cam.height,
         cam.span < 193,
         cam.span < 193 ? dynamic.impacts.length : 0,
-        cam.ratio,
+        cam.ratio.toFixed(2),
       ].join("/");
       if (key !== treeCache) {
         near.upload(details(standing, cam, land.craters, groundField.height));
@@ -781,7 +871,8 @@ export function aerial(gl) {
     gl.depthMask(true);
     gl.depthFunc(gl.LESS);
     gl.clearDepth(1);
-    function scene(p, dst, axes, half, onlyMoving = false) {
+    const therm = thermalValue(cam);
+    function scene(p, dst, axes, half, onlyMoving = false, usePersp = false) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
       gl.viewport(0, 0, dst.w, dst.h);
       gl.clearColor(0.65, 0.73, 0.79, 1);
@@ -790,12 +881,16 @@ export function aerial(gl) {
       gl.uniform3fv(p.uCenter, view.center);
       gl.uniformMatrix3fv(p.uBasis, false, axes);
       gl.uniform2fv(p.uHalf, half);
+      gl.uniform1f(p.uPersp, usePersp ? 1 : 0);
+      gl.uniform3fv(p.uEye, view.eye ?? view.center);
+      gl.uniform2fv(p.uFov, view.fov ?? [1, 1]);
+      gl.uniform2fv(p.uClip, view.clip ?? [0.22, 1400]);
       if (dst.color) {
         gl.uniformMatrix3fv(p.uSun, false, sun);
         gl.uniform1f(p.uSpan, range);
         gl.uniform1f(p.uShadowRange, shadowRange);
         gl.uniform1f(p.uTime, time);
-        gl.uniform1f(p.uThermal, cam.thermal && !cam.offline && cam.span < 650 ? 1 : 0);
+        gl.uniform1f(p.uThermal, therm);
         gl.uniform1f(p.uMoving, 0);
         gl.uniform1f(p.uCombined, groundField.combined ? 1 : 0);
         gl.uniform4fv(p.uRoad, nearbyRoads(cam.x, cam.z));
@@ -831,29 +926,31 @@ export function aerial(gl) {
     }
     // A stationary tactical camera can reuse the static colour and depth.
     // Vehicles, combat, snow, smoke and the command overlay remain live.
-    const mapView = cam.span >= 1200 ? [cam.x, cam.z, cam.pitch, cam.yaw, cam.span, cam.ratio].join("/") : null;
+    const mapView =
+      !isPersp && cam.span >= 1200 ? [cam.x, cam.z, cam.pitch, cam.yaw, cam.span, cam.ratio].join("/") : null;
     const cacheMap = mapView !== null && mapView === previousView && !fallUntil;
     previousView = mapView;
     if (cacheMap) {
       if (cachedView !== mapView) {
         backdrop ??= target(w, h);
-        scene(shadow, sunMap, sun, [shadowRange, shadowRange]);
-        scene(field, backdrop, view.basis, view.half);
+        scene(shadow, sunMap, sun, [shadowRange, shadowRange], false, false);
+        scene(field, backdrop, view.basis, view.half, false, false);
         cachedView = mapView;
       }
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, backdrop.fbo);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame.fbo);
       gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-      scene(field, frame, view.basis, view.half, true);
+      scene(field, frame, view.basis, view.half, true, false);
     } else {
       cachedView = null;
-      scene(shadow, sunMap, sun, [shadowRange, shadowRange]);
-      scene(field, frame, view.basis, view.half);
+      scene(shadow, sunMap, sun, [shadowRange, shadowRange], false, false);
+      scene(field, frame, view.basis, view.half, false, isPersp);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame.haze);
     gl.disable(gl.DEPTH_TEST);
     drawPlumes(view, dynamic.sprites, dynamic.clock, frame.depth);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
     gl.bindVertexArray(null);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(post.program);
@@ -865,12 +962,13 @@ export function aerial(gl) {
     gl.uniform2f(post.uPx, 1 / w, 1 / h);
     gl.uniform2f(post.pixel, 1 / w, 1 / h);
     gl.uniform1f(post.time, dynamic.snow ? dynamic.clock : time);
-    gl.uniform3f(
-      post.uWeather,
-      dynamic.snow ?? 0,
-      dynamic.light ?? 1,
-      cam.thermal && !cam.offline && cam.span < 650 ? 1 : 0,
-    );
+    gl.uniform1f(post.uPersp, isPersp ? 1 : 0);
+    gl.uniformMatrix3fv(post.uBasis, false, view.basis);
+    gl.uniformMatrix3fv(post.uSun, false, sun);
+    gl.uniform2fv(post.uFov, view.fov ?? [1, 1]);
+    gl.uniform1f(post.uOpticMode, view.opticMode ?? 0);
+    gl.uniform1f(post.uEw, cam.ewStrength ?? 0);
+    gl.uniform3f(post.uWeather, dynamic.snow ?? 0, dynamic.light ?? 1, therm);
     gl.uniform1f(post.signal, cam.signal);
     gl.uniform1f(post.optical, Math.min(1, Math.log2(cam.magnification) / 4));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -880,11 +978,141 @@ export function aerial(gl) {
     bind(1, null);
     bind(0, null);
   }
+  function renderPiP(targetCanvas, pipCam, dynamic, time) {
+    if (!targetCanvas || !pipCam?.view || !standing || !area) return;
+    const pw = targetCanvas.width,
+      ph = targetCanvas.height;
+    if (pw < 32 || ph < 32 || gl.canvas.width < pw || gl.canvas.height < ph) return;
+    if (pipFrame?.w !== pw || pipFrame?.h !== ph) {
+      pipFrame?.dispose();
+      pipFrame = target(pw, ph);
+    }
+    const view = pipCam.view,
+      isPersp = !!view.persp,
+      groundField = groundFor(dynamic.impacts);
+    const pKey = [
+      Math.round(pipCam.x / 18),
+      Math.round(pipCam.z / 18),
+      Math.round(pipCam.yaw * 3),
+      dynamic.impacts.length,
+    ].join("/");
+    if (pKey !== pipTreeCache) {
+      pipNear.upload(details(standing, pipCam, land.craters, groundField.height));
+      pipTreeCache = pKey;
+    }
+    const marks = dynamic.marks.slice();
+    while (marks.length < 48) marks.push(-9000, -9000, 1);
+    moving.upload(dynamic.mesh);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
+    gl.clearDepth(1);
+    const therm = thermalValue(pipCam);
+    // Light shadow pass for PiP focus
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sunMap.fbo);
+    gl.viewport(0, 0, sunMap.w, sunMap.h);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(shadow.program);
+    gl.uniform3fv(shadow.uCenter, view.center);
+    gl.uniformMatrix3fv(shadow.uBasis, false, sun);
+    gl.uniform2fv(shadow.uHalf, [110, 110]);
+    gl.uniform1f(shadow.uPersp, 0);
+    gl.uniform3fv(shadow.uEye, view.center);
+    gl.uniform2fv(shadow.uFov, [1, 1]);
+    gl.uniform2fv(shadow.uClip, [0.22, 1400]);
+    world.draw();
+    forts.draw();
+    pipNear.draw();
+    moving.draw();
+    // Color pass into 320x180 pipFrame
+    gl.bindFramebuffer(gl.FRAMEBUFFER, pipFrame.fbo);
+    gl.viewport(0, 0, pw, ph);
+    gl.clearColor(0.65, 0.73, 0.79, 1);
+    gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+    gl.useProgram(field.program);
+    gl.uniform3fv(field.uCenter, view.center);
+    gl.uniformMatrix3fv(field.uBasis, false, view.basis);
+    gl.uniform2fv(field.uHalf, view.half);
+    gl.uniform1f(field.uPersp, isPersp ? 1 : 0);
+    gl.uniform3fv(field.uEye, view.eye ?? view.center);
+    gl.uniform2fv(field.uFov, view.fov ?? [1, 1]);
+    gl.uniform2fv(field.uClip, view.clip ?? [0.22, 1200]);
+    gl.uniformMatrix3fv(field.uSun, false, sun);
+    gl.uniform1f(field.uSpan, 130);
+    gl.uniform1f(field.uShadowRange, 110);
+    gl.uniform1f(field.uTime, time);
+    gl.uniform1f(field.uThermal, therm);
+    gl.uniform1f(field.uMoving, 0);
+    gl.uniform1f(field.uCombined, groundField.combined ? 1 : 0);
+    gl.uniform4fv(field.uRoad, nearbyRoads(pipCam.x, pipCam.z));
+    bind(0, texture);
+    gl.uniform1i(field.uGround, 0);
+    bind(1, sunMap.depth);
+    gl.uniform1i(field.uShadow, 1);
+    gl.uniform1f(field.uMetres, pipCam.span / ph);
+    gl.uniform4fv(field.uHull, dynamic.hulls);
+    gl.uniform1fv(field.uDeck, dynamic.decks);
+    gl.uniform3fv(field.uMark, marks);
+    gl.uniform1i(field.uMarkCount, dynamic.marks.length / 3);
+    gl.uniform1i(field.uHullCount, dynamic.hullCount);
+    gl.uniform4fv(field.uSmoke, dynamic.shadows);
+    gl.uniform4fv(field.uFlash, dynamic.lights);
+    bind(2, grain);
+    gl.uniform1i(field.uNoise, 2);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_3D, volume);
+    gl.uniform1i(field.uVolume, 3);
+    prints.bind(pipCam, field, dynamic);
+    ground.draw();
+    world.draw();
+    forts.draw();
+    ruins.draw();
+    pipNear.draw();
+    timber.draw();
+    gl.uniform1f(field.uMoving, 1);
+    moving.draw();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, pipFrame.haze);
+    gl.disable(gl.DEPTH_TEST);
+    drawPlumes(view, dynamic.sprites, dynamic.clock, pipFrame.depth);
+    // Post-process into bottom-left pw x ph corner of main gl.canvas, then GPU-blit to PiP canvas!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, pw, ph);
+    gl.viewport(0, 0, pw, ph);
+    gl.bindVertexArray(null);
+    gl.useProgram(post.program);
+    bind(0, pipFrame.color);
+    gl.uniform1i(post.uImage, 0);
+    bind(1, pipFrame.depth);
+    gl.uniform1i(post.uDepth, 1);
+    gl.uniform1f(post.uMetres, pipCam.span / ph);
+    gl.uniform2f(post.uPx, 1 / pw, 1 / ph);
+    gl.uniform2f(post.pixel, 1 / pw, 1 / ph);
+    gl.uniform1f(post.time, dynamic.snow ? dynamic.clock : time);
+    gl.uniform1f(post.uPersp, isPersp ? 1 : 0);
+    gl.uniformMatrix3fv(post.uBasis, false, view.basis);
+    gl.uniformMatrix3fv(post.uSun, false, sun);
+    gl.uniform2fv(post.uFov, view.fov ?? [1, 1]);
+    gl.uniform1f(post.uOpticMode, view.opticMode ?? 0);
+    gl.uniform1f(post.uEw, pipCam.ewStrength ?? 0);
+    gl.uniform3f(post.uWeather, dynamic.snow ?? 0, dynamic.light ?? 1, therm);
+    gl.uniform1f(post.signal, pipCam.signal);
+    gl.uniform1f(post.optical, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disable(gl.SCISSOR_TEST);
+    const ctx2d = targetCanvas.getContext("2d");
+    if (ctx2d) ctx2d.drawImage(gl.canvas, 0, gl.canvas.height - ph, pw, ph, 0, 0, pw, ph);
+  }
   return {
     render,
+    renderPiP,
     smoke: land.smoke,
     dispose() {
       frame?.dispose();
+      pipFrame?.dispose();
       backdrop?.dispose();
       sunMap.dispose();
       prints.dispose();

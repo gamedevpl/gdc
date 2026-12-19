@@ -7,9 +7,18 @@ const { sin, cos, min, max, exp, PI } = Math,
   tau = 2 * PI;
 export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = height, trails = []) {
   const sprites = [];
-  const { basis, half, center } = cam.view;
+  const view = cam.view;
+  const { basis, half, center } = view;
   function puff(x, y, z, r, kind, opacity, heat, angle, seed, stage) {
     if (opacity <= 0.003 || r <= 0 || (kind === 3 && cam.span > 330)) return;
+    if (view.persp) {
+      if (!visible(view, { x, z }, y, r)) return;
+      const e = view.eye;
+      const depth = (x - e[0]) * basis[6] + (y - e[1]) * basis[7] + (z - e[2]) * basis[8];
+      if (-depth < (view.clip?.[0] ?? 0.2) + r * 0.25) return;
+      sprites.push([x, y, z, r, kind, opacity, heat, angle, seed, stage, depth]);
+      return;
+    }
     if (
       Math.abs((x - center[0]) * basis[0] + (z - center[2]) * basis[2]) > half[0] + r ||
       Math.abs((x - center[0]) * basis[3] + (y - center[1]) * basis[4] + (z - center[2]) * basis[5]) > half[1] + r
@@ -313,6 +322,10 @@ export function plumePass(gl, keep, program, bind, noise, volume) {
     gl.uniform3fv(program.uCenter, view.center);
     gl.uniformMatrix3fv(program.uBasis, false, view.basis);
     gl.uniform2fv(program.uHalf, view.half);
+    gl.uniform1f(program.uPersp, view.persp ? 1 : 0);
+    gl.uniform3fv(program.uEye, view.eye ?? view.center);
+    gl.uniform2fv(program.uFov, view.fov ?? [1, 1]);
+    gl.uniform2fv(program.uClip, view.clip ?? [0.22, 1400]);
     gl.uniform1f(program.uTime, clock);
     bind(1, depth);
     gl.uniform1i(program.uOpaque, 1);

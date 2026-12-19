@@ -153,22 +153,45 @@ export function pathTime(g, m, time) {
   const now = floor(time);
   return progress(m, now - g.arrived, time - now);
 }
+function rotateAngle(a, b, u) {
+  return u === 0 ? a : a + atan2(sin(b - a), cos(b - a)) * u;
+}
+function pathTangent(path, j, idle, back) {
+  if (j < 1 || j >= path.length) return idle;
+  const p = path[j - 1].p,
+    q = path[j].p;
+  const dx = q[0] - p[0],
+    dz = q[1] - p[1];
+  return dx * dx + dz * dz < 1e-6 ? idle : atan2(-dz, dx) + (back ? PI : 0);
+}
 export function planned(g, i, time) {
   const m = g.members?.[i];
   if (!m || g.dead.includes(i)) return null;
   const t = pathTime(g, m, time);
   if (t < 0) return null;
   const path = g.back && m.returnPath ? m.returnPath : m.path;
-  let k = t >= m.walk && !g.back && path.at(-2).end < t ? path.length - 1 : 1;
-  while (k + 1 < path.length && path[k].end < t) k++;
-  const {
-      p: [ax, az],
-      end: start,
-    } = path[k - 1],
-    {
-      p: [bx, bz],
-      end,
-    } = path[k];
+  const len = path.length;
+  let k;
+  if (t >= m.walk && !g.back && path[len - 2].end < t) {
+    k = len - 1;
+  } else {
+    let lo = 1,
+      hi = len - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (path[mid].end < t) lo = mid + 1;
+      else hi = mid;
+    }
+    k = lo;
+  }
+  const prevNode = path[k - 1],
+    currNode = path[k];
+  const ax = prevNode.p[0],
+    az = prevNode.p[1],
+    start = prevNode.end;
+  const bx = currNode.p[0],
+    bz = currNode.p[1],
+    end = currNode.end;
   const u = clamp((t - start) / max(0.001, end - start), 0, 1);
   const x = ax + (bx - ax) * u,
     z = az + (bz - az) * u;
@@ -177,31 +200,26 @@ export function planned(g, i, time) {
   const moving = !settled && !resting && (!(m.halt || m.yielding) || g.back);
   const look = m.sign > 0 ? PI : 0;
   const idle = look + 0.29 * sin(m.id * 4 + time * 0.41) + 0.29 * sin(m.id * 17);
-  const rotate = (a, b, u) => (u === 0 ? a : a + atan2(sin(b - a), cos(b - a)) * u);
-  const tangent = (j) => {
-    if (j < 1 || j >= path.length) return idle;
-    const p = path[j - 1].p,
-      q = path[j].p;
-    return distance(p, q) < 0.001 ? idle : atan2(p[1] - q[1], q[0] - p[0]) + (g.back ? PI : 0);
-  };
   // Ease through both ends of a turn, including stops, short nav steps
   // and reversing along a path. A pinned runner keeps facing the same way.
-  let dir = tangent(k);
-  if (t < start + 0.24 && k > 1) dir = rotate(tangent(k - 1), dir, smoothstep(start - 0.24, start + 0.24, t));
-  if (t > end - 0.24 && k + 1 < path.length) dir = rotate(dir, tangent(k + 1), smoothstep(end - 0.24, end + 0.24, t));
+  let dir = pathTangent(path, k, idle, g.back);
+  if (t < start + 0.24 && k > 1)
+    dir = rotateAngle(pathTangent(path, k - 1, idle, g.back), dir, smoothstep(start - 0.24, start + 0.24, t));
+  if (t > end - 0.24 && k + 1 < len)
+    dir = rotateAngle(dir, pathTangent(path, k + 1, idle, g.back), smoothstep(end - 0.24, end + 0.24, t));
   const stop = g.back ? 0 : smoothstep(m.walk - 0.27, m.walk, t);
-  dir = rotate(dir, idle, stop);
-  if (g.back && Number.isFinite(m.turnFrom)) dir = rotate(m.turnFrom, dir, smoothstep(0, 0.41, time - g.recall));
+  dir = rotateAngle(dir, idle, stop);
+  if (g.back && Number.isFinite(m.turnFrom)) dir = rotateAngle(m.turnFrom, dir, smoothstep(0, 0.41, time - g.recall));
   if (!moving && m.watch && !g.back && time - m.watch.at < 6) {
     const age = time - m.watch.at;
-    const watch = rotate(m.watch.from, m.watch.dir, smoothstep(0, 0.68, age));
-    dir = rotate(dir, watch, 1 - smoothstep(4, 6, age));
+    const watch = rotateAngle(m.watch.from, m.watch.dir, smoothstep(0, 0.68, age));
+    dir = rotateAngle(dir, watch, 1 - smoothstep(4, 6, age));
   }
   const aimAge = m.aim ? time - m.aim.at : Infinity;
   const aim = !g.back && !moving && aimAge < 3.6 ? 1 - smoothstep(2.4, 3.6, aimAge) : 0;
   if (aim) {
-    const facing = rotate(m.aim.from, m.aim.dir, smoothstep(0, 0.24, aimAge));
-    dir = rotate(dir, facing, aim);
+    const facing = rotateAngle(m.aim.from, m.aim.dir, smoothstep(0, 0.24, aimAge));
+    dir = rotateAngle(dir, facing, aim);
   }
   const pace = moving ? 1 - stop : 0;
   const phase = (g.back ? 2 * m.returnFrom - t : t) * 12.7 + i + (settled ? 0.59 * sin(time * 1.75 + i) : 0);

@@ -74,6 +74,7 @@ function objects() {
   }
   return index;
 }
+const EMPTY_TILE = { walk: new Uint8Array(n * n), tops: new Float32Array(n * n), empty: true };
 const fields = new WeakMap();
 export function groundFor(impacts) {
   if (!fields.has(impacts)) fields.set(impacts, new Ground(impacts));
@@ -104,11 +105,29 @@ export class Ground {
       for (let i = this.version; i < this.impacts.length; i++)
         for (const p of this.impacts[i].points) {
           const k = tile(p.x, p.z);
-          for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) this.tiles.delete(k + x + z * 65536);
+          for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) this.tiles.delete(k + x + z * 65536);
         }
     this.version = this.impacts.length;
     this.lastKey = null;
-    this.height = surface(this.impacts.flatMap((hit) => hit.points));
+    this._smokeCache = null;
+    const allPts = [];
+    const impactBins = new Map();
+    for (let i = 0; i < this.impacts.length; i++) {
+      const pts = this.impacts[i].points;
+      for (let j = 0; j < pts.length; j++) {
+        const p = pts[j];
+        allPts.push(p);
+        for (let dx = -1; dx <= 1; dx++)
+          for (let dz = -1; dz <= 1; dz++) {
+            const bk = key(floor(p.x / size) + dx, floor(p.z / size) + dz);
+            let list = impactBins.get(bk);
+            if (!list) impactBins.set(bk, (list = []));
+            list.push(p);
+          }
+      }
+    }
+    this.impactBins = impactBins;
+    this.height = surface(allPts);
     this.damage = debris(this.impacts, this.height);
     if (this.combined) this.farmLost = [...this.damage.broken].some(isFarm);
     this.rubble = new Map();
@@ -168,8 +187,6 @@ export class Ground {
     if (cached) return (this.lastTile = cached);
     const a = floor(x / size) * size,
       b = floor(z / size) * size;
-    const walk = new Uint8Array(n * n),
-      tops = new Float32Array(n * n);
     const shapes = [...(objects().get(k) ?? [])];
     if (this.combined && !this.farmLost) {
       for (const h of this.rooms)
@@ -189,15 +206,32 @@ export class Ground {
     for (const h of this.rubble.get(k) ?? []) shapes.push(h);
     for (const h of this.wrecks)
       if (abs(h.x - a - size / 2) < size / 2 + 5 && abs(h.z - b - size / 2) < size / 2 + 5) shapes.push(h);
+    if (!shapes.length) {
+      this.lastTile = EMPTY_TILE;
+      this.tiles.set(k, EMPTY_TILE);
+      return EMPTY_TILE;
+    }
+    const walk = new Uint8Array(n * n),
+      tops = new Float32Array(n * n);
+    const localImpacts = this.impactBins?.get(k);
     for (const o of shapes) {
       if (o.house && (this.damage.broken.has(o.house) || (this.combined && isFarm(o.house)))) continue;
-      if (
-        o.radius &&
-        this.impacts.some((hit) =>
-          hit.points.some((p) => abs(p.x - o.x) < o.radius && hypot(p.x - o.x, p.z - o.z) < o.radius),
-        )
-      )
-        continue;
+      if (o.radius && localImpacts) {
+        let destroyed = false;
+        const r = o.radius,
+          r2 = r * r;
+        for (let pi = 0; pi < localImpacts.length; pi++) {
+          const p = localImpacts[pi];
+          const pdx = p.x - o.x;
+          if (abs(pdx) >= r) continue;
+          const pdz = p.z - o.z;
+          if (pdx * pdx + pdz * pdz < r2) {
+            destroyed = true;
+            break;
+          }
+        }
+        if (destroyed) continue;
+      }
       const hard =
         !(o.type === "rubble" || o.type === "log") || o.top > this.height(o.x, o.z) + (this.combined ? 0.55 : 0.36);
       const dx = o.w * abs(o.c) + o.d * abs(o.s) + 0.65,
@@ -216,7 +250,7 @@ export class Ground {
           if (outside < 0.14) tops[pos] = max(tops[pos], o.top);
         }
     }
-    const field = { walk, tops };
+    const field = { walk, tops, empty: false };
     this.lastTile = field;
     this.tiles.set(k, field);
     return field;
@@ -224,6 +258,19 @@ export class Ground {
   near(x, z) {
     const nearby = objects().get(tile(x, z)) ?? [];
     return nearby;
+  }
+  hasImpactNear(x, z, r = 5) {
+    if (this.version !== this.impacts.length) this.refresh();
+    const list = this.impactBins?.get(tile(x, z));
+    if (!list) return false;
+    const r2 = r * r;
+    for (let i = 0; i < list.length; i++) {
+      const dx = list[i].x - x;
+      if (abs(dx) > r) continue;
+      const dz = list[i].z - z;
+      if (dx * dx + dz * dz <= r2) return true;
+    }
+    return false;
   }
   blocked(x, z) {
     return this.raster(x, z).walk[cell(x, z)] === 1;

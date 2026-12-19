@@ -187,9 +187,9 @@ export function forces(op, cam, groups) {
     hulls.push(p.x, p.z, cos(p.yaw), -sin(p.yaw));
     decks.push(height(p.x, p.z));
   }
-  const scale = cam.height / cam.span;
+  const scale = cam.persp ? Math.max(14, cam.height / Math.max(14, cam.span)) : cam.height / cam.span;
   const pixels = 6.7 * scale;
-  const showTroops = scale > 0.95 || cam.span < 740;
+  const showTroops = cam.persp || scale > 0.95 || cam.span < 740;
   const view = cam.view;
   const onScreen = (a, y, pad) => visible(view, a, y, pad);
   const nearHullCount = hullPoints.slice(0, 8).reduce((n, p, i) => (onScreen(p, height(p.x, p.z), 12) ? i + 1 : n), 0);
@@ -215,6 +215,7 @@ export function forces(op, cam, groups) {
         nearest = d;
       }
       if (d > range || !onScreen(p, height(p.x, p.z), 12)) continue;
+      if (cam.excludeVehicleMotor && p.motor === cam.excludeVehicleMotor) continue;
       if (p.damage?.disabled && time - p.damage.burnAt < 77) fires.push({ ...p, at: p.damage.burnAt });
       if (!moving && age >= 0 && age < 0.7)
         shots.push({
@@ -239,6 +240,7 @@ export function forces(op, cam, groups) {
     for (let i = 0; i < g.seats; i++) {
       const a = soldier(column, i);
       if (!a) continue;
+      if (cam.excludeTrooperId != null && a.id === cam.excludeTrooperId) continue;
       const { x, base: y, z, dir, id } = a;
       if (hypot(x - cam.x, z - cam.z) > range || !onScreen(a, y, 5)) continue;
       const m = g.members[i];
@@ -257,7 +259,8 @@ export function forces(op, cam, groups) {
       }
       if (
         near &&
-        (cam.span < 88 ||
+        (cam.persp ||
+          cam.span < 88 ||
           (op.combined ? level(cam, id, scale, 5.75 + sin(id * 17) * 0.7) : scale > 6.1 + sin(id * 17) * 0.8))
       ) {
         drawTrooper(mesh, pose(a, a.shock, time), false, response(a.shock, time), a, id, null, tape(g.side));

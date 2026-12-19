@@ -24,9 +24,10 @@ export function lastImpact(job) {
 export function remaining(job, now) {
   return job.points.filter((_, i) => arrival(job, i) > now);
 }
-export function strikePattern(kind, [x, z], red) {
+export function strikePattern(kind, [x, z], red, laser = false) {
   const dir = red ? 1 : -1;
   if (kind === "fpv") return [{ x, z }];
+  const tighten = laser ? 0.58 : 1;
   if (kind === "heli")
     return [
       [0, 0],
@@ -35,16 +36,16 @@ export function strikePattern(kind, [x, z], red) {
       [37, -11],
       [13, -14],
       [-9, -9],
-    ].map(([u, v]) => ({ x: x + dir * u, z: z + v }));
+    ].map(([u, v]) => ({ x: x + dir * u * tighten, z: z + v * tighten }));
   // The battery walks an oblique line across the target, with five metres
   // of dispersion per axis. The map shows these same impact points.
   return Array.from({ length: 12 }, (_, i) => {
     // One ranging round covers the gap between the two inner rows.
-    if (i === 4) return { x: x + dir * 1.6, z: z - 1.8 };
+    if (i === 4) return { x: x + dir * 1.6 * tighten, z: z - 1.8 * tighten };
     const wing = (i % 3) - 1;
     return {
-      x: x + dir * (wing * 23 + Math.sin(i * 17) * 5),
-      z: z + (Math.floor(i / 3) - 1.5) * 21 + Math.cos(i * 41) * 5 + dir * wing * 3.6,
+      x: x + dir * (wing * 23 + Math.sin(i * 17) * 5) * tighten,
+      z: z + ((Math.floor(i / 3) - 1.5) * 21 + Math.cos(i * 41) * 5 + dir * wing * 3.6) * tighten,
     };
   });
 }

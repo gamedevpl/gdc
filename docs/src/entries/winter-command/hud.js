@@ -251,11 +251,30 @@ const words = {
     "Kliknij <b>MAPA (Home)</b> po prawej, aby oddalić widok na cały front. Kliknij <b>niebieski sektor</b>, aby wyświetlić strzałki ruchu (naprzód / flanka / odwrót). Kliknij <b>pusty sektor</b> i wybierz <b>Obrona</b> lub <b>Szturm</b>, aby wysłać tam nowy pluton. Panel <b>Odwody (3)</b> daje dodatkową piechotę, KM, czołg, ciężarówkę naprawczą (+6 pocisków), dym, miny i zakłócanie.",
     "Tap <b>MAP (Home)</b> on the right to zoom out to the full front. Tap any <b>blue sector</b> to reveal move/flank/retreat arrows. Tap an <b>empty sector</b> and choose <b>Defend</b> or <b>Assault</b> to deploy a platoon there. Open <b>Reserves (3)</b> for extra infantry, MG teams, a tank, supply/repair truck (+6 shells), smoke, mines, and air jamming.",
   ],
-  gSec4H: ["4. Kamera i sterowanie", "4. Camera & Shortcuts"],
+  gSec4H: ["4. Kamery, drony i sterowanie", "4. Feeds, Drones & Controls"],
   gSec4P: [
-    "<b>Przeciągnij</b> przesuwanie · <b>Kółko / szczypnięcie</b> zoom · <b>PPM / Q, E</b> obrót kamery · <b>P / Spacja</b> pauza (możesz planować i wydawać rozkazy na pauzie!) · <b>1× / 5× / 15×</b> tempo · <b>C</b> auto-kamera · <b>T</b> termowizja · <b>V</b> dron zwiadowczy · <b>Z</b> cofnij rozkaz.",
-    "<b>Drag</b> to pan · <b>Wheel / pinch</b> to zoom · <b>Right-drag or Q/E</b> to rotate · <b>P / Space</b> pause (you can plan and give orders while paused!) · <b>1× / 5× / 15×</b> speed · <b>C</b> auto-camera · <b>T</b> thermal view · <b>V</b> scout drone · <b>Z</b> undo order.",
+    "<b>Przeciągnij</b> przesuwanie · <b>Dwuklik</b> zbliżenie · <b>PPM / ŚPM / Shift+przeciągnij / Q,E</b> płynna orbita wokół celu · <b>H</b> pułap <b>LOW</b> (✦ laser podnosi celność artylerii i skraca dolot, ale naraża drona) vs <b>HIGH</b> (bezpieczny) · <b>U</b> zmiana drona w puli · <b>G</b> Laser Ping · <b>4/5/6/7/8</b> Dron / Kask żołnierza / Termowizja BTR / Maszt OP / FPV · <b>[ / ]</b> zmiana żołnierza lub pojazdu · <b>T</b> paleta termowizji · <b>O</b> monitor PiP · <b>X</b> WebGPU.",
+    "<b>Drag</b> to pan · <b>Double-click</b> zoom closer · <b>Right/Middle/Shift-drag or Q/E</b> smooth ground orbit · <b>H</b> toggle <b>LOW</b> (✦ laser tightens fire & cuts delay, risks rifle fire) vs <b>HIGH</b> (safe) · <b>U</b> swap fresh drone · <b>G</b> Laser Ping · <b>4/5/6/7/8</b> Drone / Helmet Cam / BTR Thermal / OP Mast / FPV · <b>[ / ]</b> cycle soldier or vehicle · <b>T</b> thermal palette · <b>O</b> PiP monitor · <b>X</b> WebGPU.",
   ],
+  feedDrone: ["DRON", "DRONE"],
+  feedHelmet: ["KASK", "HELMET"],
+  feedVehicle: ["BTR IR", "BTR IR"],
+  feedOp: ["OP", "OP"],
+  feedFpv: ["FPV", "FPV"],
+  altLow: ["LOW ✦", "LOW ✦"],
+  altHigh: ["HIGH", "HIGH"],
+  altLowTip: ["Pułap niski (H): laser koryguje artylerię (−2s, ciaśniejszy rozrzut), ryzyko ostrzału", "Low altitude (H): laser tightens artillery (−2s, tight spread), draws rifle fire"],
+  altHighTip: ["Pułap wysoki (H): bezpieczny od karabinów, wolniejsze zużycie baterii", "High altitude (H): safe from rifles, lower battery drain"],
+  swapTip: ["Zmień na świeżego drona z puli (U)", "Swap to fresh drone in fleet (U)"],
+  pingBtn: ["✦ PING", "✦ PING"],
+  pingTip: ["Laser Ping (G): kliknij cel, by zwiększyć celność artylerii/rakiet przez 18s", "Laser Ping (G): click target to guide artillery/rockets for 18s"],
+  pingHint: ["✦ Kliknij teren, aby podświetlić cel laserem (Esc anuluje)", "✦ Click ground to lase target for precision fire (Esc cancels)"],
+  ewWarn: ["⌁ WRE · PRZEŁĄCZ NA KASK/BTR/OP", "⌁ EW JAM · USE HELMET/BTR/OP"],
+  pipTitle: ["PODGLĄD NA ŻYWO", "LIVE WATCH"],
+  pipExpand: ["Powiększ na pełny ekran", "Expand to full screen"],
+  pipOpen: ["PiP", "PiP"],
+  gpuTip: ["Akceleracja optyki WebGPU (X): bloom + auto-ekspozycja + wyostrzanie FLIR", "WebGPU optical compute pass (X): bloom + auto-exposure + FLIR sharpening"],
+  exitFeed: ["← DRON", "← DRONE"],
 };
 
 const text = (el, v) => {
@@ -278,7 +297,7 @@ export function mountHud(host, dispatch) {
   root.id = "winter";
   document.querySelector("main").append(root);
   document.body.classList.add("winter-session");
-  let lang, mode, tip, hover, delay;
+  let lang, mode, tip, hover, delay, pulsedEl = null;
   const word = (id) => words[id]?.[lang === "pl" ? 0 : 1] || id;
   const find = (selector) => root.querySelector(selector);
   const btn = (id) => find(`[data-cmd="${id}"]`);
@@ -440,6 +459,40 @@ export function mountHud(host, dispatch) {
      </div>
    </section>
  </div>
+ <div class="toc-bar plate">
+   <div class="toc-feeds">
+     <button type="button" data-cmd="feed-drone" class="toc-btn"><span>${word("feedDrone")}</span><kbd>4</kbd></button>
+     <button type="button" data-cmd="feed-helmet" class="toc-btn"><span>${word("feedHelmet")}</span><kbd>5</kbd></button>
+     <button type="button" data-cmd="feed-vehicle" class="toc-btn"><span>${word("feedVehicle")}</span><kbd>6</kbd></button>
+     <button type="button" data-cmd="feed-op" class="toc-btn"><span>${word("feedOp")}</span><kbd>7</kbd></button>
+     <button type="button" data-cmd="feed-fpv" class="toc-btn fpv-feed"><span>${word("feedFpv")}</span><kbd>8</kbd></button>
+   </div>
+   <div class="toc-sub">
+     <button type="button" data-cmd="altMode" class="toc-chip alt-mode" aria-label="${word("altLowTip")}"><b></b></button>
+     <button type="button" data-cmd="swapDrone" class="toc-chip fleet-btn" aria-label="${word("swapTip")}"><b></b><i></i></button>
+     <button type="button" data-cmd="feedPrev" class="toc-chip src-nav" hidden>◀</button>
+     <span class="toc-src" hidden></span>
+     <button type="button" data-cmd="feedNext" class="toc-chip src-nav" hidden>▶</button>
+     <button type="button" data-cmd="pingMode" class="toc-chip ping-btn" aria-label="${word("pingTip")}">${word("pingBtn")}</button>
+     <button type="button" data-cmd="thermal" class="toc-chip pal-btn" hidden><b></b></button>
+     <button type="button" data-cmd="feed-drone" class="toc-chip exit-feed" hidden>${word("exitFeed")}</button>
+     <button type="button" data-cmd="toggleGpu" class="toc-chip gpu-btn" aria-label="${word("gpuTip")}" hidden>GPU</button>
+   </div>
+   <div class="toc-ew" hidden>${word("ewWarn")}</div>
+ </div>
+ <div class="wc-pip plate" hidden>
+   <div class="pip-head">
+     <span class="pip-dot"></span>
+     <strong class="pip-lbl">${word("pipTitle")}</strong>
+     <button type="button" data-cmd="cyclePip" class="pip-act" title="Cycle feed">↻</button>
+     <button type="button" data-cmd="expandPip" class="pip-act" aria-label="${word("pipExpand")}">⤢</button>
+     <button type="button" data-cmd="togglePip" class="pip-act">−</button>
+   </div>
+   <button type="button" data-cmd="expandPip" class="pip-screen" aria-label="${word("pipExpand")}">
+     <canvas class="wc-pip-cv" width="320" height="180"></canvas>
+   </button>
+ </div>
+ <button type="button" data-cmd="togglePip" class="pip-reopen plate" hidden>${word("pipOpen")} ▣</button>
  <div class="rail"></div><div class="banner" role="status" hidden></div><div class="tip" hidden></div>`;
     tip = find(".tip");
     mode = null;
@@ -512,19 +565,28 @@ export function mountHud(host, dispatch) {
       b.style.setProperty("--turn", angle + "rad");
     }
   }
+  function setPulse(el) {
+    if (pulsedEl === el) return;
+    pulsedEl?.classList.remove("coach-pulse");
+    pulsedEl = el ?? null;
+    pulsedEl?.classList.add("coach-pulse");
+  }
   function updateCoach(state) {
     const el = find(".coach");
     const c = state.coach;
     const showCoach = Boolean(c && !state.briefing && !state.help && !state.op.finished && !state.replay);
     el.hidden = !showCoach;
-    for (const p of root.querySelectorAll(".coach-pulse")) p.classList.remove("coach-pulse");
-    if (!showCoach) return;
+    if (!showCoach) {
+      setPulse(null);
+      return;
+    }
 
     const titleEl = el.querySelector(".coach-title");
     const bodyEl = el.querySelector(".coach-body");
     const goEl = el.querySelector(".coach-go");
     const { op, mode: panel, target } = state;
     el.classList.toggle("is-done", c.step === 3);
+    let nextPulse = null;
 
     if (c.step === 0) {
       text(titleEl, word("c1Title"));
@@ -533,32 +595,113 @@ export function mountHud(host, dispatch) {
         goEl.hidden = !target;
         if (target) {
           text(goEl, word("c1BtnFire"));
-          btn("send")?.classList.add("coach-pulse");
+          nextPulse = btn("send");
         }
       } else {
         text(bodyEl, word("c1Body"));
         goEl.hidden = false;
         const useRockets = op.storm && ready(op, "rockets");
         text(goEl, word(useRockets ? "c1Btn" : "c1BtnShell"));
-        (btn(useRockets ? "quick-rockets" : "gun") || btn("gun"))?.classList.add("coach-pulse");
+        nextPulse = btn(useRockets ? "quick-rockets" : "gun") || btn("gun");
       }
     } else if (c.step === 1) {
       text(titleEl, word("c2Title"));
       text(bodyEl, word("c2Body"));
       goEl.hidden = false;
       text(goEl, word("c2Btn"));
-      if (panel === "normal") btn("push")?.classList.add("coach-pulse");
+      if (panel === "normal") nextPulse = btn("push");
     } else if (c.step === 2) {
       text(titleEl, word("c3Title"));
       text(bodyEl, word("c3Body"));
       goEl.hidden = false;
       text(goEl, word("c3Btn"));
-      btn("map")?.classList.add("coach-pulse");
+      nextPulse = btn("map");
     } else {
       text(titleEl, word("cDoneTitle"));
       text(bodyEl, word("cDoneBody"));
       goEl.hidden = false;
       text(goEl, word("cDoneBtn"));
+    }
+    setPulse(nextPulse);
+  }
+  function updateToc(state) {
+    const { op, drone, optics, wgpu, pipMeta, help, briefing } = state;
+    const bar = find(".toc-bar");
+    const hideToc = briefing || help || op.finished || !!state.replay;
+    bar.hidden = hideToc;
+    const pipEl = find(".wc-pip");
+    const pipReopen = find(".pip-reopen");
+    const feedMode = optics?.mode ?? "drone";
+    const inOptic = feedMode !== "drone";
+    root.classList.toggle("in-optic", inOptic);
+    root.classList.toggle("is-ping", state.mode === "ping");
+    if (hideToc) {
+      pipEl.hidden = true;
+      pipReopen.hidden = true;
+      return;
+    }
+    for (const f of ["drone", "helmet", "vehicle", "op", "fpv"]) {
+      const b = btn("feed-" + f);
+      if (!b) continue;
+      pressed(b, feedMode === f);
+      if (f === "fpv") {
+        b.disabled = !op.fpv;
+        b.classList.toggle("is-live", !!op.fpv);
+      }
+    }
+    const isMap = !inOptic && overview(drone);
+    const altBtn = find(".alt-mode");
+    altBtn.hidden = inOptic || isMap;
+    if (!altBtn.hidden) {
+      const isLow = drone.altitudeMode === "low";
+      text(altBtn.querySelector("b"), word(isLow ? "altLow" : "altHigh"));
+      altBtn.classList.toggle("is-low", isLow);
+      label(altBtn, word(isLow ? "altLowTip" : "altHighTip"));
+    }
+    const fleetBtn = find(".fleet-btn");
+    const curUnit = drone.currentUnit;
+    fleetBtn.hidden = inOptic || !curUnit;
+    if (!fleetBtn.hidden && curUnit) {
+      const readySpare = drone.fleet.filter((u, i) => i !== drone.activeDrone && u.status === "ready" && u.battery >= 18).length;
+      const bat = Math.round(curUnit.battery);
+      text(fleetBtn.querySelector("b"), `${curUnit.name} ${bat}%`);
+      fleetBtn.classList.toggle("low-bat", bat < 25);
+      fleetBtn.style.setProperty("--bat", bat + "%");
+      fleetBtn.disabled = readySpare === 0;
+    }
+    const navs = root.querySelectorAll(".src-nav");
+    const srcEl = find(".toc-src");
+    const showNav = inOptic && feedMode !== "fpv";
+    for (const n of navs) n.hidden = !showNav;
+    srcEl.hidden = !showNav;
+    const meta = state.activeCam?.meta;
+    if (showNav && meta) {
+      text(srcEl, `${meta.channel} (${meta.index}/${meta.count})`);
+    }
+    const palBtn = find(".pal-btn");
+    palBtn.hidden = feedMode !== "vehicle";
+    if (!palBtn.hidden && meta) text(palBtn.querySelector("b"), meta.palette || "FLIR");
+    find(".exit-feed").hidden = !inOptic;
+    const pingB = btn("pingMode");
+    pressed(pingB, state.mode === "ping");
+    pingB.classList.toggle("has-lock", !!(drone.laserMark && op.time < drone.laserMark.until));
+    const gpuB = btn("toggleGpu");
+    gpuB.hidden = !wgpu?.available;
+    if (!gpuB.hidden) {
+      pressed(gpuB, !!wgpu.active);
+      gpuB.classList.toggle("is-wgpu", !!wgpu.active);
+    }
+    const ewEl = find(".toc-ew");
+    ewEl.hidden = inOptic || isMap || !(drone.ewStrength > 0.14);
+
+    // Live PiP Watch Monitor visibility (desktop >= 760px, only in Drone/Map view)
+    const canPip = !inOptic && innerWidth >= 760 && !!pipMeta;
+    const showPip = canPip && !!optics?.pipOpen;
+    pipEl.hidden = !showPip;
+    pipReopen.hidden = inOptic || innerWidth < 760 || showPip;
+    if (showPip && pipMeta) {
+      text(find(".pip-lbl"), `${pipMeta.channel} · ${pipMeta.sector}${pipMeta.mode === "fpv" ? " · FPV" : ""}`);
+      pipEl.classList.toggle("is-fpv", pipMeta.mode === "fpv");
     }
   }
   function update(state, locale) {
@@ -571,12 +714,14 @@ export function mountHud(host, dispatch) {
     if (mode !== panel) {
       hide();
       mode = panel;
-      find(".rail").className = "rail " + mode;
-      find(".rail").innerHTML = rail(mode, op);
+      find(".rail").className = "rail " + (mode === "ping" ? "normal" : mode);
+      find(".rail").innerHTML = rail(mode === "ping" ? "normal" : mode, op);
       root.classList.toggle("storm", !!op.storm);
+      root.classList.toggle("is-aim", mode === "aim");
     }
     root.classList.toggle("before-start", state.briefing);
     root.classList.toggle("watching", !!state.replay);
+    root.classList.toggle("has-debrief", !!op.combined && !!op.finished);
     if (op.combined) {
       btn("stopReplay").hidden = !state.replay;
       pressed(btn("thermal"), !!drone.thermal && !drone.offline && !overview(drone));
@@ -771,8 +916,10 @@ export function mountHud(host, dispatch) {
             : "×" + remaining(job, op.time + op.fraction).length,
       );
     }
-    find(".recalls").hidden = mode !== "normal" || op.finished || help || (!ticket && !tasks.some((k) => op[k]));
-    if (mode === "normal") {
+    const recallsHidden = mode !== "normal" || op.finished || help || (!ticket && !tasks.some((k) => op[k]));
+    find(".recalls").hidden = recallsHidden;
+    root.classList.toggle("has-recalls", !recallsHidden);
+    if (mode === "normal" || mode === "ping") {
       text(btn("inspect").querySelector("span"), selected);
       const rep = intel(drone, selected);
       text(
@@ -989,15 +1136,20 @@ export function mountHud(host, dispatch) {
         "/3";
       warn = op.phase === "lost";
     }
+    if (mode === "ping") message = word("pingHint");
     banner.hidden = !message || !!state.replay;
     banner.classList.toggle("warn", warn);
     banner.classList.toggle("end", op.finished);
     text(banner, message);
     updateCoach(state);
+    updateToc(state);
     if (!tip.hidden) show();
   }
   return {
     update,
+    getPipCanvas() {
+      return root.querySelector(".wc-pip-cv");
+    },
     remove() {
       hide();
       root.remove();

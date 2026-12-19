@@ -866,7 +866,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   height: 15px;
   color: var(--red);
 }
-#winter:has(.recalls:not([hidden])) .banner {
+#winter.has-recalls .banner {
   bottom: calc(var(--bottom) + 123px);
 }
 @media (max-width: 620px), (max-height: 500px) {
@@ -884,7 +884,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
     width: 18px;
     height: 18px;
   }
-  #winter:has(.recalls:not([hidden])) .banner {
+  #winter.has-recalls .banner {
     bottom: calc(var(--bottom) + 102px);
   }
   #winter .rail.aim button {
@@ -1061,13 +1061,13 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   #winter.storm .rail.aim hr {
     display: none;
   }
-  #winter.storm:has(.rail.aim) .banner {
+  #winter.storm.is-aim .banner {
     bottom: calc(var(--bottom) + 111px);
   }
   #winter .recalls button {
     min-width: 0;
   }
-  #winter.storm:has(.recalls:not([hidden])) .banner {
+  #winter.storm.has-recalls .banner {
     bottom: calc(var(--bottom) + 139px);
   }
 }
@@ -1403,7 +1403,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   padding: 10px 20px;
 }
 #winter.watching :is(.rail, .recalls, .directions),
-#winter:has(.debrief:not([hidden])) .rail {
+#winter.has-debrief .rail {
   display: none;
 }
 #winter .debrief {
@@ -1436,7 +1436,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 #winter .debrief small {
   font: 12px/1.2 system-ui;
 }
-#winter:has(.debrief) .banner.end {
+#winter.has-debrief .banner.end {
   top: calc(50% - 124px);
   font-size: clamp(13px, 3vw, 19px);
 }
@@ -1600,10 +1600,10 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
     padding: 8px 10px;
     gap: 8px;
   }
-  #winter:has(.recalls:not([hidden])) .coach {
+  #winter.has-recalls .coach {
     bottom: calc(var(--bottom) + 108px);
   }
-  #winter:has(.rail.aim) .coach {
+  #winter.is-aim .coach {
     bottom: calc(var(--bottom) + 114px);
   }
   #winter .coach-title {
@@ -1758,4 +1758,279 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   background: var(--ice);
   color: #0e242e;
   font: 800 13px/1 system-ui, sans-serif;
+}
+
+/* === Commander TOC Multi-Feed Observation Bar === */
+#winter .toc-bar {
+  position: absolute;
+  left: var(--edge);
+  bottom: calc(var(--bottom) + 74px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 5px 6px;
+  z-index: 6;
+  max-width: min(350px, calc(100vw - 24px));
+}
+@media (min-width: 1460px) {
+  #winter .toc-bar {
+    bottom: var(--bottom);
+  }
+}
+#winter .toc-feeds,
+#winter .toc-sub {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+#winter .toc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 4px;
+  background: #ffffff0a;
+  border: 1px solid #ffffff1a;
+  color: #cfe4ea;
+  font: 700 10.5px/1 ui-monospace, Menlo, monospace;
+  letter-spacing: 0.02em;
+}
+#winter .toc-btn kbd {
+  font-size: 9px;
+  opacity: 0.55;
+  padding: 1px 3px;
+  border-radius: 2px;
+  background: #00000044;
+}
+#winter .toc-btn:hover:not(:disabled) {
+  background: #83f4dc1c;
+  border-color: #83f4dc66;
+  color: #fff;
+}
+#winter .toc-btn[aria-pressed="true"] {
+  background: var(--ice);
+  border-color: var(--ice);
+  color: #0c2028;
+}
+#winter .toc-btn[aria-pressed="true"] kbd {
+  background: #0c202833;
+  color: #0c2028;
+  opacity: 0.85;
+}
+#winter .toc-btn.fpv-feed.is-live {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: #ffc45920;
+}
+#winter .toc-btn.fpv-feed.is-live[aria-pressed="true"] {
+  background: var(--amber);
+  color: #16140c;
+}
+#winter .toc-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #ffffff0c;
+  border: 1px solid #ffffff1e;
+  color: #d6eaef;
+  font: 700 10px/1 ui-monospace, Menlo, monospace;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#winter .toc-chip:hover:not(:disabled) {
+  background: #83f4dc20;
+  border-color: #83f4dc66;
+}
+#winter .toc-chip.alt-mode.is-low {
+  border-color: #5cf2c799;
+  color: #7dfbe0;
+  background: #5cf2c71a;
+}
+#winter .toc-chip.fleet-btn i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: var(--bat, 100%);
+  background: var(--ice);
+}
+#winter .toc-chip.fleet-btn.low-bat {
+  border-color: var(--red);
+  color: #ffb19b;
+}
+#winter .toc-chip.fleet-btn.low-bat i {
+  background: var(--red);
+}
+#winter .toc-chip.ping-btn[aria-pressed="true"],
+#winter .toc-chip.ping-btn.has-lock {
+  border-color: #5cf2c7;
+  background: #5cf2c726;
+  color: #7dfbe0;
+}
+#winter .toc-chip.gpu-btn.is-wgpu {
+  border-color: #83f4dc88;
+  color: #83f4dc;
+  background: #83f4dc1a;
+}
+#winter .toc-chip.exit-feed {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+#winter .toc-src {
+  font: 700 10.5px/1 ui-monospace, Menlo, monospace;
+  color: var(--amber);
+  padding: 0 3px;
+}
+#winter .toc-ew {
+  padding: 4px 7px;
+  border-radius: 3px;
+  background: #ff584028;
+  border: 1px solid #ff7b6288;
+  color: #ffb6a8;
+  font: 700 10px/1.2 ui-monospace, Menlo, monospace;
+  text-align: center;
+}
+
+/* === Live Picture-in-Picture Watch Monitor === */
+#winter .wc-pip {
+  position: absolute;
+  right: var(--edge);
+  bottom: calc(var(--bottom) + 74px);
+  display: flex;
+  flex-direction: column;
+  width: 224px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #83f4dc55;
+  z-index: 6;
+}
+@media (min-width: 1180px) {
+  #winter .wc-pip {
+    bottom: var(--bottom);
+  }
+}
+#winter .wc-pip.is-fpv {
+  border-color: var(--amber);
+  box-shadow: 0 0 18px #ffc45944;
+}
+#winter .pip-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  background: #07141ce6;
+  border-bottom: 1px solid #ffffff1a;
+}
+#winter .pip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff4e4e;
+  flex-shrink: 0;
+}
+#winter .pip-lbl {
+  flex: 1;
+  font: 700 10px/1.1 ui-monospace, Menlo, monospace;
+  color: var(--ice);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#winter .wc-pip.is-fpv .pip-lbl {
+  color: var(--amber);
+}
+#winter .pip-act {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 3px;
+  background: #ffffff10;
+  color: #d6eaef;
+  font: 700 11px/1 system-ui, sans-serif;
+}
+#winter .pip-act:hover {
+  background: #83f4dc33;
+  color: #fff;
+}
+#winter .pip-screen {
+  display: block;
+  width: 224px;
+  height: 126px;
+  padding: 0;
+  margin: 0;
+  background: #081218;
+  cursor: pointer;
+}
+#winter .wc-pip-cv {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#winter .pip-reopen {
+  position: absolute;
+  right: var(--edge);
+  bottom: calc(var(--bottom) + 74px);
+  height: 28px;
+  padding: 0 10px;
+  font: 700 11px/1 ui-monospace, Menlo, monospace;
+  color: var(--ice);
+  z-index: 6;
+}
+@media (min-width: 1180px) {
+  #winter .pip-reopen {
+    bottom: var(--bottom);
+  }
+}
+
+@media (max-width: 760px) {
+  #winter .toc-bar {
+    left: 50%;
+    transform: translateX(-50%);
+    top: auto;
+    bottom: calc(var(--bottom) + 64px);
+    padding: 4px 6px;
+    gap: 3px;
+    width: max-content;
+    max-width: calc(100vw - 14px);
+  }
+  #winter .toc-feeds,
+  #winter .toc-sub {
+    justify-content: center;
+  }
+  #winter .toc-btn {
+    height: 24px;
+    padding: 0 6px;
+    font-size: 10px;
+  }
+  #winter .toc-btn kbd {
+    display: none;
+  }
+  #winter .toc-chip {
+    height: 21px;
+    padding: 0 5px;
+    font-size: 9.5px;
+  }
+  #winter .recalls {
+    bottom: calc(var(--bottom) + 144px);
+  }
+  #winter .banner {
+    bottom: calc(var(--bottom) + 150px);
+  }
+  #winter.has-recalls .banner {
+    bottom: calc(var(--bottom) + 188px);
+  }
+  #winter .coach {
+    bottom: calc(var(--bottom) + 148px);
+  }
+  #winter .wc-pip,
+  #winter .pip-reopen {
+    display: none !important;
+  }
 }

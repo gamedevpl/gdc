@@ -17,8 +17,9 @@ const offsets = [
   [4, -23],
 ];
 export const onMap = ([x, z]) => Number.isFinite(x) && Number.isFinite(z) && x >= 0 && x <= 6000 && z >= 0 && z <= 4000;
-export function pattern([x, z], rounds) {
-  return offsets.slice(0, rounds).map(([dx, dz]) => ({ x: x + dx, z: z + dz }));
+export function pattern([x, z], rounds, laser = false) {
+  const k = laser ? 0.55 : 1;
+  return offsets.slice(0, rounds).map(([dx, dz]) => ({ x: x + dx * k, z: z + dz * k }));
 }
 export const canLoad = (op, rounds) =>
   op.running &&
@@ -29,9 +30,10 @@ export const canLoad = (op, rounds) =>
 export function requestFire(op, aim) {
   if (!aim || !canLoad(op, aim.rounds) || !onMap([aim.x, aim.z])) return false;
   const { x, z, rounds } = aim;
-  const at = op.time + fireDelay;
+  const laser = !!aim.laser;
+  const at = op.time + (laser ? Math.max(4, fireDelay - 3) : fireDelay);
   const key = cellAt([x, z]);
-  op.shell = { kind: "shell", key, x, z, rounds, at, points: pattern([x, z], rounds) };
+  op.shell = { kind: "shell", key, x, z, rounds, at, laser, points: pattern([x, z], rounds, laser) };
   op.gunsReady = at + rounds - 1 + reload;
   op.ammo -= rounds;
   op.event("called", key, rounds);

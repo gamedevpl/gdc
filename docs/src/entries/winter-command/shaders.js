@@ -2,9 +2,19 @@ const view = (range = "120.") => `
 uniform mat3 uBasis;
 uniform vec3 uCenter;
 uniform vec2 uHalf;
+uniform float uPersp;
+uniform vec3 uEye;
+uniform vec2 uFov;
+uniform vec2 uClip;
 vec4 project(vec3 p) {
-  vec3 q = (p-uCenter)*uBasis;
-  return vec4(q.xy/uHalf,-q.z/${range},1.);
+  if (uPersp > .5) {
+    vec3 q = (p - uEye) * uBasis;
+    float z = -q.z;
+    float n = uClip.x, f = uClip.y;
+    return vec4(q.x * uFov.x, q.y * uFov.y, (z * (f + n) - 2. * f * n) / max(.001, f - n), z);
+  }
+  vec3 q = (p - uCenter) * uBasis;
+  return vec4(q.xy / uHalf, -q.z / ${range}, 1.);
 }`;
 const split = `
 uniform vec3 uSplit;
@@ -60,7 +70,7 @@ export const MATERIAL_INPUTS = `  vec2 uv=p.xz+vec2(.31,.52)*p.y;
   float rough=.64*grain.r+.23*speck+.13*broad;
   vec3 emit=vec3(0.);
   float ao=1., sheen=0., edge=0.;
-  vec3 viewDir=uBasis[2];
+  vec3 viewDir=uPersp>.5 ? normalize(uEye-p) : uBasis[2];
 `;
 export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough;
       if(mat==0. || mat==1.){
@@ -229,6 +239,7 @@ out vec2 vCoord;
 flat out vec4 vProp;
 flat out vec2 vSeedStage;
 flat out float vRadius;
+out float vCamZ;
 ${view("12000.")}
 void main(){
   vec2 p=vec2((gl_VertexID&1)*2-1,(gl_VertexID>>1)*2-1);
@@ -236,7 +247,9 @@ void main(){
   vRadius=posRad.w;
   vProp=prop;
   vSeedStage=seedStage;
-  gl_Position=project(posRad.xyz+uBasis*vec3(p*posRad.w,0.));
+  vec3 wp=posRad.xyz+uBasis*vec3(p*posRad.w,0.);
+  vCamZ=-dot(posRad.xyz-uEye,uBasis[2]);
+  gl_Position=project(wp);
 }`;
 
 export const PUFF_FS = `#version 300 es
@@ -245,9 +258,11 @@ in vec2 vCoord;
 flat in vec4 vProp;
 flat in vec2 vSeedStage;
 flat in float vRadius;
+in float vCamZ;
 uniform highp sampler2D uOpaque;
 uniform sampler2D uNoise;
-uniform float uTime;
+uniform float uTime,uPersp;
+uniform vec2 uClip;
 uniform mat3 uBasis;
 uniform highp sampler3D uVolume;
 out vec4 outColor;
@@ -257,10 +272,17 @@ void main(){
   float kind=vProp.x, opacity=vProp.y, heat=vProp.z, a=vProp.w;
   float r=length(vCoord);
   if(r>1.) discard;
-  // In orthographic space depth differences are linear metres. Integrate
-  // only the part of a cloud in front of the solid geometry on this ray.
+  // Integrate only the part of a cloud in front of solid geometry on this ray.
   float solid=texelFetch(uOpaque,ivec2(gl_FragCoord.xy),0).r;
-  float limit=(gl_FragCoord.z-solid)*24000./vRadius;
+  float limit;
+  if(uPersp>.5){
+    if(vCamZ<uClip.x+.05) discard;
+    float ndcS=solid*2.-1.;
+    float solidZ=(2.*uClip.x*uClip.y)/max(.001,uClip.y+uClip.x-ndcS*(uClip.y-uClip.x));
+    limit=(vCamZ-solidZ)/max(.05,vRadius);
+  }else{
+    limit=(gl_FragCoord.z-solid)*24000./vRadius;
+  }
   float span=sqrt(max(0.,1.-r*r));
   if(limit>=span) discard;
   vec3 rgb;
