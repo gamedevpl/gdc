@@ -393,7 +393,7 @@ export function advancePath(op, g, key, index) {
     }
   }
   for (const e of op.fire) {
-    if (e.vehicle ? e.side !== "red" : e.id < 512) continue;
+    if (e.suppressive || (e.vehicle ? e.side !== "red" : e.id < 512)) continue;
     if (hypot(e.from[0] - car.x, e.from[2] - car.z) > 900) continue;
     avoid(e.from[0], e.from[2], 115);
     for (const t of [0.33, 0.66, 0.9])

@@ -20,6 +20,7 @@ import { canLoad, loads } from "./battery.js";
 import { mountHud } from "./hud.js";
 import { createWinterAudio } from "./audio.js";
 import { OpticsController } from "./optics.js";
+import { drawOverwatchOverlay, drawTacticalMinimap } from "./pip-overlay.js";
 import { createWebGpuOptics } from "./wgpu-optics.js";
 import { buildHighlights, RadioChatter, ClipRecorder } from "./cinema.js";
 
@@ -30,7 +31,8 @@ export function createEntry(gl, host) {
   const radio = new RadioChatter();
   const state = {};
   let world, hud, controller, previous, time, lastBlast, style, wgpuOptics, recorder;
-  let pipTick = 0;
+  let pipTick = 0,
+    lastPipMode = "";
   function close() {
     Object.assign(state, { mode: "normal", target: null, hover: null, help: false, directions: false, failedUntil: 0 });
   }
@@ -352,7 +354,11 @@ export function createEntry(gl, host) {
     }
     if (id === "expandPip") {
       const m = state.pipMeta?.mode;
-      if (m && m !== "drone") {
+      if (m === "overwatch" || m === "minimap") {
+        manual(state);
+        drone.fly([state.pipMeta.targetX, state.pipMeta.targetZ], 88);
+        state.optics.setMode("drone");
+      } else if (m && m !== "drone") {
         manual(state);
         state.optics.setMode(m);
       }
@@ -650,19 +656,28 @@ export function createEntry(gl, host) {
     state.radioLines = radio.active(now, lang);
     state.rec = recorder ? { active: recorder.active, elapsed: recorder.elapsed, supported: recorder.supported, saved: now - recorder.savedAt < 2600 } : null;
 
-    // Live PiP Watch Monitor pass (20 Hz when visible on Map or Drone view).
+    // Live PiP Watch Monitor pass: Helmet/BTR/FPV preview in Drone mode, or Overhead Drone / Tactical Map with FOV cone in Optic mode.
     const pipCanvas = hud?.getPipCanvas?.();
     const pipCam =
-      !state.briefing && !op.finished && !perspCam && pipCanvas && width >= 760
+      !state.briefing && !op.finished && pipCanvas && width >= 680
         ? optics?.resolvePiP(op, drone, groups, field, time, lang)
         : null;
     state.pipMeta = pipCam?.meta ?? null;
     if (pipCam && pipCanvas) {
       pipTick++;
-      if (pipTick % 3 === 1) {
+      const pMode = pipCam.meta?.mode ?? "";
+      const modeChanged = pMode !== lastPipMode;
+      lastPipMode = pMode;
+      const ctx2d = pipCanvas.getContext("2d");
+      if (pMode === "minimap") {
+        if (modeChanged || pipTick % 2 === 1) drawTacticalMinimap(ctx2d, pipCam, op, groups, field, time);
+      } else if (modeChanged || pipTick % 3 === 1) {
         const pipFrame = forces(op, pipCam, groups);
         world.renderPiP(pipCanvas, pipCam, pipFrame, time);
+        if (pMode === "overwatch") drawOverwatchOverlay(ctx2d, pipCam, op, groups, field, time);
       }
+    } else {
+      lastPipMode = "";
     }
 
     const frame = forces(op, activeCam, groups);

@@ -820,14 +820,24 @@ export function mountHud(host, dispatch) {
     const ewEl = find(".toc-ew");
     ewEl.hidden = inOptic || isMap || !(drone.ewStrength > 0.14);
 
-    // Live PiP Watch Monitor visibility (desktop >= 760px, only in Drone/Map view)
-    const canPip = !inOptic && innerWidth >= 760 && !!pipMeta;
+    // Live PiP Watch Monitor visibility (desktop >= 680px, both Drone and Optic modes)
+    const canPip = innerWidth >= 680 && !!pipMeta;
     const showPip = canPip && !!optics?.pipOpen;
     pipEl.hidden = !showPip;
-    pipReopen.hidden = inOptic || innerWidth < 760 || showPip;
+    pipReopen.hidden = innerWidth < 680 || showPip;
     if (showPip && pipMeta) {
-      text(find(".pip-lbl"), `${pipMeta.channel} · ${pipMeta.sector}${pipMeta.mode === "fpv" ? " · FPV" : ""}`);
+      const isOver = pipMeta.mode === "overwatch" || pipMeta.mode === "minimap";
+      const lbl = isOver
+        ? `${pipMeta.channel} · ${pipMeta.sector}${pipMeta.callsign ? " · " + pipMeta.callsign : ""}`
+        : `${pipMeta.channel} · ${pipMeta.sector}${pipMeta.mode === "fpv" ? " · FPV" : ""}`;
+      text(find(".pip-lbl"), lbl);
+      const cycBtn = find('[data-cmd="cyclePip"]');
+      if (cycBtn) {
+        cycBtn.classList.toggle("is-mode", isOver);
+        text(cycBtn, isOver ? (pipMeta.mode === "minimap" ? (lang === "pl" ? "DRON" : "DRONE") : lang === "pl" ? "MAPA" : "MAP") : "↻");
+      }
       pipEl.classList.toggle("is-fpv", pipMeta.mode === "fpv");
+      pipEl.classList.toggle("is-overwatch", isOver);
     }
   }
   function update(state, locale) {

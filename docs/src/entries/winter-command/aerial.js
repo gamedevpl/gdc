@@ -1496,7 +1496,7 @@ export function aerial(gl) {
     gl.uniform2fv(field.uClip, view.clip ?? [0.22, 1200]);
     gl.uniform1f(field.uWindTime, time);
     gl.uniformMatrix3fv(field.uSun, false, sun);
-    gl.uniform1f(field.uSpan, 180);
+    gl.uniform1f(field.uSpan, pipCam.span || 180);
     gl.uniform1f(field.uShadowRange, 110);
     gl.uniform1f(field.uNearRange, 0);
     gl.uniform3fv(field.uNearCenter, view.center);

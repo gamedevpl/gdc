@@ -2636,3 +2636,40 @@ test("close-up 9/10 houses use pitched gables and perspective audio applies true
   assert.ok(far.send > near.send);
   assert.ok(position(btrView, [12, 2, 0]).cutoff < near.cutoff);
 });
+
+test("Helmet/BTR/OP feeds expose live overhead Drone & Tactical Map PiP with FOV tracking, and infantry sustain active firefights", () => {
+  const op = new Operation({ storm: true, combined: true });
+  op.command("start");
+  op.advance(355);
+  let suppressiveCount = 0,
+    totalShots = 0;
+  for (let i = 0; i < 20; i++) {
+    op.advance(1);
+    for (const e of op.fire) {
+      if (e.key === "F2" && !e.vehicle && Math.floor(e.at) === op.time - 1) {
+        totalShots++;
+        if (e.suppressive) suppressiveCount++;
+      }
+    }
+  }
+  assert.ok(totalShots >= 35 && suppressiveCount >= 15, `expected lively firefight, got ${totalShots} (${suppressiveCount} suppressive)`);
+
+  const field = groundFor(op.impacts);
+  const drone = new Drone({}, { orbitGround: true, tactical: true });
+  drone.resize(1280, 720);
+  const groups = columns(op);
+  const optics = new OpticsController();
+  optics.setMode("helmet");
+  const hc = optics.resolve(op, drone, groups, field, 10, "pl");
+  assert.ok(hc && hc.persp);
+  const pipDrone = optics.resolvePiP(op, drone, groups, field, 10, "pl");
+  assert.ok(pipDrone && !pipDrone.persp && pipDrone.meta.mode === "overwatch");
+  assert.ok(Math.hypot(pipDrone.meta.targetX - hc.view.eye[0], pipDrone.meta.targetZ - hc.view.eye[2]) < 0.01);
+  assert.ok(pipDrone.meta.fovRad > 0.3 && pipDrone.meta.fovRad < 2.2);
+
+  // Toggle PiP to Tactical Map and back to Overhead Drone
+  assert.equal(optics.cyclePiPMode(), "map");
+  const pipMap = optics.resolvePiP(op, drone, groups, field, 10, "pl");
+  assert.ok(pipMap && pipMap.meta.mode === "minimap" && pipMap.meta.channel === "MAPA");
+  assert.equal(optics.cyclePiPMode(), "drone");
+});

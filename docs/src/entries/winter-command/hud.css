@@ -1924,6 +1924,8 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   display: flex;
   align-items: center;
   gap: 5px;
+  width: 100%;
+  box-sizing: border-box;
   padding: 4px 6px;
   background: #07141ce6;
   border-bottom: 1px solid #ffffff1a;
@@ -1937,6 +1939,8 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 }
 #winter .pip-lbl {
   flex: 1;
+  min-width: 0;
+  text-align: left;
   font: 700 10px/1.1 ui-monospace, Menlo, monospace;
   color: var(--ice);
   white-space: nowrap;
@@ -1946,14 +1950,30 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 #winter .wc-pip.is-fpv .pip-lbl {
   color: var(--amber);
 }
+#winter .wc-pip.is-overwatch {
+  width: 248px;
+}
+#winter .wc-pip.is-overwatch .pip-screen {
+  width: 248px;
+  height: 140px;
+}
 #winter .pip-act {
   width: 20px;
   height: 20px;
   padding: 0;
+  flex-shrink: 0;
   border-radius: 3px;
   background: #ffffff10;
   color: #d6eaef;
   font: 700 11px/1 system-ui, sans-serif;
+}
+#winter .pip-act.is-mode {
+  width: auto;
+  padding: 0 6px;
+  font: 700 9px/1 ui-monospace, Menlo, monospace;
+  color: var(--ice);
+  border: 1px solid #83f4dc44;
+  background: #0d2633cc;
 }
 #winter .pip-act:hover {
   background: #83f4dc33;

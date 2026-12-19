@@ -195,8 +195,59 @@ function gunfire(op, side, other, key, field, covering) {
     m.next = now + (close ? 2 : (mg ? 2 : 3) + floor(roll(seed + 2) * 3));
     const turn = close ? Math.acos(cos(a.dir - angle)) / 5.3 : 0;
     const at = now + max(0.34, turn + 0.04) + roll(seed + 4) * (close ? 0.075 : 0.105);
-    for (let n = 0; n < (mg ? 4 : 2); n++)
-      op.pending.push({ at: at + n * 0.089, seed: seed + 901 * n, id: m.id, target: b.id, key, mg, n, close: !!close });
+    const lethalRounds = mg ? 4 : 2;
+    const totalRounds = mg ? 7 : 4;
+    for (let n = 0; n < totalRounds; n++)
+      op.pending.push({
+        at: at + n * 0.089,
+        seed: seed + 901 * n,
+        id: m.id,
+        target: b.id,
+        key,
+        mg,
+        n,
+        close: !!close,
+        suppressive: n >= lethalRounds,
+      });
+  }
+  // Extra active harassing/suppressive bursts so front-line trenches sustain realistic continuous firefights
+  // without perturbing deterministic lethal/pinning simulation timelines.
+  for (const { g, m, a } of side) {
+    if (m.injury || m.tending === now || m.halt || m.braceUntil > now || m.pinUntil > now || g.back) continue;
+    if (m.aim?.at === now || (m.suppressNext ?? 0) > now) continue;
+    const mg = g.role === "support";
+    const sSeed = now * 73856093 + m.id * 19349663;
+    const sChance = a.pace ? 0.11 : mg ? 0.56 : 0.38;
+    if (roll(sSeed) >= sChance * (m.shaken > now ? 0.35 : 1)) continue;
+    let foe = null,
+      bestD = mg ? 260 : 175;
+    for (const b of other) {
+      const dx = b.a.x - a.x,
+        dz = a.z - b.a.z;
+      const d = hypot(dx, dz);
+      if (d > bestD || d < 8) continue;
+      if (cos(a.dir - atan2(dz, dx)) < 0.72) continue;
+      if (!visible(a, b.a, field)) continue;
+      foe = b;
+      bestD = d;
+    }
+    if (!foe) continue;
+    m.suppressNext = now + (mg ? 2 : 3) + floor(roll(sSeed + 7) * 2);
+    const at = now + 0.14 + roll(sSeed + 11) * 0.36;
+    const rounds = mg ? 5 : 3;
+    for (let n = 0; n < rounds; n++) {
+      op.pending.push({
+        at: at + n * 0.084,
+        seed: sSeed + 503 * n,
+        id: m.id,
+        target: foe.a.id,
+        key,
+        mg,
+        n,
+        close: false,
+        suppressive: true,
+      });
+    }
   }
 }
 function findActor(op, id, at) {
@@ -232,43 +283,49 @@ function friendlyInWay(op, shooter, from, to, at, field) {
   return false;
 }
 function shoot(op, job, field) {
-  const { at, id, target, mg, seed, n, key } = job;
+  const { at, id, target, mg, seed, n, key, suppressive } = job;
   const t = findActor(op, id, at),
     b = findActor(op, target, at);
-  if (!t || !b || !t.m.aim || t.m.halt || t.m.pinUntil > at) return;
+  if (!t || !b || (!suppressive && !t.m.aim) || t.m.halt || t.m.pinUntil > at) return;
   const a = t.a,
     foe = b.a,
     d = hypot(foe.x - a.x, foe.z - a.z);
-  if (cos(a.dir - atan2(a.z - foe.z, foe.x - a.x)) < 0.88) return;
+  if (cos(a.dir - atan2(a.z - foe.z, foe.x - a.x)) < (suppressive ? 0.7 : 0.88)) return;
   const from = muzzle(a, field, at);
   const shield = shielded(foe, a.x, a.z, field);
   const exposure = (foe.pace ? 1.45 : 1) * (shield ? 0.74 : 1) * (b.m.halt ? 0.36 : 1);
-  const close = job.close && d < 15;
+  const close = !suppressive && job.close && d < 15;
   // A rifle already on target doesn't suddenly lose its accuracy when a
   // runner crosses the distance for interrupting a march.
   const aimed = (mg ? 0.027 : 0.018) * min(2.8, 145 / max(1, d));
   const chance = exposure * (op.storm ? max(aimed, 0.3 - d * 0.017) : aimed);
   // The first round while swinging the rifle onto a flank goes wide.
   const swinging = close && n === 0 && cos(t.m.aim.dir - t.m.aim.from) < Math.SQRT1_2;
-  const aim = !swinging && roll(seed + 33) < chance;
-  const scatter = aim ? 0 : close ? min(d * 0.32, 0.54 + roll(seed + 3) * 0.8) : 1.04 + roll(seed + 3) * 5.5;
+  const aim = !suppressive && !swinging && roll(seed + 33) < chance;
+  const scatter = aim
+    ? 0
+    : close
+      ? min(d * 0.32, 0.54 + roll(seed + 3) * 0.8)
+      : suppressive
+        ? 0.95 + roll(seed + 3) * 4.4
+        : 1.04 + roll(seed + 3) * 5.5;
   const x = foe.x + scatter * sin(seed),
     z = foe.z + scatter * cos(seed);
   const goal = [
     x,
-    field.height(x, z) + (aim ? (1.38 - 0.36 * foe.kneel) * (1 - foe.prone) + 0.32 * foe.prone : 0.045),
+    field.height(x, z) + (aim ? (1.38 - 0.36 * foe.kneel) * (1 - foe.prone) + 0.32 * foe.prone : 0.045 + (suppressive ? roll(seed + 13) * 0.65 : 0)),
     z,
   ];
   if (smokeBetween(from, goal, field)) return;
   const stop = obstruction(from, goal, field);
   const to = stop ?? goal;
   if (op.storm && friendlyInWay(op, t, from, to, at, field)) {
-    t.m.maskedAt = at;
+    if (!suppressive) t.m.maskedAt = at;
     return;
   }
   const flight = 0.028 + hypot(...to.map((p, j) => p - from[j])) / 740;
-  const e = { key, from, to, at, mg, id, target, n, flight, close, lethal: false };
-  t.m.lastShot = at;
+  const e = { key, from, to, at, mg, id, target, n, flight, close, lethal: false, ...(suppressive && { suppressive: true }) };
+  if (!suppressive) t.m.lastShot = at;
   op.fire.push(e);
   op.pending.push({ at: at + flight, impact: e, seed, aim: aim && !stop });
 }
@@ -291,6 +348,8 @@ function land(op, job, field) {
     if (scars.length >= 1800) scars.splice(0, 240);
     scars.push({ x, z, at, dir: atan2(z - e.from[2], x - e.from[0]), mg: e.mg });
   }
+  // Suppressive tracer rounds kick up snow/cover scuffs without altering deterministic suppression timelines.
+  if (e.suppressive) return;
   const red = e.vehicle ? e.side === "red" : e.id >= 512;
   for (const g of op[red ? "blue" : "red"]) {
     if (!g.to || !g.members || (g.back && !g.boarding) || distance(sectors[g.to].at, [x, z]) > 650) continue;

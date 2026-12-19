@@ -1,4 +1,4 @@
-import { basisFromForward, project } from "./camera.js";
+import { basis, basisFromForward, project } from "./camera.js";
 import { clamp, lerp } from "./gl-utils.js";
 import { sectors, convoyPoint, keys } from "./routes.js";
 import { farm } from "./crossroads.js";
@@ -236,6 +236,52 @@ export function fpvPose(fpv, clock, floor) {
   return { eye, fwd, roll, dist, t, remaining: max(0, fpv.at - clock) };
 }
 
+function makeOverwatchCamera({ x, z, span, width, height, floor, meta }) {
+  const ratio = width / max(1, height);
+  const b = basis(0, 1.24);
+  const cy = floor(x, z);
+  const half = [span * ratio * 0.5, span * 0.5];
+  const view = {
+    persp: false,
+    basis: b,
+    center: [x, cy, z],
+    half,
+    magnification: 1,
+    opticMode: OPTIC_MODE_ID.drone,
+  };
+  return {
+    persp: false,
+    view,
+    x,
+    z,
+    yaw: 0,
+    pitch: 1.24,
+    span,
+    width,
+    height,
+    ratio,
+    floor,
+    altitude: span * 0.9,
+    range: span,
+    magnification: 1,
+    thermal: false,
+    thermalPalette: 0,
+    signal: 1,
+    ewStrength: 0,
+    offline: 0,
+    inbound: 0,
+    channel: meta?.channel ?? "DRON",
+    live: new Set(),
+    reports: new Map(),
+    feedMode: meta?.mode ?? "overwatch",
+    meta,
+    screen(px, pz, py = floor(px, pz)) {
+      const [u, v] = project(view, [px, py, pz]);
+      return [((1 + u) * width) / 2, ((1 - v) * height) / 2];
+    },
+  };
+}
+
 export class OpticsController {
   constructor() {
     this.mode = "drone"; // "drone" | "helmet" | "vehicle" | "fpv" | "op"
@@ -246,6 +292,7 @@ export class OpticsController {
     this.thermalPalette = 1; // default White-Hot for APC Thermal
     this.pipOpen = true;
     this.pipMode = "auto"; // "auto" | "helmet" | "vehicle" | "fpv" | "op"
+    this.opticPipMode = "drone"; // "drone" | "map"
     this.signalLossUntil = 0;
     this.signalLossReason = "";
     this.lastPose = null;
@@ -294,6 +341,10 @@ export class OpticsController {
   }
 
   cyclePiPMode() {
+    if (this.mode !== "drone") {
+      this.opticPipMode = this.opticPipMode === "drone" ? "map" : "drone";
+      return this.opticPipMode;
+    }
     const order = ["auto", "helmet", "vehicle", "op"];
     this.pipMode = order[(order.indexOf(this.pipMode) + 1) % order.length];
     return this.pipMode;
@@ -578,7 +629,43 @@ export class OpticsController {
   }
 
   resolvePiP(op, drone, groups, field, time, lang = "en") {
-    if (!this.pipOpen || this.mode !== "drone") return null;
+    if (!this.pipOpen) return null;
+    if (this.mode !== "drone") {
+      const pose = this.lastPose;
+      if (!pose?.view?.eye) return null;
+      const eye = pose.view.eye,
+        b = pose.view.basis;
+      const fx = -b[6],
+        fz = -b[8];
+      const fovRad = 2 * Math.atan(1 / max(0.3, pose.view.fov?.[0] ?? 1.2));
+      const span = this.mode === "helmet" ? 92 : this.mode === "op" ? 155 : 120;
+      const isMap = this.opticPipMode === "map";
+      const floor = field?.height ?? baseHeight;
+      const cam = makeOverwatchCamera({
+        x: eye[0],
+        z: eye[2],
+        span,
+        width: 320,
+        height: 180,
+        floor,
+        meta: {
+          mode: isMap ? "minimap" : "overwatch",
+          channel: isMap ? (lang === "pl" ? "MAPA" : "MAP") : lang === "pl" ? "DRON" : "DRONE",
+          sector: pose.meta?.sector ?? op.selected,
+          callsign: pose.meta?.callsign ?? pose.meta?.channel ?? "",
+          targetX: eye[0],
+          targetZ: eye[2],
+          fwdX: fx,
+          fwdZ: fz,
+          fovRad,
+          range: span,
+          opticMode: this.mode,
+        },
+      });
+      cam.live = drone.live;
+      cam.reports = drone.reports;
+      return cam;
+    }
     if (op.fpv) return this.resolve(op, drone, groups, field, time, lang, "fpv", 320, 180);
     const wanted = this.pipMode === "auto" ? "helmet" : this.pipMode;
     return (
