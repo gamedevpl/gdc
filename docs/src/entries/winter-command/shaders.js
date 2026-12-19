@@ -6,6 +6,7 @@ uniform float uPersp;
 uniform vec3 uEye;
 uniform vec2 uFov;
 uniform vec2 uClip;
+uniform float uWindTime;
 vec4 project(vec3 p) {
   if (uPersp > .5) {
     vec3 q = (p - uEye) * uBasis;
@@ -37,6 +38,13 @@ ${view(range)}
 void main() {
   mat3 m=mat3(axisX.xyz,axisY.xyz,axisZ.xyz);
   vWorld=vec3(axisX.w,axisY.w,axisZ.w)+m*point;
+  float mk=floor(material.a);
+  if(uWindTime>0. && (mk==13. || mk==14. || mk==19.)){
+    float tip=mk==19. ? clamp(point.y+.5,0.,1.) : clamp(point.x+.5,0.,1.);
+    float gust=sin(uWindTime*1.85+vWorld.x*.21+vWorld.z*.17)+.45*sin(uWindTime*4.2+vWorld.z*.53);
+    float amp=mk==19. ? .068 : .042;
+    vWorld.xz+=vec2(1.,.42)*gust*amp*tip*tip;
+  }
   vec3 len2=vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
   vNormal=normalize(m*(normal/max(len2,vec3(1e-8))));
   // A slight bow across a flat pane keeps the reflection continuous
@@ -74,8 +82,31 @@ export const MATERIAL_INPUTS = `  vec2 uv=p.xz+vec2(.31,.52)*p.y;
 `;
 export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough;
       if(mat==0. || mat==1.){
-        float fibre=texture(uNoise,vLocal.xy*vec2(2.07,.2)+vLocal.z*.22).g;
-        albedo*=.913+.174*fibre;
+        vec3 gr=texture(uNoise,vLocal.xy*vec2(2.07,.2)+vLocal.z*.22).rgb;
+        albedo*=.913+.174*gr.g;
+        n=normalize(n+vec3(gr.r-.5,.15*(gr.g-.5),gr.b-.5)*.22);
+      }
+      if(mat==18.){
+        // Deep furrowed pine bark & weathered timber poles with frost in crevices.
+        vec2 buv=vec2(atan(vLocal.z,vLocal.x)*1.9+vLocal.y*.06,vLocal.y*1.25);
+        vec3 bk=texture(uNoise,buv*.55).rgb;
+        float furrow=texture(uNoise,vec2(buv.x*2.4,buv.y*.35)).r;
+        float ridge=smoothstep(.28,.78,furrow);
+        albedo=mix(albedo*.52,albedo*1.22,ridge)*(.84+.32*bk.g);
+        float frost=smoothstep(.64,.9,n.y*.55+bk.b*.65+.12*(rough-.5));
+        albedo=mix(albedo,vec3(.82,.86,.91),frost*.72);
+        n=normalize(n+vec3(furrow-.5,.18*(bk.r-.5),bk.g-.5)*.45);
+        sheen=frost*.08;
+      }
+      if(mat==19.){
+        // Dry winter sedge & grass stalks poking out of snowdrifts.
+        float h=clamp(vLocal.y+.5,0.,1.);
+        vec3 stalk=mix(vec3(.24,.19,.13),vec3(.68,.57,.39),h)*(.82+.36*grain.g);
+        float frost=smoothstep(.58,.95,h*grain.r+.18);
+        albedo=mix(stalk,vec3(.86,.89,.92),frost*.55);
+        float backLit=pow(max(0.,dot(-viewDir,uSun[2])),3.5)*h*.24;
+        emit+=vec3(.78,.68,.48)*backLit;
+        sheen=.06;
       }
       if(mat==15.) {
         // Narrow cloth identification panels stay readable on the shaded side.
@@ -90,8 +121,10 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
         float print=dye+.27*(flecks-.5);
         albedo=mix(albedo,albedo*vec3(.49,.59,.63),1.-smoothstep(.358,.428,print));
         albedo=mix(albedo,albedo*vec3(1.34,1.29,1.21),smoothstep(.61,.67,print));
-        albedo*=.914+.17*texture(uNoise,uv*.85).g;
-        sheen=.043;
+        vec3 weave=texture(uNoise,uv*1.65).rgb;
+        albedo*=.90+.20*weave.g;
+        n=normalize(n+vec3(weave.r-.5,.12*(weave.g-.5),weave.b-.5)*.16);
+        sheen=.048;
       }
       if(mat==12.){
         // The goggles reflect a pale sky above a dark tree line.
@@ -103,11 +136,17 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
         sheen=.76;
       }
       if(mat==13. || mat==14.){
-        float dust=texture(uNoise,uv*.44).r;
-        float cap=smoothstep(.51,.762,n.y*.49+.63*rough+.49*(dust-.5)+.48*(fract(vMat.w)-.5));
+        vec3 needle=texture(uNoise,uv*.44).rgb;
+        float fine=texture(uNoise,uv*1.75).g;
+        float dust=needle.r*.65+fine*.35;
+        float cap=smoothstep(.49,.75,n.y*.52+.58*rough+.48*(dust-.5)+.46*(fract(vMat.w)-.5));
         if(mat==14.) cap*=.12+.32*dust;
-        albedo=mix(albedo*(.62+.69*dust),vec3(.86,.894,.93)*(.9+.16*rough),cap);
-        sheen=cap*.094;
+        vec3 spruce=albedo*(.58+.72*dust)*(1.-.16*(1.-fine));
+        albedo=mix(spruce,vec3(.87,.905,.945)*(.9+.15*rough),cap);
+        n=normalize(n+vec3(needle.r-.5,.25*(fine-.5),needle.b-.5)*.38);
+        float sss=pow(max(0.,dot(-viewDir,uSun[2])),4.)*(1.-cap)*.16;
+        emit+=vec3(.16,.31,.24)*sss;
+        sheen=cap*.15;
       }
       if(mat==5.) {
         float fabric=texture(uNoise,uv*.4).r;
@@ -118,13 +157,20 @@ export const OBJECT_FINISH = (elevation = "p.y") => `      albedo*=.74+.53*rough
         if(fract(vMat.w)>.25){
           float seam=abs(vLocal.y+.007*(grain.r-.5));
           albedo*=.58+.42*smoothstep(.005,.016,seam);
+          // Break long parapet pillows visually into stuffed, stitched woven-burlap sacks up close.
+          float sackCrimp=abs(fract(vLocal.z*1.75+.25)-.5);
+          float pinch=smoothstep(.02,.16,sackCrimp);
+          albedo*=.68+.32*pinch;
+          float wx=sin(vLocal.z*195.), wz=sin(vLocal.x*205.);
+          vec3 fold=texture(uNoise,vLocal.xz*1.65+vec2(.4,.7)*vLocal.y).rgb;
+          albedo*=.90+.10*wx*wz+.12*(fold.g-.5);
+          n=normalize(n+vec3(wx*.09+(fold.r-.5)*.38,(fold.g-.5)*.22,wz*.09+(fold.b-.5)*.38+(1.-pinch)*.42*sign(fract(vLocal.z*1.75+.25)-.5)));
         }
-        float coat=smoothstep(.705,.76,n.y*.54+rough*.74+.18*(broad-.5));
+        float coat=smoothstep(.685,.755,n.y*.54+rough*.74+.18*(broad-.5));
         // Canvas seams and wind-scoured patches survive on the crest.
         if(fract(vMat.w)>.25){
           float wear=texture(uNoise,p.xz*.17).r;
-          coat*=smoothstep(.26,.64,wear+.18*(rough-.45));
-          albedo*=.96+.06*sin(vLocal.z*186.)*sin(vLocal.x*196.);
+          coat*=smoothstep(.24,.62,wear+.18*(rough-.45));
         }
         // Dirt shows through wind-scoured snow on the earth banks.
         float clods=texture(uNoise,p.xz*.38+vLocal.y*.063).g;

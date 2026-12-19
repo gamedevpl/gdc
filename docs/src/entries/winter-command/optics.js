@@ -90,7 +90,7 @@ function makeFeedCamera({
   excludeTrooperId = null,
   excludeVehicleMotor = null,
   meta = null,
-  clipFar = 1250,
+  clipFar = 2200,
 }) {
   const ratio = width / max(1, height);
   const fRad = (fovDeg * PI) / 180;
@@ -165,7 +165,8 @@ export function listHelmetSources(op, field, clock) {
       if (!a) continue;
       const inSelected = g.to === op.selected ? 1 : 0;
       const advancing = op.orders[g.to]?.stance === "push" ? 1 : 0;
-      const score = inSelected * 200 + advancing * 50 + (a.pace > 0.1 ? 30 : 0) - a.x * 0.01;
+      const pinned = !!(g.members[i]?.halt || g.members[i]?.shaken > clock);
+      const score = inSelected * 200 + advancing * 50 + (a.pace > 0.1 ? 35 : 0) + (pinned ? 0 : 28) - a.x * 0.01;
       list.push({ g, i, a, key: g.to, id: a.id, score });
     }
   }
@@ -432,7 +433,11 @@ export class OpticsController {
       const fx = cos(baseYaw) * cos(pitch),
         fy = sin(pitch),
         fz = -sin(baseYaw) * cos(pitch);
-      const eye = [head[0] + fx * 0.22, head[1] + 0.13 + bob, head[2] + fz * 0.22];
+      const eye = [
+        head[0] + fx * 0.26,
+        head[1] + 0.18 + ga.kneel * 0.26 + bob,
+        head[2] + fz * 0.26,
+      ];
       const roll = ga.pace * 0.032 * sin(ga.phase);
       const ranks = lang === "pl" ? RANKS_PL : RANKS_EN;
       const callsign = ranks[pick.id % ranks.length] + " " + CALLSIGNS[pick.id % CALLSIGNS.length];

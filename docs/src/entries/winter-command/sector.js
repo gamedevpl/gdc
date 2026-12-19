@@ -180,7 +180,9 @@ export function forces(op, cam, groups) {
     lights = [],
     shots = [];
   const hullPoints = [...op.wrecks, ...groups.flatMap((c) => c.cars.filter((p) => !p.absent))];
-  const dist = (p) => hypot(p.x - cam.x, p.z - cam.z);
+  const view = cam.view;
+  const eye = view.persp ? view.eye : null;
+  const dist = (p) => (eye ? hypot(p.x - eye[0], p.z - eye[2]) : hypot(p.x - cam.x, p.z - cam.z));
   hullPoints.sort((a, b) => dist(a) - dist(b));
   for (let i = 0; i < 8; i++) {
     const p = hullPoints[i] || { x: -9000, z: -9000, yaw: 0 };
@@ -190,11 +192,11 @@ export function forces(op, cam, groups) {
   const scale = cam.persp ? Math.max(14, cam.height / Math.max(14, cam.span)) : cam.height / cam.span;
   const pixels = 6.7 * scale;
   const showTroops = cam.persp || scale > 0.95 || cam.span < 740;
-  const view = cam.view;
   const onScreen = (a, y, pad) => visible(view, a, y, pad);
   const nearHullCount = hullPoints.slice(0, 8).reduce((n, p, i) => (onScreen(p, height(p.x, p.z), 12) ? i + 1 : n), 0);
   const fires = [],
-    flashes = [];
+    flashes = [],
+    breath = [];
   for (const p of op.wrecks)
     if (dist(p) < range && onScreen(p, height(p.x, p.z), 26)) {
       vehicle(mesh, p, pixels, p.side, 0, 0, height);
@@ -228,12 +230,12 @@ export function forces(op, cam, groups) {
       vehicle(
         mesh,
         p,
-        pixels,
+        cam.persp && d < 165 ? Math.max(pixels, 96) : pixels,
         g.side,
         smoothstep(0, 0.92, age) * (g.back ? smoothstep(0, 1, g.boarding - op.fraction) : 1),
         p.travel ?? 0,
         height,
-        op.combined ? level(cam, p.motor, pixels, 47 + sin(p.serial * 17) * 4) : undefined,
+        cam.persp && d < 165 ? true : op.combined ? level(cam, p.motor, pixels, 47 + sin(p.serial * 17) * 4) : undefined,
       );
     }
     if (age <= 0 || cam.span > 1100) continue;
@@ -257,13 +259,26 @@ export function forces(op, cam, groups) {
           "round",
         );
       }
+      const dTroop = eye ? hypot(x - eye[0], z - eye[2]) : hypot(x - cam.x, z - cam.z);
       if (
-        near &&
-        (cam.persp ||
-          cam.span < 88 ||
-          (op.combined ? level(cam, id, scale, 5.75 + sin(id * 17) * 0.7) : scale > 6.1 + sin(id * 17) * 0.8))
+        (cam.persp && dTroop < 110) ||
+        (near &&
+          (cam.span < 88 ||
+            (op.combined ? level(cam, id, scale, 5.75 + sin(id * 17) * 0.7) : scale > 6.1 + sin(id * 17) * 0.8)))
       ) {
-        drawTrooper(mesh, pose(a, a.shock, time), false, response(a.shock, time), a, id, null, tape(g.side));
+        const jPose = pose(a, a.shock, time);
+        drawTrooper(mesh, jPose, false, response(a.shock, time), a, id, null, tape(g.side));
+        // Subtle cold winter breath mist rising from nearby soldiers.
+        if (dTroop < 26) {
+          const cycle = (time * 0.31 + (id % 19) * 0.17) % 1;
+          if (cycle < 0.34) {
+            const u = cycle / 0.34;
+            const bx = jPose[2][0] + cos(dir) * (0.14 + u * 0.24) + u * 0.14;
+            const by = jPose[2][1] - 0.04 + u * 0.22;
+            const bz = jPose[2][2] - sin(dir) * (0.14 + u * 0.24) + u * 0.06;
+            breath.push([bx, by, bz, 0.065 + u * 0.13, 0.22 * (1 - u) * smoothstep(0, 0.18, u), id + 503, 0.95]);
+          }
+        }
       } else if (showTroops) {
         const j = pose(a, a.shock, time),
           cloth = g.side === "blue" ? 0x485240 : 0x746451;
@@ -329,7 +344,7 @@ export function forces(op, cam, groups) {
       shots.push({ pos: b.to, age: t - b.flight, at: b.at, id: "grenade" + b.side + b.key, sample: "cannon" });
     }
   }
-  const trails = [];
+  const trails = breath;
   for (const e of op.fire) {
     const { from, to, at } = e;
     const age = time - at;

@@ -421,18 +421,45 @@ export function worldGeometry() {
     objects = batch();
   const { add, beam } = objects;
   for (const [a, b, dx, dz, l] of segments) {
+    let prevPole = null;
+    const roadYaw = Math.atan2(-dz, dx);
     for (let t = 18; t < l; t += 51) {
       const x = a + dx * t,
         z = b + dz * t;
       if (Math.abs(x - river(z)) < 35) {
-        const yaw = Math.atan2(-dz, dx);
-        add("box", x, -0.55, z, 56, 1.3, 18, 0x645d51, yaw);
-        for (const s of [-1, 1]) add("box", x - dz * s * 8, 1, z + dx * s * 8, 56, 1.45, 0.55, 0x675e55, yaw);
+        prevPole = null;
+        add("box", x, -0.55, z, 56, 1.3, 18, 0x645d51, roadYaw);
+        for (const s of [-1, 1]) add("box", x - dz * s * 8, 1, z + dx * s * 8, 56, 1.45, 0.55, 0x675e55, roadYaw);
       } else {
         const u = x - dz * 11,
-          v = z + dx * 11;
-        add("box", u, height(u, v) + 1.4, v, 0.36, 3.8, 0.34, 0x554f41);
-        add("box", u, height(u, v) + 3.3, v, 0.47, 0.4, 0.45, 0xf4f9ef);
+          v = z + dx * 11,
+          gy = height(u, v);
+        // Round weathered timber utility pole keeping the exact original lower-trunk collision box for navigation.js.
+        add("bark", u, gy + 1.4, v, 0.36, 3.8, 0.34, 0x4b4136, 0, 0, 0, 18);
+        add("bark", u, gy + 3.95, v, 0.25, 2.2, 0.25, 0x4b4136, 0, 0, 0, 18);
+        add("box", u, gy + 4.78, v, 0.14, 0.16, 1.72, 0x493d32, roadYaw, 0, 0, 1.2);
+        for (const s of [-1, 1]) {
+          beam([u, gy + 4.12, v], [u - dz * s * 0.62, gy + 4.74, v + dx * s * 0.62], 0.045, 0.045, 0x3b3f42);
+          add("round", u - dz * s * 0.68, gy + 4.93, v + dx * s * 0.68, 0.09, 0.17, 0.09, 0xcfdad9, 0, 0, 0, 11);
+        }
+        add("round", u, gy + 4.93, v, 0.09, 0.17, 0.09, 0xcfdad9, 0, 0, 0, 11);
+        if (prevPole && hypot(u - prevPole[0], v - prevPole[2]) < 62) {
+          for (const s of [-0.68, 0.68]) {
+            const p0 = [prevPole[0] - dz * s, prevPole[1] + 4.96, prevPole[2] + dx * s];
+            const p2 = [u - dz * s, gy + 4.96, v + dx * s];
+            const mx = (p0[0] + p2[0]) * 0.5,
+              mz = (p0[2] + p2[2]) * 0.5;
+            const my = Math.max((p0[1] + p2[1]) * 0.5 - 0.72, height(mx, mz) + 3.6);
+            const mid = [mx, my, mz];
+            const clear = (a, b) =>
+              Math.min(a[1], b[1]) > height((a[0] + b[0]) * 0.5, (a[2] + b[2]) * 0.5) + 2.25;
+            if (clear(p0, mid) && clear(mid, p2)) {
+              beam(p0, mid, 0.022, 0.022, 0x1c2226);
+              beam(mid, p2, 0.022, 0.022, 0x1c2226);
+            }
+          }
+        }
+        prevPole = [u, gy, v];
       }
     }
   }
@@ -611,7 +638,7 @@ export function worldGeometry() {
           const a = x + scatter() * 5,
             b = z + scatter() * 6,
             v = height(a, b);
-          beam([a, v, b], [a + scatter() - 0.5, v + 0.5 + scatter() * 2, b + scatter() - 0.5], 0.15, 0.12, 0x675644);
+          beam([a, v, b], [a + scatter() - 0.5, v + 0.5 + scatter() * 2, b + scatter() - 0.5], 0.15, 0.12, 0x584838, 18, "bark");
         }
     }
   }
@@ -639,9 +666,11 @@ export function worldGeometry() {
   });
 }
 export function distantPine(forest, x, y, z, h) {
-  const color = h > 22 ? 0x284344 : 0x385350;
-  forest.add("cone", x, y + h * 0.48, z, h * 0.59, h * 0.98, h * 0.59, color);
-  forest.add("cone", x, y + h * 0.7, z, h * 0.44, h * 0.71, h * 0.44, 0x819896);
+  const yaw = (x * 0.37 + z * 0.71) % 6.28;
+  const color = h > 22 ? 0x223b39 : 0x2b4540;
+  forest.add("bark", x, y + h * 0.24, z, h * 0.055, h * 0.54, h * 0.055, 0x453529, yaw, 0, 0, 18);
+  forest.add("cone", x, y + h * 0.54, z, h * 0.56, h * 0.88, h * 0.56, color, yaw, 0, 0, 13.42);
+  forest.add("cone", x, y + h * 0.72, z, h * 0.38, h * 0.58, h * 0.38, 0x2f4b44, yaw + 1.1, 0, 0, 13.55);
 }
 export function forestMesh(trees) {
   const forest = batch();

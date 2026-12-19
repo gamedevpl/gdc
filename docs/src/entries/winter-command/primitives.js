@@ -68,53 +68,201 @@ function mould(n, profile, exponent = 1) {
   return { vertices, indices };
 }
 
-// A drooping fir spray. Each side shoot has a rounded ridge that can
-// catch snow, a ragged tip and a shaded underside. +X points outwards.
+// A drooping fir spray with dense layered side shoots for close-up fidelity.
+// Each side shoot has a rounded ridge that catches snow and a shaded underside. +X points outwards.
 function bough() {
   const vertices = [],
     indices = [];
-  function shoot(a, b, span) {
+  const seg = 6;
+  function shoot(a, b, span, droop = 0.074) {
     const base = vertices.length / 6;
     const dx = b[0] - a[0],
       dz = b[2] - a[2],
-      len = hypot(dx, dz);
-    for (const [t, r] of [
-      [0, 0.5],
-      [0.4, 1],
-      [0.79, 0.56],
+      len = hypot(dx, dz) || 1;
+    const rings = [
+      [0, 0.46],
+      [0.3, 0.98],
+      [0.68, 0.76],
       [1, 0],
-    ]) {
+    ];
+    for (const [t, r] of rings) {
       const x = a[0] + t * dx,
-        y = a[1] + t * (b[1] - a[1]) - 0.074 * sin(t * PI),
+        y = a[1] + t * (b[1] - a[1]) - droop * sin(t * PI),
         z = a[2] + t * dz;
-      for (let j = 0; j < 5; j++) {
-        const s = sin((j * TAU) / 5),
-          c = cos((j * TAU) / 5);
+      for (let j = 0; j < seg; j++) {
+        const s = sin((j * TAU) / seg),
+          c = cos((j * TAU) / seg);
+        const rag = 1 + 0.14 * sin(j * 3.1 + t * 9.3);
         const normal = norm3((dz / len) * s + 0.12, c * 1.9, (-dx / len) * s);
-        vertices.push(x + (dz / len) * s * span * r, y + c * span * 1.31 * r, z - (dx / len) * s * span * r, ...normal);
+        vertices.push(
+          x + (dz / len) * s * span * r * rag,
+          y + c * span * 1.24 * r,
+          z - (dx / len) * s * span * r * rag,
+          ...normal,
+        );
       }
     }
-    for (let i = 0; i < 3; i++)
-      for (let j = 0; j < 5; j++) {
-        const p = base + i * 5 + j,
-          q = base + i * 5 + ((j + 1) % 5);
-        indices.push(p, p + 5, q);
-        if (i < 2) indices.push(q, p + 5, q + 5);
+    for (let i = 0; i < rings.length - 1; i++)
+      for (let j = 0; j < seg; j++) {
+        const p = base + i * seg + j,
+          q = base + i * seg + ((j + 1) % seg);
+        indices.push(p, p + seg, q);
+        if (i < rings.length - 2) indices.push(q, p + seg, q + seg);
       }
   }
 
-  shoot([-0.5, 0.2, 0], [0.5, -0.13, 0], 0.146);
-  for (const s of [-1, 1])
-    for (let i = 0; i < 4; i++) {
-      const u = i * 0.17,
+  shoot([-0.5, 0.21, 0], [0.52, -0.15, 0], 0.148, 0.08);
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      const u = i * 0.165,
         f = sin(i * 51 + s * 17);
-      shoot(
-        [-0.447 + u, 0.17 - u * 0.57, 0],
-        [-0.166 + u + 0.059 * f, -0.34 + 0.09 * f, s * (0.42 - 0.33 * u + 0.047 * f)],
-        0.117 - 0.053 * u,
-      );
+      const sx = -0.45 + u,
+        sy = 0.18 - u * 0.48;
+      const ex = -0.13 + u + 0.062 * f,
+        ey = -0.32 + 0.085 * f - u * 0.08,
+        ez = s * (0.47 - 0.34 * u + 0.05 * f);
+      shoot([sx, sy, 0], [ex, ey, ez], 0.115 - 0.052 * u, 0.062);
+      if (i < 2) {
+        // Fine forward twig offshoot for lush conifer silhouette up close.
+        const mx = (sx + ex) * 0.55,
+          my = (sy + ey) * 0.52,
+          mz = ez * 0.52;
+        shoot([mx, my, mz], [ex + 0.14, ey - 0.06, ez * 0.88 + s * 0.08], 0.068 - 0.02 * u, 0.04);
+      }
     }
+  }
   return { vertices, indices };
+}
+
+// Organic flared pine trunk with gnarled bark profile and buttress roots.
+function bark() {
+  const vertices = [],
+    indices = [];
+  const seg = 16;
+  const rings = [
+    [-0.5, 0.78],
+    [-0.43, 0.58],
+    [-0.28, 0.48],
+    [0.0, 0.42],
+    [0.25, 0.33],
+    [0.42, 0.21],
+    [0.5, 0.08],
+  ];
+  for (let j = 0; j < rings.length; j++) {
+    const [y, r] = rings[j],
+      [y0, r0] = rings[j - 1] || rings[j],
+      [y1, r1] = rings[j + 1] || rings[j];
+    const flare = j < 2 ? 0.22 * (2 - j) : 0;
+    for (let i = 0; i < seg; i++) {
+      const a = (i * TAU) / seg;
+      const root = 1 + flare * (0.5 + 0.5 * sin(a * 5 + 0.7)) + 0.055 * sin(a * 7 + y * 11);
+      const px = sin(a) * r * root,
+        pz = cos(a) * r * root;
+      const normal = norm3(sin(a) * (y1 - y0), r0 - r1, cos(a) * (y1 - y0));
+      vertices.push(px, y, pz, ...normal);
+      if (!j) continue;
+      const k0 = (j - 1) * seg + i,
+        k1 = (j - 1) * seg + ((i + 1) % seg);
+      indices.push(k0, k1, k1 + seg, k0, k1 + seg, k0 + seg);
+    }
+  }
+  return { vertices, indices };
+}
+
+// Wind-sculpted snowdrift or ground scree mound with feathered base.
+function drift() {
+  const mesh = mould(
+    20,
+    [
+      [-0.5, 0],
+      [-0.45, 0.52],
+      [-0.2, 0.47],
+      [0.12, 0.36],
+      [0.36, 0.21],
+      [0.48, 0.09],
+      [0.5, 0],
+    ],
+    0.85,
+  );
+  for (let i = 0; i < mesh.vertices.length; i += 6) {
+    const x = mesh.vertices[i],
+      y = mesh.vertices[i + 1],
+      z = mesh.vertices[i + 2];
+    const top = Math.max(0, y + 0.42);
+    mesh.vertices[i] = x + 0.16 * top * top;
+    mesh.vertices[i + 1] = y + top * (0.06 * sin(x * 9.5 + z * 7.2) + 0.04 * cos(z * 11 - x * 6));
+  }
+  return mesh;
+}
+
+// Cluster of curved winter grass/sedge blades poking through snowdrifts.
+function tuft() {
+  const vertices = [],
+    indices = [];
+  for (let b = 0; b < 9; b++) {
+    const a = b * 2.39996 + 0.3,
+      ca = cos(a),
+      sa = sin(a);
+    const lean = 0.22 + (b % 3) * 0.11,
+      h = 0.72 + (b % 4) * 0.1;
+    const ox = ca * 0.14 * (b % 3),
+      oz = sa * 0.14 * (b % 3);
+    const w0 = 0.052;
+    const base = vertices.length / 6;
+    for (let k = 0; k <= 3; k++) {
+      const t = k / 3;
+      const w = w0 * (1 - t * 0.88);
+      const bend = lean * t * t;
+      const cx = ox + ca * bend,
+        cy = -0.5 + h * t,
+        cz = oz + sa * bend;
+      const nx = -sa,
+        nz = ca;
+      const n = norm3(ca * 0.3, 0.92, sa * 0.3);
+      vertices.push(cx - nx * w, cy, cz - nz * w, ...n);
+      vertices.push(cx + nx * w, cy, cz + nz * w, ...n);
+    }
+    for (let k = 0; k < 3; k++) {
+      const p = base + k * 2;
+      indices.push(p, p + 1, p + 2, p + 1, p + 3, p + 2);
+    }
+  }
+  return { vertices, indices };
+}
+
+// Multi-tier organic ragged conifer silhouette for mid/far forest (replaces rigid 7-sided cone).
+function pineCone() {
+  const seg = 12;
+  const profile = [
+    [-0.5, 0],
+    [-0.45, 0.5],
+    [-0.31, 0.39],
+    [-0.23, 0.44],
+    [-0.06, 0.32],
+    [0.03, 0.36],
+    [0.21, 0.22],
+    [0.3, 0.24],
+    [0.45, 0.08],
+    [0.5, 0],
+  ];
+  const mesh = mould(seg, profile, 0.96);
+  for (let i = 0; i < mesh.vertices.length; i += 6) {
+    const x = mesh.vertices[i],
+      y = mesh.vertices[i + 1],
+      z = mesh.vertices[i + 2];
+    const ang = Math.atan2(x, z);
+    const jag = 1 + 0.11 * sin(ang * 5 + y * 13) + 0.07 * cos(ang * 7 - y * 9);
+    mesh.vertices[i] = x * jag;
+    mesh.vertices[i + 2] = z * jag;
+    // Keep upward shoulder normals snow-catching rather than dipping negative under tier lips.
+    if (y > -0.44 && mesh.vertices[i + 4] < 0.12) {
+      const [nx, ny, nz] = norm3(mesh.vertices[i + 3], 0.28, mesh.vertices[i + 5]);
+      mesh.vertices[i + 3] = nx;
+      mesh.vertices[i + 4] = ny;
+      mesh.vertices[i + 5] = nz;
+    }
+  }
+  return mesh;
 }
 
 // Buckle the exposed face of a retained plate between its four fasteners.
@@ -201,14 +349,17 @@ export function primitives(ground) {
     wing: wing(),
     buckle: buckle(),
     bough: bough(),
+    bark: bark(),
+    drift: drift(),
+    tuft: tuft(),
     box: cylinder(4, Math.SQRT1_2),
-    round: cylinder(16, 0.5),
-    plate: cylinder(8, 0.54, 0.42),
-    cone: cylinder(7, 0.5, 0.015),
+    round: cylinder(24, 0.5),
+    plate: cylinder(12, 0.54, 0.42),
+    cone: pineCone(),
     // The skewed top follows the cut. The broad toe disappears into the field.
     bank: bank(),
     pad: mould(
-      12,
+      18,
       [
         [-0.5, 0],
         [-0.485, 0.37],
@@ -221,7 +372,7 @@ export function primitives(ground) {
     ),
     canopy: canopy(1),
     windscreen: canopy(0.67),
-    lens: mould(16, [
+    lens: mould(20, [
       [-0.5, 0],
       [-0.38, 0.33],
       [0, 0.5],
@@ -229,7 +380,7 @@ export function primitives(ground) {
       [0.5, 0],
     ]),
     helmet: mould(
-      20,
+      28,
       [
         [-0.5, 0],
         [-0.5, 0.43],
@@ -243,7 +394,7 @@ export function primitives(ground) {
       0.91,
     ),
     // The local Y axis follows the limb, with a tucked cuff at the far end.
-    sleeve: mould(10, [
+    sleeve: mould(16, [
       [-0.5, 0],
       [-0.465, 0.42],
       [-0.29, 0.49],
@@ -278,11 +429,13 @@ export function primitives(ground) {
       [0.5, 0.36],
       [0.5, 0],
     ]),
-    ball: lathe(8, [
+    ball: mould(16, [
       [-0.5, 0],
-      [-0.34, 0.4],
-      [0, 0.52],
-      [0.34, 0.4],
+      [-0.42, 0.28],
+      [-0.24, 0.44],
+      [0, 0.5],
+      [0.24, 0.44],
+      [0.42, 0.28],
       [0.5, 0],
     ]),
   };

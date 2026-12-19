@@ -141,8 +141,9 @@ export function earthworks(mesh, height) {
         for (const edge of sides) {
           const at = (u, h) => [curve(s, t + u) + edge * 1.72, height(curve(s, t + u), z + u) + h, z + u];
           for (let j = 0; j < 4; j++)
-            beam(at(-0.03, 0.095 + j * 0.214), at(1.03, 0.095 + j * 0.214), 0.19, 0.224, pick(timber), 0, "round");
-          if (t % 2 === 0 || gap(t - 0.5)) beam(at(0, -0.24), at(0, 0.92 + rand() * 0.16), 0.19, 0.21, pick(timber));
+            beam(at(-0.03, 0.095 + j * 0.214), at(1.03, 0.095 + j * 0.214), 0.19, 0.224, pick(timber), 18, "round");
+          if (t % 2 === 0 || gap(t - 0.5))
+            beam(at(0, -0.24), at(0, 0.92 + rand() * 0.16), 0.19, 0.21, pick(timber), 18, "round");
           const shoulder = mid + edge * 2.59,
             base = height(shoulder, z + 0.5);
           add(

@@ -171,8 +171,8 @@ export function drawTrooper(
     part(shape, headPoint(u, v, w), a, b, c, color, kind, gaze, vertical, ear);
   }
 
-  head("pad", 0, -0.006, 0, 0.268, 0.319, 0.254, 0x4f4938);
-  head("pad", 0.062, -0.037, 0, 0.184, 0.174, 0.216, 0xad7550);
+  head("ball", 0, -0.006, 0, 0.268, 0.319, 0.254, 0x4f4938);
+  head("ball", 0.062, -0.037, 0, 0.184, 0.174, 0.216, 0xad7550);
   head("pad", 0.069, -0.095, 0, 0.212, 0.111, 0.218, id % 3 === 0 ? 0x494d3f : 0x655b46, fabric);
   head("pad", 0.14, -0.066, 0, 0.089, 0.092, 0.146, web);
   head("pad", 0.011, -0.145, 0, 0.291, 0.077, 0.282, pack, fabric);
@@ -203,9 +203,13 @@ export function drawTrooper(
   const mag = plus(grip, forward, 0.099);
   beam(mag, plus(plus(mag, up, -0.186), forward, 0.044), 0.086, 0.055, dark);
   part("box", plus(grip, up, 0.086), 0.16, 0.043, 0.061, dark);
-  part("pad", plus(grip, up, 0.126), 0.082, 0.071, 0.061, hardware);
+  part("pad", plus(grip, up, 0.126), 0.088, 0.074, 0.064, hardware);
+  // Reflective red-dot optic lens & tactical rail laser module for close-up inspection.
+  part("lens", plus(plus(grip, up, 0.126), forward, 0.044), 0.022, 0.046, 0.046, 0x3b6e82, 12);
+  part("box", plus(plus(guard, up, 0.048), right, 0.042), 0.095, 0.032, 0.036, web);
   beam(guard, tip, 0.037, 0.037, dark, 0, "round");
   beam(guard, barrel(0.145), 0.076, 0.071, web, 0, "pad");
+  beam(barrel(0.08), plus(barrel(0.08), up, -0.092), 0.036, 0.034, dark, 0, "round");
   for (const t of [0.038, 0.068, 0.098, 0.128]) beam(barrel(t), barrel(t + 0.011), 0.081, 0.077, dark);
   beam(barrel(0.14), plus(barrel(0.14), up, 0.078), 0.026, 0.026, dark);
   beam(barrel(0.306), tip, 0.054, 0.054, hardware, 0, "round");

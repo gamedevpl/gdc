@@ -48,7 +48,8 @@ uniform sampler2D uGround;
 uniform sampler2DShadow uShadow;
 uniform mat3 uSun;
 uniform vec3 uCenter,uEye;
-uniform float uSpan,uShadowRange,uTime,uPersp;
+uniform float uSpan,uShadowRange,uTime,uPersp,uViewH;
+uniform vec2 uFov;
 uniform float uThermal,uMoving,uCombined;
 uniform vec4 uRoad[8];
 ${GLAZING}
@@ -71,12 +72,36 @@ void main(){
  ${MATERIAL_INPUTS}
  float slope=dot(n,uSun[2]);
  vec3 sc=(vWorld-uCenter)*uSun;
- float bias=.011+uShadowRange*(.00046+.0008*(1.-slope));
+ float bias=.008+uShadowRange*(.00038+.00072*(1.-slope));
  vec3 shadowUV=vec3(.5+.5*sc.xy/uShadowRange,.5-(sc.z+bias)/24000.);
+ // 9-tap rotated Vogel-disk soft PCF in close-up/perspective; fast 4-tap rotated PCF in wide overview.
+ float ang=hash(gl_FragCoord.xy)*6.283185;
+ float ca=cos(ang),sa=sin(ang);
+ mat2 rot=mat2(ca,-sa,sa,ca);
+ float rad=uPersp>.5 ? .00068 : .00046;
  float shadow=0.;
- for(int j=-1;j<=1;j+=2)for(int i=-1;i<=1;i+=2)
-   shadow+=.25*texture(uShadow,shadowUV+vec3(vec2(i,j)*.00031,0.));
+ if(uPersp>.5 || uSpan<140.){
+   for(int i=0;i<9;i++){
+     float fi=float(i);
+     float r=sqrt((fi+.5)/9.)*rad;
+     float th=fi*2.399963;
+     vec2 off=rot*(vec2(cos(th),sin(th))*r);
+     shadow+=texture(uShadow,shadowUV+vec3(off,0.));
+   }
+   shadow/=9.;
+ }else{
+   for(int i=0;i<4;i++){
+     float fi=float(i);
+     float r=sqrt((fi+.5)/4.)*rad;
+     float th=fi*2.399963;
+     vec2 off=rot*(vec2(cos(th),sin(th))*r);
+     shadow+=texture(uShadow,shadowUV+vec3(off,0.));
+   }
+   shadow*=.25;
+ }
  shadow=mix(shadow,1.,smoothstep(.88,.996,max(abs(sc.x),abs(sc.y))/uShadowRange));
+ float eyeDist=length(p-uEye);
+ float pxMetres=uPersp>.5 ? eyeDist/max(300.,uFov.y*max(240.,uViewH)*.5) : uMetres;
  float variation=noise(xz*.13)+.6*noise(xz*.51)+.38*noise(xz*2.);
  if(kind==21.){
     vec2 at=(xz+vec2(1096,1072))/vec2(8192,6144);
@@ -88,7 +113,7 @@ void main(){
     float bare=smoothstep(.01,.13,base.r-base.b);
     base-=bare*.09*noise(xz*4.4);
     base+=.04*(noise(xz*11.)-.5);
-    if(uSpan<530.){
+    if(uSpan<530. || uPersp>.5){
       float track=200.,along=0.;
       for(int i=0;i<8;i++){
         vec2 d=uRoad[i].zw, delta=xz-uRoad[i].xy;
@@ -102,7 +127,7 @@ void main(){
       float till=dot(xz,vec2(.31,.95))+.18*broad+.06*variation;
       float fur=cos(till*8.15+1.21*grain.r);
       float fallow=smoothstep(.27,.75,noise(xz*.036)+.32*(broad-.5));
-      float rows=(1.-smoothstep(.064,.22,uMetres))*smoothstep(.22,.74,fields-.15*variation)*(1.-smoothstep(.48,.84,crust));
+      float rows=(1.-smoothstep(.064,.22,pxMetres))*smoothstep(.22,.74,fields-.15*variation)*(1.-smoothstep(.48,.84,crust));
       float drift=texture(uNoise,xz*.0078).r;
       float earth=.93*rough+.22*(broad-.5)+.28*(variation-1.)+.33*(drift-.5);
       float shoulder=1.-smoothstep(4.5,8.,track+2.7*(crust-.5));
@@ -110,10 +135,10 @@ void main(){
       float rut=abs(abs(track-3.)-1.14)+.058*(grain.r-.5);
       float wheel=1.-smoothstep(.16,.33,rut);
       float phase=(along+.34*rut)*(24./.61)+.42*(grain.b-.5);
-      float lug=smoothstep(-.4,.21,cos(phase)+.42*(speck-.5))*(1.-smoothstep(.022,.095,uMetres));
+      float lug=smoothstep(-.4,.21,cos(phase)+.42*(speck-.5))*(1.-smoothstep(.022,.095,pxMetres));
       float ridge=1.-smoothstep(.014,.089,abs(rut-.28));
       vec2 grit=texture(uNoise,xz*.46).gb-.5;
-      float fidelity=1.-smoothstep(125.,530.,uSpan);
+      float fidelity=uPersp>.5 ? 1.-smoothstep(65.,480.,eyeDist) : 1.-smoothstep(125.,530.,uSpan);
       vec3 snow=vec3(.826,.865,.923)*(.94+.21*(rough-.5)+.028*fur*fallow+.088*(powder-.5)+.17*(drift-.5)+.17*(fields-.85));
       snow*=.84+.16*smoothstep(.27,.75,surface.r);
       snow*=1.-.19*smoothstep(.5,.8,grain.r*.55+crust*.45+fur*.09);
@@ -126,8 +151,14 @@ void main(){
       snow=mix(snow,vec3(.39,.34,.31)*(.65+.88*crust),cut*(.41+.38*lug));
       snow+=.065*(1.-smoothstep(.025,.19,abs(rut-.39)))*crust;
       albedo=mix(base,snow,fidelity*(1.-smoothstep(.035,.18,surface.g-surface.r)));
+      // Wind-carved sastrugi micro-relief & smooth dune normals erase coarse hill faceting up close.
+      float closeDetail=1.-smoothstep(.018,.11,pxMetres);
+      vec2 windUV=vec2(dot(xz,vec2(.86,.51)),dot(xz,vec2(-.51,.86)));
+      float sasA=texture(uNoise,windUV*vec2(.09,.36)).r;
+      float sasB=texture(uNoise,windUV*vec2(.32,1.18)+.21*sasA).g;
+      vec2 microN=(texture(uNoise,xz*2.15).rg-.5)*closeDetail*.36;
       float ripple=(.14+.24*mud+.25*lug)*fidelity;
-      n=normalize(n+vec3(grit.x,0.,grit.y)*ripple+vec3(.09,0.,-.13)*(crust-.5));
+      n=normalize(n+vec3(grit.x,0.,grit.y)*ripple+vec3(.09,0.,-.13)*(crust-.5)+vec3((sasA-.5)*.22+microN.x,0.,(sasB-.5)*.26+microN.y)*fidelity);
       vec2 uvBoot=(p.xz-uOrigin)/80.+.5;
       float fade=1.-smoothstep(.42,.497,max(abs(uvBoot.x-.5),abs(uvBoot.y-.5)));
       float sole=texture(uBoots,uvBoot).r;
@@ -145,8 +176,17 @@ void main(){
       albedo=mix(albedo,vec3(.31,.245,.201)*(.52+.92*crust),pit);
       albedo+=.085*lip;
       n=normalize(n-vec3(pocket.x,0.,pocket.y)*(3.1*lip+pit));
-      sheen=.048+.12*wheel+.17*smoothstep(.82,.99,powder);
-      if(uSpan<425.){
+      sheen=.055+.24*wheel*(1.-mud*.45)+.19*smoothstep(.78,.99,powder);
+      // Ultra-fine sub-pixel sun-glint snow crystal micro-sparkles strictly up close in perspective.
+      if(uPersp>.5 && closeDetail>.2 && uThermal<.5){
+        float nearGlint=1.-smoothstep(4.,22.,length(p-uEye));
+        if(nearGlint>.01){
+          vec2 scell=floor(xz*115.+viewDir.xz*16.);
+          float glint=step(.9955,hash(scell))*nearGlint*closeDetail*(1.-mud)*(1.-wheel*.8)*smoothstep(.2,.8,slope)*shadow;
+          emit+=vec3(.95,1.02,1.12)*glint*.26;
+        }
+      }
+      if(uSpan<425. || uPersp>.5){
         for(int i=0;i<uHullCount;i++){
           vec2 d=p.xz-uHull[i].xy, r=uHull[i].zw;
           vec2 q=vec2(dot(d,r),dot(d,vec2(-r.y,r.x)));
@@ -221,7 +261,7 @@ void main(){
       float row=floor(v);
       float rim=abs(fract(v)-.5);
       float timber=(1.-smoothstep(.415,.49,rim))*(1.-smoothstep(.83,.88,abs(u)+.12*hash(vec2(row,side))));
-      timber*=1.-smoothstep(.035,.12,uMetres);
+      timber*=1.-smoothstep(.035,.12,pxMetres);
       float fibre=noise(vec2(u*2.,t*96.));
       vec3 wood=vec3(.39,.30,.218)*(.61+.41*hash(vec2(row,3.))+.23*fibre+.19*rough);
       float pin=length(vec2(abs(u)-.61,(fract(v)-.5)*.24));
@@ -242,7 +282,7 @@ void main(){
  }else if(mat==11.||mat==16.){
     // Leave the glazing free of the paint, snow and mud finish.
     albedo=base;
- }else if(uSpan<245.){
+ }else if(uSpan<245. || uPersp>.5){
     float deck=0.,nearest=1e8;
     if(vehicle)for(int i=0;i<8;i++){
       vec2 delta=p.xz-uHull[i].xy;
@@ -254,8 +294,8 @@ void main(){
     if(mat==7.) emit=albedo*2.28;
  }else{
     albedo*=.91+.1*variation;
-    if(kind==13.)albedo=mix(albedo,vec3(.78,.84,.86),smoothstep(.05,.71,n.y+.31*(variation-1.)));
-    if(kind==3.||kind==7.)emit=albedo;
+    if(mat==13.)albedo=mix(albedo,vec3(.82,.87,.90),smoothstep(.04,.64,n.y+.34*(variation-1.)+.18*(fract(vMat.w)-.5)));
+    if(mat==3.||mat==7.)emit=albedo;
  }
  float cover=smoothstep(.23,.83,noise(xz*.00115+uTime*vec2(.004,.001))+.3*noise(xz*.0025)-.16);
  if(uSpan<650.)for(int i=0;i<6;i++){
@@ -266,7 +306,7 @@ void main(){
    shadow*=1.-plume.w*(1.-smoothstep(.06,1.08,d+.24*(variation-1.)));
  }
  float lit=shadow*(1.-.155*cover);
- vec3 ambient=mix(vec3(.32,.31,.34),vec3(.49,.54,.665),n.y*.5+.5);
+ vec3 ambient=mix(vec3(.28,.33,.41),vec3(.50,.56,.69),n.y*.5+.5);
  vec3 rgb=albedo*(ambient*ao+vec3(1.298,1.143,.878)*max(dot(n,uSun[2]),0.)*lit);
  bool glass=(mat==11.||mat==16.) && uThermal<.5;
  if(glass)rgb=glazing(p,n,viewDir,base,lit,mat==16.);
@@ -285,8 +325,8 @@ void main(){
  }
  rgb+=emit;
  float fogDist=uPersp>.5 ? length(p-uEye) : length(p-uCenter);
- float fogAmt=uPersp>.5 ? smoothstep(55.,840.,fogDist)*.76 : smoothstep(80.,2900.,fogDist)*.22;
- rgb=mix(rgb,vec3(.69,.76,.82),fogAmt);
+ float fogAmt=uPersp>.5 ? smoothstep(65.,1520.,fogDist)*.98 : smoothstep(80.,2900.,fogDist)*.22;
+ rgb=mix(rgb,vec3(.73,.79,.85),fogAmt);
  vec2 border=abs(xz-vec2(3000.,2000.))-vec2(2950.,1980.);
  float haze=smoothstep(100.,1800.,max(border.x,border.y));
  float mist=noise(xz*.0023+uTime*.012)+.5*noise(xz*.008);
@@ -319,7 +359,7 @@ uniform sampler2D uImage;
 uniform highp sampler2D uDepth;
 uniform float uMetres,uPersp,uOpticMode,uEw;
 uniform mat3 uBasis,uSun;
-uniform vec2 uFov;
+uniform vec2 uFov,uClip;
 uniform vec2 uPx;
 ${CONTACT("24000.")}
 uniform vec2 pixel;
@@ -340,17 +380,34 @@ vec3 winterSky(vec2 uv){
  vec2 ndc=uv*2.-1.;
  vec3 ray=normalize(uBasis*vec3(ndc/max(vec2(.1),uFov),-1.));
  float up=clamp(ray.y,-.12,1.);
- vec3 horiz=vec3(.70,.77,.83);
- vec3 zenith=vec3(.34,.45,.57);
- vec3 sky=mix(horiz,zenith,pow(max(0.,up),.58));
- if(ray.y>.01){
-   vec2 cuv=ray.xz/(ray.y+.18)*.32+vec2(time*.007,time*.002);
+ vec3 horiz=vec3(.73,.79,.85);
+ vec3 zenith=vec3(.31,.43,.56);
+ vec3 sky=mix(horiz,zenith,pow(max(0.,up),.56));
+ if(ray.y>.005){
+   vec2 cuv=ray.xz/(ray.y+.17)*.32+vec2(time*.007,time*.002);
    float c1=n2(cuv*3.2)+.5*n2(cuv*7.8)+.25*n2(cuv*16.);
-   float deck=smoothstep(.68,1.45,c1)*smoothstep(.01,.24,ray.y);
-   sky=mix(sky,vec3(.82,.87,.91),deck*.58);
+   float c2=n2(cuv*1.5-vec2(time*.004,.003));
+   float deck=smoothstep(.65,1.45,c1)*smoothstep(.01,.24,ray.y);
+   sky=mix(sky,vec3(.84,.89,.93),deck*.6);
+   sky=mix(sky,vec3(.60,.67,.74),smoothstep(.45,.95,c2)*smoothstep(.06,.35,ray.y)*.24);
  }
  float sunDot=max(0.,dot(ray,normalize(uSun[2])));
- sky+=vec3(1.,.89,.72)*(pow(sunDot,18.)*.22+pow(sunDot,140.)*.48);
+ sky+=vec3(1.,.90,.74)*(pow(sunDot,16.)*.20+pow(sunDot,180.)*.55);
+ // Atmospheric mist-bathed distant snow mountain silhouettes fading cleanly into valley haze.
+ float az=atan(ray.x,ray.z);
+ float farRidge=.028+.019*sin(az*3.+.7)+.012*sin(az*7.4+2.1)+.006*n2(vec2(az*14.,1.7));
+ if(ray.y<farRidge && ray.y>-.025){
+   float mistBase=smoothstep(-.018,.012,ray.y);
+   float crest=smoothstep(farRidge-.016,farRidge,ray.y);
+   vec3 mtn=mix(horiz,mix(vec3(.61,.69,.77),vec3(.84,.89,.94),crest*.7),mistBase*.68);
+   sky=mix(sky,mtn,smoothstep(farRidge+.003,farRidge-.005,ray.y));
+ }
+ float nearRidge=.010+.008*sin(az*5.3-1.4)+.005*n2(vec2(az*28.,5.1));
+ if(ray.y<nearRidge && ray.y>-.025){
+   float mistBase=smoothstep(-.015,.006,ray.y);
+   vec3 woods=mix(horiz,vec3(.53,.60,.67),mistBase*.55);
+   sky=mix(sky,woods,smoothstep(nearRidge+.002,nearRidge-.004,ray.y));
+ }
  if(uWeather.z>.5){
    if(uWeather.z>2.5) sky=vec3(.07,.28,.12)*(dot(sky,vec3(.3,.5,.2))+.2);
    else if(uWeather.z>1.5) sky=vec3(.78,.83,.86);
@@ -358,18 +415,40 @@ vec3 winterSky(vec2 uv){
  }
  return sky;
 }
+float linZ(float d){
+ float n=uClip.x,f=uClip.y;
+ return (2.*n*f)/max(.001,f+n-(d*2.-1.)*(f-n));
+}
+float perspContact(vec2 uv,float dRaw){
+ float z=linZ(dRaw);
+ if(z>68. || z<uClip.x+.1) return 0.;
+ float fade=1.-smoothstep(24.,68.,z);
+ float stepPx=clamp(12./max(1.5,z),1.5,9.);
+ float occ=0.;
+ vec2 dir=vec2(1.,0.);
+ for(int i=0;i<6;i++){
+   vec2 off=dir*stepPx*pixel;
+   float zA=linZ(texture(uDepth,clamp(uv+off,vec2(.001),vec2(.999))).r);
+   float zB=linZ(texture(uDepth,clamp(uv-off,vec2(.001),vec2(.999))).r);
+   float dA=z-zA,dB=z-zB;
+   if(dA>.035 && dA<1.15) occ+=smoothstep(.035,.32,dA)*(1.-smoothstep(.55,1.15,dA));
+   if(dB>.035 && dB<1.15) occ+=smoothstep(.035,.32,dB)*(1.-smoothstep(.55,1.15,dB));
+   dir=mat2(.866025,.5,-.5,.866025)*dir;
+ }
+ return min(.36,occ*.068*fade);
+}
 void main(){
  float g=grain(gl_FragCoord.xy+floor(time*17.));
  float line=grain(vec2(floor(gl_FragCoord.y/5.),floor(time*20.)));
  float ewBand=uEw>0.01 ? step(.72-uEw*.35,grain(vec2(floor(gl_FragCoord.y/3.),floor(time*28.))))*uEw : 0.;
  float glitch=pow(1.-signal,3.)+ewBand*.42;
  vec2 baseUv=vUv;
- // Subtle wide-angle GoPro / FPV barrel warp for helmet & FPV feeds
+ // Subtle wide-angle GoPro / FPV barrel warp normalized so all four corners stay strictly in-bounds.
  if(uPersp>.5 && (uOpticMode==1. || uOpticMode==3.)){
    vec2 d=baseUv-.5;
    float r2=dot(d,d);
-   float k=uOpticMode==3. ? .13 : .085;
-   baseUv=.5+d*(1.+k*r2);
+   float k=uOpticMode==3. ? .09 : .055;
+   baseUv=.5+d*(1.+k*r2)/(1.+k*.5);
  }
  vec2 uv=clamp(baseUv+vec2((.038*glitch+.028*ewBand)*(line-.5)*step(.76,line),0.),vec2(.001),vec2(.999));
  float depthRaw=texture(uDepth,uv).r;
@@ -397,6 +476,9 @@ void main(){
    rgb*=scan;
  }
  float detail=uPersp>.5 ? 0. : 1.-smoothstep(.08,.31,uMetres);
+ if(uPersp>.5 && depthRaw<.99992){
+   rgb*=1.-perspContact(uv,depthRaw);
+ }
  if(detail>0.){
    float z=(.5-depthRaw)*24000.;
    float focus=abs((uv.y-.51)*1.1-z*.29/max(8.,uMetres/pixel.y));
@@ -497,9 +579,69 @@ function rimDetails(group, cam, craters, floor, range) {
     }
   }
 }
+// Scatter dry winter grass tufts, snowdrifts, stones and twigs near the camera
+// so eye-level perspective and close drone views feel grounded and tactile.
+function nearProps(group, cam, floor) {
+  const view = cam.view;
+  const cx = cam.persp ? view.eye[0] : cam.x;
+  const cz = cam.persp ? view.eye[2] : cam.z;
+  const rad = cam.persp ? 64 : 48;
+  const cell = 7;
+  const roads = nearbyRoads(cx, cz);
+  const onRoad = (px, pz) => {
+    for (let i = 0; i < roads.length; i += 4) {
+      const rx = roads[i],
+        rz = roads[i + 1],
+        dx = roads[i + 2],
+        dz = roads[i + 3];
+      const l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((px - rx) * dx + (pz - rz) * dz) / l2));
+      if (Math.hypot(px - (rx + dx * t), pz - (rz + dz * t)) < 6.2) return true;
+    }
+    return false;
+  };
+  const i0 = Math.floor((cx - rad) / cell),
+    i1 = Math.floor((cx + rad) / cell);
+  const j0 = Math.floor((cz - rad) / cell),
+    j1 = Math.floor((cz + rad) / cell);
+  for (let j = j0; j <= j1; j++) {
+    for (let i = i0; i <= i1; i++) {
+      const rng = mulberry32(((i * 73856093) ^ (j * 19349663)) >>> 0);
+      const bx = (i + 0.15 + rng() * 0.7) * cell;
+      const bz = (j + 0.15 + rng() * 0.7) * cell;
+      const d = Math.hypot(bx - cx, bz - cz);
+      if (d > rad || d < 2.2) continue;
+      const by = floor(bx, bz);
+      if (!visible(view, { x: bx, z: bz }, by + 0.4, 3.5)) continue;
+      if (onRoad(bx, bz)) continue;
+      const roll = rng();
+      if (roll < 0.54) {
+        const count = d < 32 ? 3 : 2;
+        for (let k = 0; k < count; k++) {
+          const ux = bx + (rng() - 0.5) * 1.4,
+            uz = bz + (rng() - 0.5) * 1.4;
+          const uy = floor(ux, uz);
+          const s = 0.34 + rng() * 0.42;
+          group.add("tuft", ux, uy + s * 0.38, uz, s, s * (0.85 + rng() * 0.45), s, 0x8f7a55, rng() * 6.28, 0, 0, 19);
+        }
+      } else if (roll < 0.78) {
+        const w = 1.1 + rng() * 1.9,
+          h = 0.18 + rng() * 0.28;
+        group.add("drift", bx, by + h * 0.3, bz, w, h, w * (0.65 + rng() * 0.4), 0xcfdbe3, rng() * 6.28, 0, 0, 1.05);
+      } else {
+        const s = 0.14 + rng() * 0.24;
+        group.add("plate", bx, by + s * 0.25, bz, s * 1.5, s * 0.68, s * 1.2, 0x4b423a, rng() * 6.28, 0.2 * (rng() - 0.5), 0.2 * (rng() - 0.5), 4);
+        if (d < 34) {
+          group.add("bark", bx + 0.35, by + 0.05, bz - 0.2, 0.045, 0.65 + rng() * 0.6, 0.045, 0x45372d, rng() * 6.28, 1.48, 0, 18);
+        }
+      }
+    }
+  }
+}
+
 // Cache an expanded projected rectangle. Its margin covers motion within
 // the cell, tilt and azimuth buckets, tree crowns and off-screen casters.
-function details(trees, cam, craters, floor) {
+function details(trees, cam, craters, floor, lite = false) {
   const { sin, cos } = Math;
   const group = batch();
   const bucket = {
@@ -509,8 +651,9 @@ function details(trees, cam, craters, floor) {
     persp: !!cam.persp,
     view: cam.view,
   };
-  const range = cam.persp ? 380 : footprint(bucket, 185, 20) + 84;
-  if (cam.span < 193) rimDetails(group, cam, craters, floor, range);
+  const range = lite ? 240 : cam.persp ? 380 : footprint(bucket, 185, 20) + 84;
+  if (!lite && (cam.span < 193 || cam.persp)) rimDetails(group, cam, craters, floor, range);
+  if (!lite && (cam.persp || cam.span < 115)) nearProps(group, cam, floor);
   const view = cam.view;
   for (const [x, y, z, h] of trees) {
     const d = Math.hypot(x - cam.x, z - cam.z);
@@ -518,57 +661,40 @@ function details(trees, cam, craters, floor) {
     const pad = cam.persp ? 18 + h * 1.6 : 64 + 2.4 * h + 0.19 * d + 0.063 * Math.abs(y - view.center[1]);
     if (!visible(view, { x, z }, y + h * 0.5, pad)) continue;
     // Distance-based LOD in perspective mode; span-based in orthographic mode.
-    const dEye = cam.persp ? Math.max(14, Math.hypot(x - view.eye[0], z - view.eye[2])) : bucket.span;
-    const effSpan = cam.persp ? dEye * 1.15 : bucket.span;
+    const dEye = cam.persp ? Math.max(12, Math.hypot(x - view.eye[0], z - view.eye[2])) : bucket.span;
+    const effSpan = cam.persp ? dEye * 1.05 : bucket.span;
     const pixels = (h * Math.min(960, cam.height)) / effSpan;
     const blend = 0.5 + 0.5 * sin(x * 31 + z * 13);
-    if (effSpan >= 310 + blend * 95) {
+    if (effSpan >= (lite ? 140 : cam.persp ? 245 : 310) + blend * 85) {
       distantPine(group, x, y, z, h);
       continue;
     }
-    if (pixels > 60 + blend * 23 && effSpan < 166 + blend * 54) {
+    if (!lite && ((cam.persp && dEye < 64 + blend * 22) || (pixels > 58 + blend * 22 && effSpan < 150 + blend * 48))) {
       pine(group.add, mulberry32((x * 313 + z * 681) | 0), () => y, x, z, h);
-      group.add("cone", x, y + h * 0.54, z, h * 0.23, h * 0.74, h * 0.25, 0x243b36);
+      group.add("cone", x, y + h * 0.54, z, h * 0.22, h * 0.72, h * 0.22, 0x1e332f, blend * 6, 0, 0, 13.2);
       continue;
     }
-    if (pixels > 21 + blend * 7 && effSpan < 248 + blend * 78) {
-      group.add("cone", x, y + h * 0.54, z, h * 0.39, h * 0.91, h * 0.39, 0x293d39);
-      for (let j = 0; j < 25; j++) {
-        const a = j * 2.39 + z,
-          l = h * (0.329 - (0.25 * j) / 25) * (0.86 + 0.14 * sin(x + j));
-        group.add(
-          "bough",
-          x + 0.39 * l * cos(a),
-          y + h * (0.19 + 0.03 * j),
-          z - 0.39 * l * sin(a),
-          l * 1.26,
-          l * 0.64,
-          l * 1.51,
-          0x2c453c,
-          a,
-          -0.31 + 0.16 * sin(a),
-          0.22 * cos(j),
-          13.58,
-        );
-      }
-      continue;
-    }
-    group.add("round", x, y + h * 0.31, z, h * 0.038, h * 0.82, h * 0.038, 0x473e37);
-    for (let j = 0; j < 5; j++) {
-      const a = h * (0.57 - j * 0.086),
-        angle = j * 1.73 + x;
-      group.add("cone", x, y + h * (0.33 + j * 0.14), z, a, h * 0.38, a, 0x304743, angle, 0.035 * Math.sin(angle));
+    // Rich organic mid-range bough cluster (eliminates flat stacked white cones).
+    group.add("bark", x, y + h * 0.36, z, 0.16 + h * 0.015, h * 0.85, 0.16 + h * 0.015, 0x453529, blend * 6, 0, 0, 18);
+    group.add("cone", x, y + h * 0.54, z, h * 0.34, h * 0.86, h * 0.34, 0x223834, blend * 6, 0, 0, 13.3);
+    const boughs = lite ? 9 : cam.persp && dEye < 150 ? 16 : 11;
+    for (let j = 0; j < boughs; j++) {
+      const u = j / boughs;
+      const a = j * 2.39 + z,
+        l = h * (0.32 - 0.24 * u) * (0.86 + 0.14 * sin(x + j));
       group.add(
-        "cone",
-        x,
-        y + h * (0.383 + j * 0.14),
-        z,
-        a * 0.86,
-        h * 0.34,
-        a * 0.86,
-        0xabbcbe,
-        angle,
-        0.045 * Math.sin(angle),
+        "bough",
+        x + 0.38 * l * cos(a),
+        y + h * (0.19 + 0.72 * u),
+        z - 0.38 * l * sin(a),
+        l * 1.24,
+        l * 0.62,
+        l * 1.44,
+        j % 2 ? 0x264038 : 0x2f4b41,
+        a,
+        -0.31 + 0.16 * sin(a),
+        0.22 * cos(j),
+        13.52,
       );
     }
   }
@@ -761,7 +887,8 @@ export function aerial(gl) {
       },
     };
   }
-  const sunMap = target(sunSize, sunSize, true);
+  const sunMap = target(sunSize, sunSize, true),
+    pipSunMap = target(512, 512, true);
   let frame, pipFrame, treeCache, pipTreeCache, lastImpact, standing, fallen, fallUntil;
   let backdrop, cachedView, previousView;
   function thermalValue(cam) {
@@ -780,7 +907,7 @@ export function aerial(gl) {
     const view = cam.view,
       isPersp = !!view.persp,
       range = isPersp ? 145 : Math.max(26, Math.hypot(...view.half) * 1.24),
-      shadowRange = isPersp ? 128 : Math.max(range, footprint(cam, Math.min(45, cam.span * 0.16)) * 1.13);
+      shadowRange = isPersp ? 76 : Math.max(range, footprint(cam, Math.min(45, cam.span * 0.16)) * 1.13);
     const event = dynamic.impacts.at(-1) ?? null;
     const next = windowFor(cam, area);
     const change = event !== lastImpact;
@@ -885,11 +1012,13 @@ export function aerial(gl) {
       gl.uniform3fv(p.uEye, view.eye ?? view.center);
       gl.uniform2fv(p.uFov, view.fov ?? [1, 1]);
       gl.uniform2fv(p.uClip, view.clip ?? [0.22, 1400]);
+      gl.uniform1f(p.uWindTime, time);
       if (dst.color) {
         gl.uniformMatrix3fv(p.uSun, false, sun);
         gl.uniform1f(p.uSpan, range);
         gl.uniform1f(p.uShadowRange, shadowRange);
         gl.uniform1f(p.uTime, time);
+        gl.uniform1f(p.uViewH, dst.h);
         gl.uniform1f(p.uThermal, therm);
         gl.uniform1f(p.uMoving, 0);
         gl.uniform1f(p.uCombined, groundField.combined ? 1 : 0);
@@ -966,6 +1095,7 @@ export function aerial(gl) {
     gl.uniformMatrix3fv(post.uBasis, false, view.basis);
     gl.uniformMatrix3fv(post.uSun, false, sun);
     gl.uniform2fv(post.uFov, view.fov ?? [1, 1]);
+    gl.uniform2fv(post.uClip, view.clip ?? [0.22, 1400]);
     gl.uniform1f(post.uOpticMode, view.opticMode ?? 0);
     gl.uniform1f(post.uEw, cam.ewStrength ?? 0);
     gl.uniform3f(post.uWeather, dynamic.snow ?? 0, dynamic.light ?? 1, therm);
@@ -997,7 +1127,7 @@ export function aerial(gl) {
       dynamic.impacts.length,
     ].join("/");
     if (pKey !== pipTreeCache) {
-      pipNear.upload(details(standing, pipCam, land.craters, groundField.height));
+      pipNear.upload(details(standing, pipCam, land.craters, groundField.height, true));
       pipTreeCache = pKey;
     }
     const marks = dynamic.marks.slice();
@@ -1011,9 +1141,9 @@ export function aerial(gl) {
     gl.depthFunc(gl.LESS);
     gl.clearDepth(1);
     const therm = thermalValue(pipCam);
-    // Light shadow pass for PiP focus
-    gl.bindFramebuffer(gl.FRAMEBUFFER, sunMap.fbo);
-    gl.viewport(0, 0, sunMap.w, sunMap.h);
+    // Dedicated 512x512 lightweight shadow pass for the 320x180 PiP monitor.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, pipSunMap.fbo);
+    gl.viewport(0, 0, pipSunMap.w, pipSunMap.h);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(shadow.program);
     gl.uniform3fv(shadow.uCenter, view.center);
@@ -1023,6 +1153,7 @@ export function aerial(gl) {
     gl.uniform3fv(shadow.uEye, view.center);
     gl.uniform2fv(shadow.uFov, [1, 1]);
     gl.uniform2fv(shadow.uClip, [0.22, 1400]);
+    gl.uniform1f(shadow.uWindTime, time);
     world.draw();
     forts.draw();
     pipNear.draw();
@@ -1040,17 +1171,19 @@ export function aerial(gl) {
     gl.uniform3fv(field.uEye, view.eye ?? view.center);
     gl.uniform2fv(field.uFov, view.fov ?? [1, 1]);
     gl.uniform2fv(field.uClip, view.clip ?? [0.22, 1200]);
+    gl.uniform1f(field.uWindTime, time);
     gl.uniformMatrix3fv(field.uSun, false, sun);
-    gl.uniform1f(field.uSpan, 130);
+    gl.uniform1f(field.uSpan, 180);
     gl.uniform1f(field.uShadowRange, 110);
     gl.uniform1f(field.uTime, time);
+    gl.uniform1f(field.uViewH, ph);
     gl.uniform1f(field.uThermal, therm);
     gl.uniform1f(field.uMoving, 0);
     gl.uniform1f(field.uCombined, groundField.combined ? 1 : 0);
     gl.uniform4fv(field.uRoad, nearbyRoads(pipCam.x, pipCam.z));
     bind(0, texture);
     gl.uniform1i(field.uGround, 0);
-    bind(1, sunMap.depth);
+    bind(1, pipSunMap.depth);
     gl.uniform1i(field.uShadow, 1);
     gl.uniform1f(field.uMetres, pipCam.span / ph);
     gl.uniform4fv(field.uHull, dynamic.hulls);
@@ -1096,6 +1229,7 @@ export function aerial(gl) {
     gl.uniformMatrix3fv(post.uBasis, false, view.basis);
     gl.uniformMatrix3fv(post.uSun, false, sun);
     gl.uniform2fv(post.uFov, view.fov ?? [1, 1]);
+    gl.uniform2fv(post.uClip, view.clip ?? [0.22, 1400]);
     gl.uniform1f(post.uOpticMode, view.opticMode ?? 0);
     gl.uniform1f(post.uEw, pipCam.ewStrength ?? 0);
     gl.uniform3f(post.uWeather, dynamic.snow ?? 0, dynamic.light ?? 1, therm);
@@ -1115,6 +1249,7 @@ export function aerial(gl) {
       pipFrame?.dispose();
       backdrop?.dispose();
       sunMap.dispose();
+      pipSunMap.dispose();
       prints.dispose();
       resources.forEach((f) => f());
     },

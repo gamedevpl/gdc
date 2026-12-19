@@ -2515,3 +2515,18 @@ test("perspective optics resolve Helmet Cam, APC Thermal, OP Mast, FPV Nose-Cam 
   ]);
   assert.ok(behind[0] > 9000);
 });
+
+test("close-up primitives have finite geometry, unit normals and valid indices", () => {
+  const shapes = primitives();
+  for (const name of ["bark", "drift", "tuft", "bough", "cone", "round", "ball", "pad", "helmet", "sleeve", "lens"]) {
+    const geo = shapes[name];
+    assert.ok(geo && geo.vertices.length >= 18 && geo.indices.length >= 6, name);
+    const vCount = geo.vertices.length / 6;
+    for (let i = 0; i < geo.vertices.length; i += 6) {
+      for (let k = 0; k < 6; k++) assert.ok(Number.isFinite(geo.vertices[i + k]), name);
+      const nl = Math.hypot(geo.vertices[i + 3], geo.vertices[i + 4], geo.vertices[i + 5]);
+      assert.ok(Math.abs(nl - 1) < 0.06, `${name} normal length ${nl}`);
+    }
+    for (const idx of geo.indices) assert.ok(idx >= 0 && idx < vCount, `${name} index ${idx}`);
+  }
+});
