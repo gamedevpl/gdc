@@ -2673,3 +2673,106 @@ test("Helmet/BTR/OP feeds expose live overhead Drone & Tactical Map PiP with FOV
   assert.ok(pipMap && pipMap.meta.mode === "minimap" && pipMap.meta.channel === "MAPA");
   assert.equal(optics.cyclePiPMode(), "drone");
 });
+
+test("campaign progression unlocks stages 1->2->3, persists autosave in storage, and resumes deterministically", async () => {
+  const {
+    loadProgress,
+    recordStageWin,
+    resetProgress,
+    saveAutosave,
+    loadAutosave,
+    clearAutosave,
+    stageStatus,
+  } = await import("../docs/src/entries/winter-command/campaign.js");
+  const { simulate } = await import("../docs/src/entries/winter-command/replay.js");
+
+  const mem = new Map();
+  const store = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: (k) => mem.delete(k),
+  };
+
+  // Fresh progress starts on Stage 1
+  const p0 = loadProgress(store);
+  assert.equal(p0.unlockedStage, 1);
+  assert.deepEqual(p0.completedStages, []);
+
+  // Winning Stage 1 unlocks Stage 2 and records bestTime; winning Stage 2 unlocks Stage 3
+  const p1 = recordStageWin(p0, 1, 94, store);
+  assert.equal(p1.unlockedStage, 2);
+  assert.deepEqual(p1.completedStages, [1]);
+  assert.equal(p1.bestTime[1], 94);
+  const p2 = recordStageWin(loadProgress(store), 2, 132, store);
+  assert.equal(p2.unlockedStage, 3);
+  assert.deepEqual(p2.completedStages, [1, 2]);
+
+  // Run Stage 1 live battle with real commands, autosave, and verify deterministic resume
+  const live = new Operation({ combined: true, stage: 1 });
+  live.command("start");
+  live.advance(345);
+  assert.equal(live.stage, 1);
+  assert.equal(live.selected, "F2");
+  assert.ok(live.status("F2").front >= 45, "Stage 1 should open with strong blue presence in F2");
+  assert.ok(live.status("F2").enemy >= 35, "Stage 1 should open with strong red presence in F2");
+
+  // Compare Stage 1 intensity against Stage 0 baseline over 30 s
+  const base = new Operation({ combined: true, stage: 0 });
+  base.command("start");
+  base.advance(345);
+  let s1Veh = 0,
+    s0Veh = 0;
+  live.command("objective", "F2", "push");
+  for (let i = 0; i < 30; i++) {
+    live.advance(1);
+    base.advance(1);
+    s1Veh += live.fire.filter((e) => e.vehicle && Math.floor(e.at) === live.time - 1).length;
+    s0Veh += base.fire.filter((e) => e.vehicle && Math.floor(e.at) === base.time - 1).length;
+  }
+  assert.ok(s1Veh > s0Veh * 2, `Stage 1 should have far heavier armour fire (${s1Veh} vs ${s0Veh})`);
+  assert.ok(live.impacts.length > base.impacts.length, "Stage 1 should have heavier artillery/mortar impacts");
+
+  // Save autosave and reconstruct exact state via simulate(..., { stage: 1 })
+  assert.equal(
+    saveAutosave(
+      {
+        stage: live.stage,
+        time: live.time + live.fraction,
+        rate: 1,
+        selected: live.selected,
+        actions: live.combined.actions.slice(),
+        camera: { x: 2550, z: 980, span: 168, yaw: 0.2, optic: "drone", thermal: false },
+      },
+      store,
+    ),
+    true,
+  );
+  const loaded = loadAutosave(store);
+  assert.ok(loaded && loaded.stage === 1 && loaded.actions.length >= 1);
+  const { op: resumed } = simulate(loaded.actions, loaded.time, { stage: loaded.stage });
+  assert.equal(resumed.time, live.time);
+  assert.equal(resumed.stage, 1);
+  assert.equal(resumed.status("F2").front, live.status("F2").front);
+  assert.equal(resumed.status("F2").enemy, live.status("F2").enemy);
+  assert.equal(resumed.impacts.length, live.impacts.length);
+
+  // Stage 1 win condition: holding F2 for 15 consecutive ticks wins immediately
+  const sWin = new Operation({ combined: true, stage: 1 });
+  sWin.command("start");
+  sWin.advance(355);
+  sWin.orders.F2.owner = "blue";
+  sWin.orders.F2.control = 40;
+  for (const g of sWin.red) if (g.to === "F2") g.strength = 0;
+  sWin.advance(15);
+  assert.equal(sWin.phase, "won");
+  assert.equal(stageStatus(sWin, "pl").allOwned, true);
+
+  // Corrupt storage resilience + reset
+  store.setItem("wc-autosave-v1", "{bad-json");
+  assert.equal(loadAutosave(store), null);
+  clearAutosave(store);
+  const resetP = resetProgress(store);
+  assert.equal(resetP.unlockedStage, 1);
+  assert.deepEqual(resetP.completedStages, []);
+});
+

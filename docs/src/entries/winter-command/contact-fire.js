@@ -217,7 +217,8 @@ function gunfire(op, side, other, key, field, covering) {
     if (m.aim?.at === now || (m.suppressNext ?? 0) > now) continue;
     const mg = g.role === "support";
     const sSeed = now * 73856093 + m.id * 19349663;
-    const sChance = a.pace ? 0.11 : mg ? 0.56 : 0.38;
+    const boost = op.stage > 0 ? 0.12 : 0;
+    const sChance = a.pace ? 0.11 + boost * 0.5 : mg ? 0.56 + boost : 0.38 + boost;
     if (roll(sSeed) >= sChance * (m.shaken > now ? 0.35 : 1)) continue;
     let foe = null,
       bestD = mg ? 260 : 175;
@@ -232,7 +233,7 @@ function gunfire(op, side, other, key, field, covering) {
       bestD = d;
     }
     if (!foe) continue;
-    m.suppressNext = now + (mg ? 2 : 3) + floor(roll(sSeed + 7) * 2);
+    m.suppressNext = now + (op.stage > 0 ? (mg ? 1 : 2) : (mg ? 2 : 3)) + floor(roll(sSeed + 7) * 2);
     const at = now + 0.14 + roll(sSeed + 11) * 0.36;
     const rounds = mg ? 5 : 3;
     for (let n = 0; n < rounds; n++) {

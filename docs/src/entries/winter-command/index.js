@@ -23,6 +23,17 @@ import { OpticsController } from "./optics.js";
 import { drawOverwatchOverlay, drawTacticalMinimap } from "./pip-overlay.js";
 import { createWebGpuOptics } from "./wgpu-optics.js";
 import { buildHighlights, RadioChatter, ClipRecorder } from "./cinema.js";
+import {
+  stageConfig,
+  stageStatus,
+  loadProgress,
+  saveProgress,
+  recordStageWin,
+  resetProgress,
+  saveAutosave,
+  loadAutosave,
+  clearAutosave,
+} from "./campaign.js";
 
 const next = (values, v) => values[(values.indexOf(v) + 1) % values.length];
 export function createEntry(gl, host) {
@@ -32,7 +43,50 @@ export function createEntry(gl, host) {
   const state = {};
   let world, hud, controller, previous, time, lastBlast, style, wgpuOptics, recorder;
   let pipTick = 0,
-    lastPipMode = "";
+    lastPipMode = "",
+    lastSavedAt = 0,
+    lastSavedActions = 0,
+    stageRecorded = false;
+  function parseUrlStage() {
+    const raw = Number(new URLSearchParams(location.search).get("stage"));
+    return raw === 1 || raw === 2 || raw === 3 ? raw : null;
+  }
+  function persistSave(showToast = false) {
+    const { op, drone } = state;
+    if (
+      !op ||
+      state.briefing ||
+      state.replay ||
+      state.highlights ||
+      !op.combined ||
+      op.stage <= 0 ||
+      op.finished ||
+      op.time < 345
+    )
+      return false;
+    const saved = saveAutosave({
+      stage: op.stage,
+      time: op.time + op.fraction,
+      rate: op.rate,
+      selected: op.selected,
+      actions: op.combined.actions.slice(),
+      camera: {
+        x: Math.round(drone.x * 10) / 10,
+        z: Math.round(drone.z * 10) / 10,
+        span: Math.round(drone.span * 10) / 10,
+        yaw: Math.round(drone.yaw * 1000) / 1000,
+        optic: state.optics?.mode ?? "drone",
+        thermal: !!drone.thermal,
+      },
+    });
+    if (saved) {
+      state.autosave = loadAutosave();
+      lastSavedAt = op.time;
+      lastSavedActions = op.combined.actions.length;
+      if (showToast) state.savedToastUntil = performance.now() + 2600;
+    }
+    return saved;
+  }
   function close() {
     Object.assign(state, { mode: "normal", target: null, hover: null, help: false, directions: false, failedUntil: 0 });
   }
@@ -70,7 +124,7 @@ export function createEntry(gl, host) {
     const local = () => {
       if (!state.pendingReplay || original !== state.op) return;
       worker?.terminate();
-      begin(simulate(actions, until));
+      begin(simulate(actions, until, { stage: original.stage }));
     };
     try {
       worker = createWorker();
@@ -79,7 +133,7 @@ export function createEntry(gl, host) {
         e.preventDefault();
         local();
       };
-      worker.postMessage({ actions, until });
+      worker.postMessage({ actions, until, stage: original.stage });
     } catch {
       local();
     }
@@ -96,7 +150,7 @@ export function createEntry(gl, host) {
   function loadHighlightCut(hl, idx) {
     const cut = hl.cuts[idx];
     if (!cut) return stopHighlights();
-    const { op, cursor } = simulate(hl.actions, cut.start);
+    const { op, cursor } = simulate(hl.actions, cut.start, { stage: hl.original.stage });
     hl.idx = idx;
     hl.cutElapsed = 0;
     hl.cut = cut;
@@ -188,13 +242,71 @@ export function createEntry(gl, host) {
       state.coach = null;
     }
   }
-  function focusF2Battlefield(drone) {
-    // Frame both our unloading blue APCs on the east and the red enemy trench on the west!
+  function focusBattlefield(drone, key = state.op?.selected ?? "F2") {
+    const pt = sectors[key]?.at ?? sectors.F2.at;
+    const ox = key === "F2" ? -4 : 0;
     const span = Math.max(152, 168 / Math.max(0.55, drone.ratio));
-    drone.fly([sectors.F2.at[0] - 4, sectors.F2.at[1]], span);
+    drone.fly([pt[0] + ox, pt[1]], span);
     if (drone.flight) drone.flight.align = true;
   }
-  function reset(opening = false) {
+  function resumeSaved() {
+    const save = loadAutosave();
+    if (!save) return false;
+    try {
+      state.highlights = null;
+      state.cleanHud = false;
+      radio.reset();
+      cancelReplay();
+      sound.reset();
+      close();
+      const { op } = simulate(save.actions, save.time, { stage: save.stage });
+      const drone = (state.drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "low" }));
+      state.op = op;
+      state.stage = save.stage;
+      state.progress = loadProgress();
+      state.autosave = save;
+      state.optics ??= new OpticsController();
+      state.optics.reset();
+      op.rate = [1, 5, 15].includes(save.rate) ? save.rate : 1;
+      const focusKey = keys.includes(save.selected) ? save.selected : (stageConfig(save.stage)?.focus ?? "F2");
+      op.command("select", focusKey);
+      if (save.camera && Number.isFinite(save.camera.x) && Number.isFinite(save.camera.z)) {
+        const span = Math.max(60, Math.min(4400, Number(save.camera.span) || 168));
+        drone.x = save.camera.x;
+        drone.z = save.camera.z;
+        drone.span = drone.cam.dist = span;
+        if (Number.isFinite(save.camera.yaw)) drone.yaw = save.camera.yaw;
+        drone.thermal = !!save.camera.thermal;
+        drone.flight = null;
+        if (save.camera.optic && save.camera.optic !== "drone" && save.camera.optic !== "fpv") {
+          state.optics.setMode(save.camera.optic);
+        }
+      } else {
+        focusBattlefield(drone, focusKey);
+      }
+      state.activeCam = drone;
+      state.pipMeta = null;
+      state.briefing = false;
+      state.coach = null;
+      state.director = null;
+      time = 0;
+      lastBlast = op.impacts.length;
+      lastSavedAt = op.time;
+      lastSavedActions = op.combined?.actions.length ?? 0;
+      stageRecorded = false;
+      state.savedToastUntil = performance.now() + 2600;
+      state.rounds = 3;
+      state.weapon = "shell";
+      if (host.isPaused()) document.getElementById("pauseBtn")?.click();
+      return true;
+    } catch {
+      clearAutosave();
+      state.autosave = null;
+      reset(true);
+      return false;
+    }
+  }
+  function reset(opening = false, stageOverride = null, { clearSave = false } = {}) {
     state.highlights = null;
     state.cleanHud = false;
     radio.reset();
@@ -202,31 +314,47 @@ export function createEntry(gl, host) {
     sound.reset();
     close();
     const battle = new URLSearchParams(location.search).get("battle");
+    state.progress = loadProgress();
+    if (clearSave) {
+      clearAutosave();
+      state.autosave = null;
+    } else {
+      state.autosave = loadAutosave();
+    }
+    const classicOrStorm = battle === "classic" || battle === "storm";
+    const stage = classicOrStorm ? 0 : (stageOverride ?? state.stage ?? parseUrlStage() ?? state.progress.lastStage ?? 1);
+    state.stage = stage;
+    const focusKey = stageConfig(stage)?.focus ?? "F2";
     const op = (state.op = new Operation({
         storm: battle !== "classic",
-        combined: battle !== "classic" && battle !== "storm",
+        combined: !classicOrStorm,
+        stage,
       })),
       drone = (state.drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "low" }));
     state.optics ??= new OpticsController();
     state.optics.reset();
     state.activeCam = drone;
     state.pipMeta = null;
-    op.command("select", "G5");
+    op.command("select", focusKey);
     op.command("start");
     if (opening) {
       op.advance(345);
       op.rate = 1;
-      op.command("select", "F2");
+      op.command("select", focusKey);
       drone.openOn(
-        op.blue.find((g) => g.to === "F2"),
-        sectors.F2.at,
+        op.blue.find((g) => g.to === focusKey) ?? op.blue.find((g) => g.to === "F2"),
+        sectors[focusKey].at,
       );
     }
     state.briefing = opening;
-    state.coach = initCoach(opening);
+    state.coach = stage <= 1 ? initCoach(opening) : null;
     // Do not hijack the camera with auto-director while the guided first-3-moves coach is active.
     state.director = opening && op.storm && !state.coach ? { next: 354, dwell: 0 } : null;
     time = lastBlast = 0;
+    lastSavedAt = 0;
+    lastSavedActions = 0;
+    stageRecorded = false;
+    state.savedToastUntil = 0;
     state.rounds = 3;
     state.weapon = "shell";
   }
@@ -234,6 +362,36 @@ export function createEntry(gl, host) {
   function action(id, value) {
     const { op, drone } = state;
     const k = op.selected;
+    if (id === "resumeSave") {
+      resumeSaved();
+      return;
+    }
+    if (id === "stage-1" || id === "stage-2" || id === "stage-3") {
+      const nextStage = Number(id.slice(6));
+      if (nextStage <= (state.progress?.unlockedStage ?? 1) || parseUrlStage() === nextStage) {
+        if (state.progress) {
+          state.progress = { ...state.progress, lastStage: nextStage };
+          saveProgress(state.progress);
+        }
+        reset(true, nextStage);
+      }
+      return;
+    }
+    if (id === "nextStage") {
+      const nextStage = Math.min(3, (state.op?.stage || 1) + 1);
+      if (state.progress) {
+        state.progress = { ...state.progress, lastStage: nextStage };
+        saveProgress(state.progress);
+      }
+      reset(true, nextStage, { clearSave: true });
+      return;
+    }
+    if (id === "resetProgress") {
+      state.progress = resetProgress();
+      state.autosave = null;
+      reset(true, 1, { clearSave: true });
+      return;
+    }
     if (id === "skipCoach") {
       dismissCoach();
       return;
@@ -245,21 +403,23 @@ export function createEntry(gl, host) {
       state.help = false;
       state.coach = { step: 0, doneAt: 0 };
       manual(state);
-      op.command("select", "F2");
-      focusF2Battlefield(drone);
+      const focusKey = stageConfig(op.stage)?.focus ?? "F2";
+      op.command("select", focusKey);
+      focusBattlefield(drone, focusKey);
       return;
     }
     if (id === "coachDo") {
       const step = state.coach?.step;
+      const focusKey = stageConfig(op.stage)?.focus ?? "F2";
       if (step === 0) {
         if (overview(drone)) {
-          op.command("select", "F2");
-          focusF2Battlefield(drone);
+          op.command("select", focusKey);
+          focusBattlefield(drone, focusKey);
         }
         if (state.mode !== "aim") action(op.storm && ready(op, "rockets") ? "quick-rockets" : "gun");
         else if (state.target) action("send");
       } else if (step === 1) {
-        op.command("select", "F2");
+        op.command("select", focusKey);
         action("push");
       } else if (step === 2) {
         action("map");
@@ -272,14 +432,17 @@ export function createEntry(gl, host) {
       state.briefing = false;
       const run = id === "start" || id === "startMap" || id === "pause";
       if (host.isPaused() === run) document.getElementById("pauseBtn")?.click();
+      const focusKey = stageConfig(op.stage)?.focus ?? "F2";
       if (id === "startMap") {
         manual(state);
         drone.home();
+        persistSave(false);
         return;
       }
       if (id === "start" || id === "plan") {
-        // Immediately frame the full F2 fight (blue APCs + red western trench) instead of staying stuck on an APC ramp.
-        focusF2Battlefield(drone);
+        // Immediately frame the active sector clash instead of staying stuck on an APC ramp.
+        focusBattlefield(drone, focusKey);
+        persistSave(false);
         return;
       }
       if (run || id === "close") return;
@@ -621,6 +784,25 @@ export function createEntry(gl, host) {
         }
       } else if (op.finished) return endReplay();
     } else op.advance(dt * op.rate, () => drone.tick(op));
+    if (!state.replay && !state.highlights && op.combined && op.stage > 0) {
+      if (op.finished) {
+        if (!stageRecorded) {
+          stageRecorded = true;
+          if (op.phase === "won") {
+            state.progress = recordStageWin(state.progress ?? loadProgress(), op.stage, Math.max(1, op.time - 345));
+          }
+          clearAutosave();
+          state.autosave = null;
+        }
+      } else {
+        const actionCount = op.combined.actions.length;
+        if (actionCount !== lastSavedActions) {
+          persistSave(true);
+        } else if (op.time - lastSavedAt >= 6) {
+          persistSave(false);
+        }
+      }
+    }
     if (drone.serial !== serial) {
       sound.reset();
       state.hover = null;
@@ -729,18 +911,36 @@ export function createEntry(gl, host) {
     world = aerial(gl);
     wgpuOptics = createWebGpuOptics(gl.canvas);
     recorder = new ClipRecorder(gl.canvas, 15);
+    hud = mountHud(host, action);
     if (!document.getElementById("winter-style")) {
+      const hudEl = document.getElementById("winter");
+      if (hudEl) hudEl.style.visibility = "hidden";
+      const reveal = () => {
+        if (hudEl) hudEl.style.visibility = "";
+      };
       style = document.createElement("link");
+      style.id = "winter-style";
       style.rel = "stylesheet";
       style.href = new URL("./hud.css", import.meta.url).href;
+      style.onload = style.onerror = reveal;
       document.head.append(style);
+      setTimeout(reveal, 600);
     }
-    hud = mountHud(host, action);
     controller = new AbortController();
     gestures(gl.canvas, state, host, action, controller.signal);
+    const flushSave = () => persistSave(false);
+    window.addEventListener("pagehide", flushSave, { signal: controller.signal });
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.visibilityState === "hidden") flushSave();
+      },
+      { signal: controller.signal },
+    );
     previous = performance.now();
   }
   function onDeactivate() {
+    persistSave(false);
     cancelReplay();
     controller?.abort();
     controller = null;
@@ -760,6 +960,11 @@ export function createEntry(gl, host) {
     const { op, drone, mode, rounds, target } = state;
     const { phase, time, fraction, selected, rate, ammo, shell, owned, impacts } = op;
     return {
+      stage: op.stage,
+      stageHold: op.stageHold ?? 0,
+      stageStatus: stageStatus(op, "en"),
+      progress: state.progress ?? null,
+      autosave: state.autosave ? { stage: state.autosave.stage, time: state.autosave.time, actions: state.autosave.actions.length } : null,
       phase,
       time,
       fraction,
@@ -877,7 +1082,7 @@ export function createEntry(gl, host) {
     update,
     render,
     getDebugState,
-    reset: () => reset(),
+    reset: () => reset(true, state.stage, { clearSave: true }),
     extraKeys: [
       "KeyV",
       "KeyP",

@@ -165,7 +165,7 @@ function launcher(op, field, g, enemies) {
     m.aim = { at: op.time, dir, from: a.dir, target: enemy.top };
     m.next = op.time + 4;
     m.launch = op.time;
-    g.nextRocket = op.time + 32;
+    g.nextRocket = op.time + (op.stage > 0 ? 16 : 32);
     op.pending.push({ at: op.time + 0.52, launch: true, side: g.side, unit: g.id, i, group: enemy.g.id, car: enemy.i });
     return;
   }
@@ -207,7 +207,8 @@ export function armourFire(op) {
       mount.old = mount.aim;
       if (g.role === "truck" || g.driveDamage[i]?.disabled || op.time < mount.next) continue;
       const target =
-        pick(top, enemies, field, g.role === "tank" ? 460 : 330) ?? (i === 0 ? footTarget(op, g, top, field) : null);
+        pick(top, enemies, field, g.role === "tank" ? 460 : 330) ??
+        (i === 0 || op.stage > 0 ? footTarget(op, g, top, field) : null);
       const delta = turn((target ? atan2(p.z - target.p.z, target.p.x - p.x) - p.yaw : 0) - mount.old);
       mount.aim += min(0.88, max(-0.88, delta));
       if (!target || abs(delta) > 0.88) continue;
@@ -219,9 +220,15 @@ export function armourFire(op) {
       mount.aim += turn(aim - mount.aim);
       const from = barrel(hull, mount.aim, field.height, g.role === "tank" ? 2.28 : 2.56);
       fire(op, field, g, id, from, target, at, false);
-      mount.next = op.time + 4 + ((id + op.time) % 3);
+      // Campaign autocannons (BTR 30mm) fire rapid 2-3 round bursts for high-intensity mechanized combat.
+      if (op.stage > 0 && g.role !== "tank") {
+        fire(op, field, g, id, from, target, at + 0.14, false);
+        if ((id + op.time) % 2 === 0) fire(op, field, g, id, from, target, at + 0.28, false);
+      }
+      mount.next = op.time + (op.stage > 0 ? 2 + ((id + op.time) % 2) : 4 + ((id + op.time) % 3));
     }
-    for (const g of op[side]) if (g.to && g.strength && (op.time + g.id) % 5 === 0) launcher(op, field, g, enemies);
+    for (const g of op[side])
+      if (g.to && g.strength && (op.time + g.id) % (op.stage > 0 ? 3 : 5) === 0) launcher(op, field, g, enemies);
   }
 }
 

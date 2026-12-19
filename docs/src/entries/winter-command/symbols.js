@@ -104,4 +104,4 @@ const symbols = {
   mute: fill("M4 17H13L24 8V40L13 31H4Z") + line("M31 18L43 30M43 18L31 30", 3),
   grid: fill("M5 5H21V21H5ZM27 5H43V21H27ZM5 27H21V43H5ZM27 27H43V43H27Z"),
 };
-export const icon = (name) => '<svg aria-hidden="true" viewBox="0 0 48 48">' + symbols[name] + "</svg>";
+export const icon = (name) => '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48">' + symbols[name] + "</svg>";

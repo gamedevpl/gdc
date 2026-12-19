@@ -7,5 +7,5 @@ self.onmessage = ({ data }) => {
     self.postMessage(predict(op));
     return;
   }
-  self.postMessage(checkpoint(simulate(data.actions, data.until)));
+  self.postMessage(checkpoint(simulate(data.actions, data.until, { stage: data.stage ?? 0 })));
 };

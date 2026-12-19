@@ -8,6 +8,7 @@ import { icon } from "./symbols.js";
 import { goal, clock } from "./operation.js";
 import { ready, delays, supportPattern, patrolTime } from "./support.js";
 import { loads, canLoad, fireDelay, dangerClose, onMap, stock, reload } from "./battery.js";
+import { STAGES, stageConfig, stageStatus } from "./campaign.js";
 
 const words = {
   sweep: ["V · Zwiad 240 m przez 65 s · wskaż teren", "V · Scout 240 m for 65 s · mark ground"],
@@ -291,6 +292,15 @@ const words = {
   weatherSquall: ["❄ ZAWIEJA", "❄ SQUALL"],
   weatherDusk: ["☾ ZMIERZCH", "☾ DUSK"],
   exitHighlights: ["Zakończ skrót", "Exit reel"],
+  resumeSave: ["Wznów zapisaną bitwę", "Resume saved battle"],
+  nextStage: ["Następny etap →", "Next stage →"],
+  resetProgress: ["Resetuj postęp kampanii", "Reset campaign progress"],
+  saved: ["● ZAPISANO", "● SAVED"],
+  stageLocked: ["Zalicz poprzedni etap, aby odblokować", "Clear previous stage to unlock"],
+  stage1Short: ["Etap 1 · F2", "Stage 1 · F2"],
+  stage2Short: ["Etap 2 · G5", "Stage 2 · G5"],
+  stage3Short: ["Etap 3 · Front", "Stage 3 · Front"],
+  stageFail: ["Cel etapu nieosiągnięty", "Stage objective missed"],
 };
 
 const text = (el, v) => {
@@ -396,23 +406,31 @@ export function mountHud(host, dispatch) {
       <section aria-labelledby="wc-title">
         <div class="call-sign">${icon("drone")}${word(tag)}</div>
         <h1 id="wc-title">Winter Command</h1>
+        <div class="stage-bar" ${op.stage > 0 ? "" : "hidden"}>
+          ${STAGES.map(
+            (s) =>
+              `<button type="button" class="stage-tab" data-cmd="stage-${s.id}"><em></em><b>${word("stage" + s.id + "Short")}</b></button>`,
+          ).join("")}
+        </div>
         <div class="sides">
           <span class="side-blue"><i></i>${word("sideBlue")}</span>
           <span class="side-red"><i></i>${word("sideRed")}</span>
         </div>
         <p class="obj">${word("objectiveShort")}</p>
         <p class="ctx">${word("startContext")}</p>
+        <button type="button" class="resume-save" data-cmd="resumeSave" hidden>${icon("play")}<strong></strong></button>
         ${button("start", "play", "<strong>" + word("start") + "</strong>")}
         <div class="steps">${step("gun", "stepShell", "F")}${step("push", "stepAssault", "2")}${step("map", "stepMap", "Home")}</div>
         <div class="brief-actions">
           ${button("startMap", "map", word("startMap"))}
           ${button("plan", "pause", word("plan"))}
         </div>
+        <button type="button" class="reset-prog" data-cmd="resetProgress" hidden>${word("resetProgress")}</button>
       </section>
     </div><div class="top">
  <div class="plate">${document.getElementById("catalogBtn") ? button("catalog", "grid") : ""}
  <div class="watch">${icon("timer")}<span class="time"><b></b><small> / 15:00</small></span></div>
- ${button("rate", "speed", "<b></b>")}<div class="beacons"></div><span class="wx-pill" hidden></span></div>
+ ${button("rate", "speed", "<b></b>")}<span class="stage-pill" hidden></span><div class="beacons"></div><span class="wx-pill" hidden></span><span class="save-pill" hidden>${word("saved")}</span></div>
  <div class="plate">${button("pause") + button("reset") + button("sound") + button("help") + (document.getElementById("lang") ? button("lang", null, lang === "pl" ? "EN" : "PL") : "")}</div>
  </div>
  <div class="coach plate" hidden>
@@ -453,7 +471,7 @@ export function mountHud(host, dispatch) {
          .map((k) => button(k, k, `<b></b><small class="lbl">${word(fieldMicro[k])}</small>`))
          .join("")}</div>
  <div class="debrief plate" hidden><strong></strong><svg viewBox="0 0 320 60" aria-hidden="true"><path stroke="#52787b" stroke-dasharray="3 3" d="M0 22H320"/><polyline fill="none" stroke="#83f4dc" stroke-width="2"/><polyline fill="none" stroke="#ffca72" stroke-width="2"/></svg><span></span><small></small>
- <div>${button("highlights", "play", word("highlightsFull")) + button("replay", "play", word("replay")) + button("lastMinute", "lastMinute", word("lastMinute")) + button("reset", "reset")}</div></div>
+ <div>${button("nextStage", "play", "<strong>" + word("nextStage") + "</strong>", "next-stage") + button("highlights", "play", word("highlightsFull")) + button("replay", "play", word("replay")) + button("lastMinute", "lastMinute", word("lastMinute")) + button("reset", "reset")}</div></div>
  ${button("stopReplay", "close", word("stopReplay"), "leave-replay plate")}`
      : ""
  }
@@ -867,18 +885,17 @@ export function mountHud(host, dispatch) {
       if (op.finished) {
         const c = op.combined,
           stats = c.stats;
-        text(
-          debrief.querySelector("strong"),
-          word(
-            state.pendingReplay
-              ? "waitingReplay"
-              : op.advanced < 3
-                ? "needHold"
-                : op.owned < goal
-                  ? "needMore"
-                  : "secureFront",
-          ),
-        );
+        const sCfg = op.stage > 0 ? stageConfig(op.stage) : null;
+        const headline = state.pendingReplay
+          ? word("waitingReplay")
+          : sCfg && op.phase === "won"
+            ? lang === "pl"
+              ? sCfg.winPl
+              : sCfg.winEn
+            : sCfg?.required && op.phase === "lost"
+              ? word("stageFail")
+              : word(op.advanced < 3 ? "needHold" : op.owned < goal ? "needMore" : "secureFront");
+        text(debrief.querySelector("strong"), headline);
         const graph = debrief.querySelectorAll("polyline");
         if (debrief.session !== op) {
           debrief.session = op;
@@ -888,7 +905,13 @@ export function mountHud(host, dispatch) {
               c.history.map((p) => (320 * p.t) / op.time + "," + (57 - Math.min(8, p[name]) * 7)).join(" "),
             );
         }
-        text(debrief.querySelector("span"), "D–I  " + op.owned + "/5    ·    D–G  " + op.advanced + "/3");
+        const elapsed = Math.max(0, op.time - 345);
+        text(
+          debrief.querySelector("span"),
+          sCfg?.required
+            ? `${lang === "pl" ? sCfg.shortPl : sCfg.shortEn}    ·    ${clock(elapsed)}    ·    D–I ${op.owned}/5`
+            : "D–I  " + op.owned + "/5    ·    D–G  " + op.advanced + "/3",
+        );
         text(
           debrief.querySelector("small"),
           [
@@ -897,10 +920,51 @@ export function mountHud(host, dispatch) {
             word("wrecks") + " " + op.wrecks.length,
           ].join("  ·  "),
         );
+        const nextBtn = btn("nextStage");
+        if (nextBtn) nextBtn.hidden = !(op.phase === "won" && op.stage > 0 && op.stage < 3);
         btn("replay").disabled = btn("lastMinute").disabled = state.pendingReplay;
       }
     }
-    find(".briefing").hidden = !state.briefing;
+    const briefingEl = find(".briefing");
+    briefingEl.hidden = !state.briefing;
+    if (state.briefing) {
+      const stageBar = find(".stage-bar");
+      const sCfg = op.stage > 0 ? stageConfig(op.stage) : null;
+      if (stageBar) stageBar.hidden = !sCfg;
+      if (sCfg) {
+        const prog = state.progress ?? { unlockedStage: 1, completedStages: [] };
+        const pl = lang === "pl";
+        text(find(".briefing p.obj"), pl ? sCfg.goalPl : sCfg.goalEn);
+        text(find(".briefing p.ctx"), pl ? sCfg.ctxPl : sCfg.ctxEn);
+        for (const s of STAGES) {
+          const b = btn("stage-" + s.id);
+          if (!b) continue;
+          const done = prog.completedStages?.includes(s.id);
+          const locked = s.id > (prog.unlockedStage ?? 1) && s.id !== op.stage;
+          b.disabled = locked;
+          pressed(b, op.stage === s.id);
+          b.classList.toggle("is-done", !!done);
+          b.classList.toggle("is-locked", locked);
+          text(b.querySelector("em"), done ? "✓" : locked ? "🔒" : "●");
+          label(b, locked ? word("stageLocked") : pl ? s.titlePl : s.titleEn);
+        }
+        const resBtn = btn("resumeSave");
+        if (resBtn) {
+          const sv = state.autosave;
+          resBtn.hidden = !sv;
+          if (sv) {
+            const svLabel = pl
+              ? `Wznów bitwę · Etap ${sv.stage} · ${clock(Math.floor(sv.time))}`
+              : `Resume battle · Stage ${sv.stage} · ${clock(Math.floor(sv.time))}`;
+            text(resBtn.querySelector("strong"), svLabel);
+          }
+        }
+        const resetP = btn("resetProgress");
+        if (resetP) {
+          resetP.hidden = !((prog.unlockedStage ?? 1) > 1 || (prog.completedStages?.length ?? 0) > 0 || state.autosave);
+        }
+      }
+    }
     find(".guide-drawer").hidden = !help;
     document.body.classList.toggle("winter-help", help);
     pressed(btn("help"), help);
@@ -942,12 +1006,31 @@ export function mountHud(host, dispatch) {
     compass(state, stats);
     const wideHud = innerWidth >= 780;
     const pl = lang === "pl";
-    text(
-      find(".beacons"),
-      wideHud
-        ? (pl ? "Front D–I " : "Front D–I ") + op.owned + "/" + goal + (pl ? " · Głąb D–G " : " · Deep D–G ") + op.advanced + "/3"
-        : "D–I " + op.owned + "/" + goal + " · D–G " + op.advanced + "/3",
-    );
+    const sStat = op.stage > 0 ? stageStatus(op, lang) : null;
+    const stagePill = find(".stage-pill");
+    const beaconsEl = find(".beacons");
+    if (stagePill) {
+      stagePill.hidden = !sStat || state.briefing;
+      if (!stagePill.hidden) {
+        text(stagePill, sStat.text);
+        stagePill.classList.toggle("is-holding", !!(sStat.allOwned && sStat.holdNeed > 0));
+      }
+    }
+    const savePill = find(".save-pill");
+    if (savePill) {
+      savePill.hidden = state.briefing || op.finished || !(performance.now() < (state.savedToastUntil ?? 0));
+    }
+    if (beaconsEl) {
+      beaconsEl.hidden = !!(sStat && sStat.cfg.required);
+      if (!beaconsEl.hidden) {
+        text(
+          beaconsEl,
+          wideHud
+            ? (pl ? "Front D–I " : "Front D–I ") + op.owned + "/" + goal + (pl ? " · Głąb D–G " : " · Deep D–G ") + op.advanced + "/3"
+            : "D–I " + op.owned + "/" + goal + " · D–G " + op.advanced + "/3",
+        );
+      }
+    }
     const contact = btn("contact");
     const key = selected;
     const event = report(op, key, drone);
@@ -1100,11 +1183,12 @@ export function mountHud(host, dispatch) {
       gun.classList.toggle("cooling", !!op.readyAt);
       gun.disabled = !tasks.some((k) => ready(op, k));
       text(gun.querySelector("b"), op.readyAt ? op.readyAt + "s" : op.ammo);
+      const maxStock = op.stage > 0 ? stock + 12 : stock;
       gun
         .querySelector(".meter")
         .style.setProperty(
           "--charge",
-          (op.readyAt ? 100 * (1 - op.readyAt / (fireDelay + reload + 5)) : (100 * op.ammo) / stock) + "%",
+          (op.readyAt ? 100 * (1 - op.readyAt / (fireDelay + reload + 5)) : Math.min(100, (100 * op.ammo) / maxStock)) + "%",
         );
     } else if (mode === "aim") {
       for (const n of loads) {
@@ -1195,6 +1279,8 @@ export function mountHud(host, dispatch) {
       warn = true;
     }
     const coachActive = Boolean(state.coach && !state.briefing && !help && !op.finished && !state.replay);
+    const sCfgBanner = op.stage > 0 ? stageConfig(op.stage) : null;
+    const objectiveText = sCfgBanner ? (lang === "pl" ? sCfgBanner.goalPl : sCfgBanner.goalEn) : word("objective");
     if (
       !message &&
       !coachActive &&
@@ -1207,9 +1293,9 @@ export function mountHud(host, dispatch) {
       !op.sequence &&
       !op.shell &&
       !op.air &&
-      selected === "F2"
+      selected === (sCfgBanner?.focus ?? "F2")
     ) {
-      message = op.time < 352 ? word("objective") : word("prepare");
+      message = op.time < 352 ? objectiveText : word("prepare");
     }
     if (state.failedUntil > performance.now() && mode === "normal") {
       message = op.blocked?.time === op.time ? word("blocked") + " " + op.blocked.key : word("failed");
@@ -1247,10 +1333,11 @@ export function mountHud(host, dispatch) {
       !help &&
       !op.finished &&
       (innerWidth >= 1160 || !op.sequence);
-    if (brief) message = word("objective") + "  " + word("resume");
+    if (brief) message = objectiveText + "  " + word("resume");
     banner.classList.toggle(
       "brief",
       brief ||
+        message === objectiveText ||
         message === word("objective") ||
         message === word("prepare") ||
         message === word("more") ||
@@ -1261,15 +1348,20 @@ export function mountHud(host, dispatch) {
       message = word("lost") + " · " + clock(drone.inbound) + (op.combined ? " · Home" : "");
     if (drone.offline && mode === "normal") message = word("radio") + " " + clock(drone.offline);
     if (op.finished) {
+      const sCfg = op.stage > 0 ? stageConfig(op.stage) : null;
       message =
-        (op.phase === "won" ? word("won") : word("defeat")) +
-        " · " +
-        op.owned +
-        "/" +
-        goal +
-        " · D–G " +
-        op.advanced +
-        "/3";
+        sCfg && op.phase === "won"
+          ? lang === "pl"
+            ? sCfg.winPl
+            : sCfg.winEn
+          : (op.phase === "won" ? word("won") : word("defeat")) +
+            " · " +
+            op.owned +
+            "/" +
+            goal +
+            " · D–G " +
+            op.advanced +
+            "/3";
       warn = op.phase === "lost";
     }
     if (mode === "ping") message = word("pingHint");

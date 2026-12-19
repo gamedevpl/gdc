@@ -32,6 +32,7 @@ import {
 } from "./routes.js";
 export { duration, keys, speed, routes, eta, hq, west, location, sectors, distance, goal } from "./routes.js";
 import { fireDelay, requestFire, canLoad, stock } from "./battery.js";
+import { stageConfig } from "./campaign.js";
 export { fireDelay };
 export const unitSize = { line: 24, support: 8 };
 export const limits = { until: [480, 660, 780, duration], threshold: [0.25, 0.5, 0.75, 1] };
@@ -59,23 +60,26 @@ export const clock = (t) =>
   String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 
 export class Operation {
-  constructor({ storm = false, combined = false } = {}) {
+  constructor({ storm = false, combined = false, stage = 0 } = {}) {
+    if (stage > 0) combined = true;
     if (combined) storm = true;
+    this.stage = stage;
+    this.stageHold = 0;
     this.combined = combined ? theatre() : null;
     this.time = 0;
     this.sequence = 0;
     this.fraction = 0;
     this.phase = "planning";
-    this.selected = "G5";
+    this.selected = stage === 1 ? "F2" : "G5";
     this.rate = 5;
-    this.ammo = stock;
+    this.ammo = stage > 0 ? stock + 12 : stock;
     this.cooldown = { air: 0, scout: 0 };
     this.air = this.scout = this.incoming = null;
-    this.nextStrike = 370;
+    this.nextStrike = stage > 0 ? 356 : 370;
     this.storm = storm
       ? {
-          nextMortar: 351,
-          nextRaid: 415,
+          nextMortar: stage > 0 ? 347 : 351,
+          nextRaid: stage > 0 ? 378 : 415,
           turn: 0,
           raid: 0,
           sites: [],
@@ -100,7 +104,7 @@ export class Operation {
     this.grenades = [];
     this.pending = [];
     this.wrecks = [];
-    this.nextWave = 92;
+    this.nextWave = stage > 0 ? 64 : 92;
     this.split = false;
     this.falls = [];
     this.trails = [];
@@ -108,12 +112,49 @@ export class Operation {
     this.orders = Object.fromEntries(
       keys.map((k) => [k, { until: duration, threshold: 0.5, stance: "hold", control: 0, owner: null }]),
     );
-    this.blue = Array.from({ length: 10 }, (_, i) => group(i, "blue", i < 8 ? "line" : "support"));
+    const blueLine = stage > 0 ? 10 : 8;
+    const blueSup = 2;
+    this.blue = Array.from({ length: blueLine + blueSup }, (_, i) => group(i, "blue", i < blueLine ? "line" : "support"));
     if (combined) groundFor(this.impacts).configure(this.combined);
-    if (combined) for (const role of ["tank", "truck"]) this.blue.push(group(this.blue.length, "blue", role));
+    if (combined) {
+      const roles = stage > 0 ? ["tank", "tank", "truck"] : ["tank", "truck"];
+      for (const role of roles) this.blue.push(group(this.blue.length, "blue", role));
+    }
     this.red = [];
-    for (const k of ["F2", "H3", "G5", "G5", "G8"]) this.assign(k, "line");
-    for (const k of ["E7", "G5", "F2", "F6", "G5"]) this.enemy(k);
+    if (stage === 1) {
+      // Stage 1 (Breakthrough F2): heavy double-platoon + armour clash right over F2, live flanks on G5/H3/G8.
+      for (const k of ["F2", "F2", "H3", "G5", "G5", "G8"]) this.assign(k, "line");
+      this.assign("F2", "support");
+      this.assign("F2", "tank");
+      for (const k of ["F2", "F2", "E7", "G5", "F6", "G5"]) this.enemy(k);
+      this.enemy("F2", "tank");
+    } else if (stage === 2) {
+      // Stage 2 (Crossroads G5): blue holds F2 strongly and drives heavy armour & infantry into village G5.
+      for (const k of ["F2", "F2", "G5", "G5", "H3", "G8"]) this.assign(k, "line");
+      this.assign("F2", "support");
+      this.assign("G5", "support");
+      this.assign("G5", "tank");
+      this.assign("F2", "tank");
+      for (const k of ["G5", "G5", "E7", "F6", "F2", "G5"]) this.enemy(k);
+      this.enemy("G5", "support");
+      this.enemy("G5", "tank");
+      this.enemy("F2", "tank");
+    } else if (stage === 3) {
+      // Stage 3 (Full Front D-I): maximum combined-arms intensity across the whole 6 km front.
+      for (const k of ["F2", "F2", "H3", "G5", "G5", "G8", "F6"]) this.assign(k, "line");
+      this.assign("F2", "support");
+      this.assign("G5", "support");
+      this.assign("F2", "tank");
+      this.assign("G5", "tank");
+      for (const k of ["F2", "F2", "E7", "G5", "G5", "F6", "E8"]) this.enemy(k);
+      this.enemy("F2", "support");
+      this.enemy("G5", "support");
+      this.enemy("F2", "tank");
+      this.enemy("G5", "tank");
+    } else {
+      for (const k of ["F2", "H3", "G5", "G5", "G8"]) this.assign(k, "line");
+      for (const k of ["E7", "G5", "F2", "F6", "G5"]) this.enemy(k);
+    }
   }
   get finished() {
     return this.phase === "won" || this.phase === "lost";
@@ -208,8 +249,8 @@ export class Operation {
     unit.arrived = null;
     return true;
   }
-  enemy(key) {
-    const g = group(this.red.length, "red", "line");
+  enemy(key, role = "line") {
+    const g = group(this.red.length, "red", role);
     this.deploy(g, key);
     g.committed = g.strength;
     this.red.push(g);
@@ -549,7 +590,8 @@ export class Operation {
     this.grenades = this.grenades.filter((b) => this.time < b.at + b.flight + 4);
     this.fire = this.fire.filter((e) => this.time - e.at < 2.8);
     // Prefer gaps adjacent to the line, then react to lightly defended advances.
-    if (this.time >= this.nextWave && this.time < 665 && this.red.length < 15) {
+    const redCap = this.stage === 3 ? 26 : this.stage > 0 ? 22 : 15;
+    if (this.time >= this.nextWave && this.time < (this.stage > 0 ? 740 : 665) && this.red.length < redCap) {
       const occupied = front.filter((k) => this.orders[k].owner === "red");
       const priority = (k) => {
         const s = this.status(k),
@@ -568,9 +610,21 @@ export class Operation {
         );
       };
       const candidate = front.slice().sort((a, b) => priority(a) - priority(b))[0];
-      const target = this.combined && this.time >= 345 ? campaignTarget(this, candidate) : candidate;
-      if (this.time + Math.ceil(routes[target].red.length / speed) + 45 < duration) this.enemy(target);
-      this.nextWave = this.time + Math.max(46, 102 - this.owned * 8 - (this.advanced >= 3 ? 13 : 0));
+      const target =
+        this.stage === 1 && this.time >= 345 && this.red.length % 2 === 0 && this.status("F2").enemy + this.status("F2").incoming < 42
+          ? "F2"
+          : this.combined && this.time >= 345
+            ? campaignTarget(this, candidate)
+            : candidate;
+      if (this.time + Math.ceil(routes[target].red.length / speed) + 45 < duration) {
+        const role = this.stage > 0 && this.red.length % 3 === 0 ? "tank" : "line";
+        this.enemy(target, role);
+      }
+      this.nextWave =
+        this.time +
+        (this.stage > 0
+          ? Math.max(28, 62 - this.owned * 5 - (this.advanced >= 2 ? 8 : 0))
+          : Math.max(46, 102 - this.owned * 8 - (this.advanced >= 3 ? 13 : 0)));
       this.event("wave", target);
     }
     // Resolve the previous second's pause before testing retreat limits.
@@ -682,9 +736,25 @@ export class Operation {
     armourFire(this);
     movement(this);
     if (this.combined) recordTick(this);
+    const sCfg = this.stage > 0 ? stageConfig(this.stage) : null;
+    if (sCfg?.required && this.time >= 355) {
+      const held = sCfg.required.every((k) => this.orders[k]?.owner === "blue");
+      this.stageHold = held ? this.stageHold + 1 : Math.max(0, this.stageHold - 1);
+      if (this.stageHold >= sCfg.holdNeed) {
+        this.fraction = 0;
+        this.phase = "won";
+        return;
+      }
+    }
     if (this.time >= duration) {
       this.fraction = 0;
-      this.phase = this.owned >= goal && this.advanced >= 3 ? "won" : "lost";
+      this.phase = sCfg?.required
+        ? sCfg.required.every((k) => this.orders[k]?.owner === "blue")
+          ? "won"
+          : "lost"
+        : this.owned >= goal && this.advanced >= 3
+          ? "won"
+          : "lost";
     }
   }
   fight(key) {
@@ -711,7 +781,8 @@ export class Operation {
         this.event(owner, key);
         if (this.storm && owner === "blue" && this.time >= 345 && sectors[key].front && !this.storm.rewards.has(key)) {
           this.storm.rewards.add(key);
-          const rounds = Math.min(3, stock - this.ammo - (this.shell?.points.length || 0));
+          const cap = this.stage > 0 ? stock + 12 : stock;
+          const rounds = Math.min(3, cap - this.ammo - (this.shell?.points.length || 0));
           if (rounds > 0) {
             this.ammo += rounds;
             this.event("resupply", key, rounds);

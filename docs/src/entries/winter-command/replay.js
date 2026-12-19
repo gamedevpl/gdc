@@ -14,8 +14,8 @@ export function playTo(op, actions, cursor, end, tick) {
   advance(end);
   return cursor;
 }
-export function simulate(actions, until) {
-  const op = new Operation({ combined: true });
+export function simulate(actions, until, { stage = 0 } = {}) {
+  const op = new Operation({ combined: true, stage });
   op.command("start");
   const cursor = playTo(op, actions, 0, until);
   return { op, cursor };

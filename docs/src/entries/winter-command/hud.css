@@ -2215,3 +2215,133 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
     min-width: calc(100vw - 20px);
   }
 }
+
+/* === Campaign Stage Bar, Autosave Resume, Stage Objective Pill & Debrief Next === */
+#winter .stage-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+#winter .stage-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: #0d1f29cc;
+  border: 1px solid #83f4dc33;
+  color: #b4cfd6;
+  font: 700 11px/1 system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+#winter .stage-tab em {
+  font-style: normal;
+  font-size: 10px;
+  opacity: 0.78;
+}
+#winter .stage-tab[aria-pressed="true"] {
+  background: #83f4dc24;
+  border-color: var(--ice);
+  color: #f4fffe;
+  box-shadow: inset 0 -2px var(--ice);
+}
+#winter .stage-tab.is-done em {
+  color: var(--ice);
+  opacity: 1;
+}
+#winter .stage-tab.is-locked {
+  opacity: 0.48;
+  border-style: dashed;
+}
+#winter .briefing button.resume-save {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 8px;
+  gap: 8px;
+  background: linear-gradient(90deg, #ffca72, #ffd992);
+  color: #162229;
+  font: 800 13.5px/1 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  box-shadow: 0 4px 16px #ffca7233;
+}
+#winter .briefing button.resume-save:is(:hover, :focus-visible) {
+  background: #ffe8b5;
+  color: #0e1a21;
+}
+#winter .briefing button.resume-save svg {
+  width: 17px;
+  height: 17px;
+}
+#winter .briefing button.reset-prog {
+  min-height: 24px;
+  margin: 8px auto 0;
+  padding: 2px 10px;
+  font: 600 11px/1.2 system-ui, sans-serif;
+  color: #88a7b0;
+  opacity: 0.85;
+}
+#winter .briefing button.reset-prog:hover {
+  color: var(--red);
+  background: transparent;
+  opacity: 1;
+}
+#winter .stage-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  margin: 0 6px 0 4px;
+  border-radius: 3px;
+  font: 800 11px/1.15 ui-monospace, Menlo, monospace;
+  color: var(--amber);
+  background: #ffca721a;
+  border: 1px solid #ffca7255;
+  white-space: nowrap;
+}
+#winter .stage-pill.is-holding {
+  color: #092028;
+  background: var(--ice);
+  border-color: #d6fff6;
+  box-shadow: 0 0 12px #83f4dc66;
+}
+#winter .save-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  margin-right: 6px;
+  border-radius: 3px;
+  font: 700 10px/1.1 ui-monospace, Menlo, monospace;
+  color: var(--ice);
+  background: #83f4dc1a;
+  border: 1px solid #83f4dc44;
+  white-space: nowrap;
+}
+#winter .debrief button.next-stage {
+  background: var(--ice);
+  color: #0c212b;
+  font-weight: 800;
+  padding: 6px 12px;
+  border-radius: 3px;
+}
+#winter .debrief button.next-stage:hover {
+  background: #e2fff8;
+  color: #071922;
+}
+@media (max-width: 620px) {
+  #winter .stage-pill {
+    font-size: 9.5px;
+    padding: 2px 5px;
+    margin: 0 3px;
+  }
+  #winter .save-pill {
+    display: none !important;
+  }
+  #winter .stage-tab {
+    font-size: 10px;
+    padding: 4px 3px;
+  }
+}
