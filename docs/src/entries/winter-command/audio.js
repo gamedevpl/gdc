@@ -13,18 +13,25 @@ export function position(view, point) {
       z = point[2] - view.eye[2];
     const lateral = x * basis[0] + y * basis[1] + z * basis[2];
     const distance = Math.hypot(x, y, z);
-    const pan = clamp((1.42 * lateral) / Math.hypot(1.2, distance), -0.95, 0.95);
-    const gain = 1.24 / (1 + (distance / 6.2) ** 2) ** 0.55;
+    const pan = clamp((1.48 * lateral) / Math.hypot(1.1, distance), -0.96, 0.96);
     const isHelmet = view.opticMode === 1;
     const isVehicle = view.opticMode === 2;
-    const rawCutoff = 1150 + 17200 / (1 + (distance / 14) ** 1.65);
-    // Enclosed APC armour muffles outside air; helmet mic preserves crisp close transients.
-    const cutoff = isVehicle ? Math.min(2600, rawCutoff * 0.55) : isHelmet ? Math.min(9600, rawCutoff * 0.92) : rawCutoff;
+    // Helmet mic has strong near-field presence and steep rolloff so distant sectors stay background ambience.
+    const gain = isHelmet
+      ? 1.52 / (1 + (distance / 4.8) ** 2) ** 0.72
+      : 1.24 / (1 + (distance / 6.2) ** 2) ** 0.55;
+    const rawCutoff = isHelmet
+      ? 900 + 14800 / (1 + (distance / 11) ** 1.85)
+      : 1150 + 17200 / (1 + (distance / 14) ** 1.65);
+    // Enclosed APC armour muffles outside air; helmet mic preserves razor-crisp close transients.
+    const cutoff = isVehicle ? Math.min(1850, rawCutoff * 0.44) : isHelmet ? Math.min(13800, rawCutoff) : rawCutoff;
     const send = isVehicle
       ? 0.12 + 0.22 * smoothstep(1.8, 22, distance)
-      : 0.065 + 0.44 * smoothstep(1.8, 28, distance);
+      : isHelmet
+        ? 0.045 + 0.48 * smoothstep(2.2, 26, distance)
+        : 0.065 + 0.44 * smoothstep(1.8, 28, distance);
     // True speed-of-sound propagation delay (343 m/s, up to 1.65 s across the snow valley).
-    return { pan, gain: isVehicle ? gain * 0.72 : gain, distance, cutoff, send, delay: Math.min(1.65, distance / 343) };
+    return { pan, gain: isVehicle ? gain * 0.66 : gain, distance, cutoff, send, delay: Math.min(1.65, distance / 343) };
   }
   const x = point[0] - center[0],
     y = point[1] - center[1],
@@ -57,7 +64,7 @@ export function flyPast(shot, view) {
     const age = shot.age - u * shot.flight;
     if (u < 0.05 || u > 0.96 || age < 0 || age > 0.12) return;
     const p = [x + u * dx, y + u * dy, z + u * dz];
-    if (Math.hypot(ex - p[0], ey - p[1], ez - p[2]) < 7.2) return p;
+    if (Math.hypot(ex - p[0], ey - p[1], ez - p[2]) < 9.8) return p;
     return;
   }
   if (view.half[1] > 40) return;
@@ -83,6 +90,8 @@ export function createWinterAudio(host) {
     lastLost = false,
     lastTurretYaw = 0,
     lastFoley = -Infinity,
+    lastIdleFoley = -Infinity,
+    stepSide = 1,
     lastEye = null,
     lastClock = -Infinity,
     shotSeq = 0;
@@ -199,6 +208,7 @@ export function createWinterAudio(host) {
     rounds.clear();
     lastStep = -Infinity;
     lastFoley = -Infinity;
+    lastIdleFoley = -Infinity;
     lastEye = null;
     lastClock = -Infinity;
     beds.clear();
@@ -245,7 +255,7 @@ export function createWinterAudio(host) {
       if (initial) param.value = value;
       else param.setTargetAtTime(value, t, 0.032);
     }
-    if (field && point && pos.distance < 180) {
+    if (field && point && pos.distance > 6.5 && pos.distance < 180) {
       const eye =
         view.persp && view.eye
           ? view.eye
@@ -266,9 +276,11 @@ export function createWinterAudio(host) {
     }
     return pos.delay;
   }
-  function start(name, point, level, rate = 1, loop = false, extraDelay = 0) {
+  function start(name, point, level, rate = 1, loop = false, extraDelay = 0, priority = false) {
     const buffer = samples.get(name);
-    if (!buffer || active.size >= 40) return;
+    if (!buffer || active.size >= 48) return;
+    // Reserve the top 12 voice slots for close-range / headset cues so distant fire never starves Helmet Cam.
+    if (!loop && !priority && active.size >= 36) return;
     const source = ctx.createBufferSource(),
       gain = ctx.createGain(),
       stereo = ctx.createStereoPanner();
@@ -492,7 +504,25 @@ export function createWinterAudio(host) {
         samples.set(name, buf);
       }
     }
-    start(name, point, levelOverride ?? (name === "radio" ? 0.34 : 1.08), rate, false, extraDelay);
+    start(name, point, levelOverride ?? (name === "radio" ? 0.34 : 1.08), rate, false, extraDelay, true);
+  }
+  function ensureStepSample() {
+    if (samples.has("step") || pending.has("step")) return;
+    const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.165), ctx.sampleRate),
+      data = b.getChannelData(0);
+    let grit = 0,
+      low = 0;
+    for (let j = 0; j < data.length; j++) {
+      const t = j / ctx.sampleRate;
+      const rnd = pNoise(j, 521);
+      grit = 0.62 * grit + rnd * 0.38;
+      low = 0.92 * low + rnd * 0.08;
+      // Granular crisp snow-crust crunch + low frozen-ground boot heel thud.
+      const crunch = (rnd - grit) * (0.55 + 0.45 * Math.sin(t * 210)) * Math.exp(-t * 24);
+      const heel = Math.sin(2 * Math.PI * 72 * t) * Math.exp(-t * 36) * 0.32 + low * Math.exp(-t * 26) * 0.42;
+      data[j] = Math.max(-1, Math.min(1, crunch * 1.15 + heel));
+    }
+    samples.set("step", b);
   }
   function airborne(
     camera,
@@ -510,20 +540,44 @@ export function createWinterAudio(host) {
     field = ground;
     view = camera;
     if (!enabled) return;
-    for (const voice of active) if (!voice.source.loop) place(voice);
     const optic = camera.opticMode ?? 0;
     const isPersp = !!camera.persp && !!camera.eye;
     const listener = isPersp ? camera.eye : camera.center;
+    const opticChanged = optic !== lastOpticMode;
+    // Purge lingering distant voices from the previous camera so Helmet/BTR acoustics snap in cleanly.
+    if (opticChanged) {
+      for (const voice of [...active]) {
+        if (voice.source.loop) continue;
+        if (!voice.point || Math.hypot(voice.point[0] - listener[0], voice.point[2] - listener[2]) > 34) {
+          stop(voice);
+        }
+      }
+      lastEye = null;
+    }
+    for (const voice of active) if (!voice.source.loop) place(voice);
     setReverbEnv(optic);
-    // Gait-synced soldier gear/cloth rustle & boot crunch in Helmet Cam when moving.
+    // Gait-synced soldier boot snow-crunch & gear foley directly beneath Helmet Cam.
     if (isPersp && optic === 1) {
       const dtEye = clock - lastClock;
       if (lastEye && dtEye > 0.015 && dtEye < 1.5) {
         const speed = Math.hypot(listener[0] - lastEye[0], listener[2] - lastEye[2]) / dtEye;
-        const stride = speed > 2.6 ? 0.38 : 0.54;
-        if (speed > 0.38 && clock - lastFoley > stride) {
+        const stride = speed > 2.4 ? 0.34 : 0.48;
+        if (speed > 0.3 && speed < 14 && clock - lastFoley > stride) {
           lastFoley = clock;
-          cue("foley", null, 0.9 + 0.22 * (((shotSeq++ * 7) % 5) / 4), Math.min(0.24, 0.09 + speed * 0.032));
+          stepSide = -stepSide;
+          const b = camera.basis;
+          const bootPt = [
+            listener[0] + b[0] * 0.22 * stepSide,
+            listener[1] - 1.45,
+            listener[2] + b[2] * 0.22 * stepSide,
+          ];
+          const pitch = 0.9 + 0.22 * (((shotSeq++ * 7) % 5) / 4);
+          ensureStepSample();
+          start("step", bootPt, Math.min(0.86, 0.56 + speed * 0.075), pitch, false, 0, true);
+          cue("foley", null, 0.92 + 0.18 * (((shotSeq * 5) % 4) / 3), Math.min(0.42, 0.22 + speed * 0.05));
+        } else if (speed <= 0.3 && clock - lastIdleFoley > 3.2) {
+          lastIdleFoley = clock;
+          cue("foley", null, 0.84 + 0.12 * (((shotSeq++ * 3) % 4) / 3), 0.12);
         }
       }
       lastEye = [listener[0], listener[1], listener[2]];
@@ -534,13 +588,13 @@ export function createWinterAudio(host) {
     const snowAmt = ground?.combined?.snow || 0;
     const windGain =
       optic === 4
-        ? 0.125 + 0.095 * snowAmt // Exposed OP mast wind
+        ? 0.14 + 0.1 * snowAmt // Exposed OP mast wind
         : optic === 2
-          ? 0.025 + 0.02 * snowAmt // Muffled inside BTR/tank hull
+          ? 0.02 + 0.018 * snowAmt // Muffled inside BTR/tank hull
           : optic === 1
-            ? 0.088 + 0.085 * snowAmt // Ground-level helmet mic
-            : 0.076 + 0.067 * snowAmt;
-    bed("wind", null, windGain, optic === 4 ? 1.18 : optic === 2 ? 0.7 : 1);
+            ? 0.052 + 0.068 * snowAmt // Close helmet mic winter air (keeps footsteps & close snaps prominent)
+            : 0.082 + 0.068 * snowAmt;
+    bed("wind", null, windGain, optic === 4 ? 1.24 : optic === 2 ? 0.68 : optic === 1 ? 0.88 : 1);
 
     // Distinct per-camera acoustic beds (Drone rotor / EW buzz / APC cabin / FPV dive scream).
     const ew = camState?.ewStrength ?? 0;
@@ -573,9 +627,10 @@ export function createWinterAudio(host) {
       const diveT = Math.max(0, Math.min(1, 1 - (camState?.eta ?? 4) / 8));
       bed("fpvDive", null, 0.24 + 0.16 * diveT, 0.88 + 0.62 * diveT * diveT);
     } else bed("fpvDive", null, 0);
-    if ((lost && !lastLost) || (optic !== lastOpticMode && optic > 0)) {
+    if ((lost && !lastLost) || (opticChanged && optic > 0)) {
       if (lost && !lastLost) cue("staticBurst", null, 1, 0.42);
-      else if (optic !== lastOpticMode && optic > 0) cue("radio", null, 1.15, 0.16);
+      else if (optic === 2) cue("servo", null, 0.88, 0.28);
+      else if (optic > 0) cue("radio", null, 1.14, 0.22);
     }
     lastOpticMode = optic;
     lastLost = lost;
@@ -587,15 +642,15 @@ export function createWinterAudio(host) {
     }
     for (let i = 0; i < 4; i++) {
       const car = vehicles[i];
-      const point = car ? [car.x, height(car.x, car.z) + 1, car.z] : camera.center;
-      bed("diesel", point, car ? 0.19 : 0, 0.89 + i * 0.067, "motor" + i);
+      const point = car ? [car.x, height(car.x, car.z) + 1, car.z] : listener;
+      const carLevel = car ? (optic === 2 ? 0.12 : 0.19) : 0;
+      bed("diesel", point, carLevel, 0.89 + i * 0.067, "motor" + i);
     }
     const jet = aircraft
       .filter((p) => !p.scout && !p.heli && !p.fpv)
       .sort(
         (a, b) =>
-          Math.hypot(a.x - camera.center[0], a.z - camera.center[2]) -
-          Math.hypot(b.x - camera.center[0], b.z - camera.center[2]),
+          Math.hypot(a.x - listener[0], a.z - listener[2]) - Math.hypot(b.x - listener[0], b.z - listener[2]),
       )[0];
     // Blade pulses and the higher four-motor buzz follow the 3D emitters.
     for (const type of ["heli", "fpv"]) {
@@ -603,8 +658,7 @@ export function createWinterAudio(host) {
         .filter((p) => p[type])
         .sort(
           (a, b) =>
-            Math.hypot(a.x - camera.center[0], a.z - camera.center[2]) -
-            Math.hypot(b.x - camera.center[0], b.z - camera.center[2]),
+            Math.hypot(a.x - listener[0], a.z - listener[2]) - Math.hypot(b.x - listener[0], b.z - listener[2]),
         )[0];
       const fast = type === "fpv";
       if (vehicle && !samples.has(type)) {
@@ -642,58 +696,64 @@ export function createWinterAudio(host) {
     const burning = fires[0];
     const flame = burning ? [burning.x, height(burning.x, burning.z) + 2.5, burning.z] : null;
     bed("fire", flame, burning?.at != null ? 0.35 * (1 - smoothstep(39, 77, clock - burning.at)) : 0);
-    // Distant rifles must not exhaust the voices needed by the local fight.
+    // Sort eligible shots by distance to listener so close-up squad fire & snaps ALWAYS win voice priority!
     const distanceTo = (point) => Math.hypot(point[0] - listener[0], point[2] - listener[2]);
+    const maxRifle = optic === 1 ? 155 : optic === 2 ? 120 : 265;
+    const maxHeavy = optic === 1 ? 380 : optic === 2 ? 360 : 540;
+    const nearbyShots = [];
     for (const shot of shots) {
-      if (shot.age < 0 || distanceTo(shot.pos) > (shot.vehicle || shot.sample ? 540 : 265)) continue;
+      if (shot.age < 0) continue;
+      const d = distanceTo(shot.pos);
+      if (d > (shot.vehicle || shot.sample ? maxHeavy : maxRifle)) continue;
+      nearbyShots.push({ shot, d });
+    }
+    nearbyShots.sort((a, b) => a.d - b.d);
+    for (const { shot, d: sDist } of nearbyShots) {
       if (ground?.combined || isPersp) {
         const pass = flyPast(shot, view),
           last = rounds.get("pass");
-        if (pass && shot.at !== last?.at && (!last || ctx.currentTime - last.time > 0.14)) {
+        const passGap = isPersp ? 0.09 : 0.14;
+        if (pass && shot.at !== last?.at && (!last || ctx.currentTime - last.time > passGap)) {
           rounds.set("pass", { at: shot.at, time: ctx.currentTime });
-          cue("pass", pass, shot.vehicle ? 0.69 : 1.03);
+          cue("pass", pass, shot.vehicle ? 0.69 : 1.03, isPersp ? 1.18 : 1.02);
         }
       }
       const prev = rounds.get(shot.id);
       if (shot.age < 0.12 && shot.at !== prev?.at && (!prev || ctx.currentTime - prev.time > (shot.mg ? 0.071 : 0.2))) {
         rounds.set(shot.id, { at: shot.at, time: ctx.currentTime });
         const rr = 0.93 + 0.14 * ((((++shotSeq) * 13) % 7) / 6);
-        const sDist = distanceTo(shot.pos);
+        const isClose = isPersp && sDist < 42;
         if (shot.sample)
-          start(shot.sample, shot.pos, shot.sample === "incoming" ? 0.19 : 0.73, (shot.sample === "metal" ? 1.22 : 1) * rr);
+          start(
+            shot.sample,
+            shot.pos,
+            shot.sample === "incoming" ? 0.22 : 0.73,
+            (shot.sample === "metal" ? 1.22 : 1) * rr,
+            false,
+            0,
+            isClose,
+          );
         else if (shot.vehicle) {
-          start(shot.rocket ? "shell" : "cannon", shot.pos, 1.14, (shot.rocket ? 1.1 : 1.45) * rr);
-          if (isPersp && sDist < 85) cue("thump", shot.pos, 0.95 * rr, 0.62);
+          start(shot.rocket ? "shell" : "cannon", shot.pos, 1.14, (shot.rocket ? 1.1 : 1.45) * rr, false, 0, isClose);
+          if (isPersp && sDist < 85) cue("thump", shot.pos, 0.95 * rr, 0.72);
         } else {
-          start("rifle", shot.pos, shot.mg ? 1.64 : 2.1, (shot.mg ? 0.81 : 1) * rr);
-          if (isPersp && sDist < 26) cue("bolt", shot.pos, (shot.mg ? 0.88 : 1.04) * rr, 0.58);
+          start("rifle", shot.pos, shot.mg ? 1.64 : 2.1, (shot.mg ? 0.81 : 1) * rr, false, 0, isClose);
+          if (isPersp && sDist < 34) cue("bolt", shot.pos, (shot.mg ? 0.88 : 1.04) * rr, 0.78);
         }
       }
     }
-    if (samples.size >= clips.length && clock > lastStep + 0.1 && (isPersp || view.half[1] < 36)) {
-      const stepRad = isPersp ? 11.5 : 12;
-      for (let i = trails.length - 1; i >= 0; i--) {
+    // Nearby squadmates' boots crunching in stereo snow (scan recent entries without premature break across groups).
+    if (samples.size >= clips.length && clock > lastStep + 0.16 && (isPersp || view.half[1] < 36)) {
+      const stepRad = isPersp ? 12 : 12;
+      const minStep = isPersp && optic === 1 ? 1.1 : 0;
+      const startIdx = Math.max(0, trails.length - 220);
+      for (let i = trails.length - 1; i >= startIdx; i--) {
         const [x, z, , , at] = trails[i];
-        if (at < clock - 0.12) break;
-        if (at > clock || Math.hypot(x - listener[0], z - listener[2]) > stepRad) continue;
-        if (!samples.has("step") && !pending.has("step")) {
-          const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.165), ctx.sampleRate),
-            data = b.getChannelData(0);
-          let grit = 0,
-            low = 0;
-          for (let j = 0; j < data.length; j++) {
-            const t = j / ctx.sampleRate;
-            const rnd = pNoise(j, 521);
-            grit = 0.62 * grit + rnd * 0.38;
-            low = 0.92 * low + rnd * 0.08;
-            // Granular crisp snow-crust crunch + low frozen-ground boot heel thud.
-            const crunch = (rnd - grit) * (0.55 + 0.45 * Math.sin(t * 210)) * Math.exp(-t * 24);
-            const heel = Math.sin(2 * Math.PI * 72 * t) * Math.exp(-t * 36) * 0.32 + low * Math.exp(-t * 26) * 0.42;
-            data[j] = Math.max(-1, Math.min(1, crunch * 1.15 + heel));
-          }
-          samples.set("step", b);
-        }
-        start("step", [x, height(x, z) + 0.34, z], isPersp ? 0.62 : 0.41, 0.92 + 0.18 * Math.abs(Math.sin(at * 53)));
+        if (at < clock - 0.14 || at > clock) continue;
+        const sd = Math.hypot(x - listener[0], z - listener[2]);
+        if (sd < minStep || sd > stepRad) continue;
+        ensureStepSample();
+        start("step", [x, height(x, z) + 0.34, z], isPersp ? 0.68 : 0.41, 0.92 + 0.18 * Math.abs(Math.sin(at * 53)), false, 0, isPersp);
         lastStep = clock;
         break;
       }
@@ -703,8 +763,9 @@ export function createWinterAudio(host) {
       const pitch = 0.88 + 0.045 * ((serial * 3) % 5);
       const blast = ["hull", "shell", "cannon"][serial % 3];
       const bDist = distanceTo(point);
-      start(blast, point, blast === "hull" ? 0.92 : 0.8, pitch);
-      start("snow", point, 0.24, pitch);
+      const isNearBlast = isPersp && bDist < 95;
+      start(blast, point, blast === "hull" ? 0.92 : 0.8, pitch, false, 0, isNearBlast);
+      start("snow", point, 0.24, pitch, false, 0, isNearBlast);
       // Multi-layer physical explosion: sub-bass chest thump up close + rolling winter valley thunder tail.
       if (isPersp && bDist < 115) cue("thump", point, 0.92 + 0.04 * (serial % 4), 0.78);
       if (bDist < 420) cue("tail", point, 0.86 + 0.06 * (serial % 5), isPersp ? 0.52 : 0.34, 0.09);

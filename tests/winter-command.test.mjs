@@ -2776,3 +2776,20 @@ test("campaign progression unlocks stages 1->2->3, persists autosave in storage,
   assert.deepEqual(resetP.completedStages, []);
 });
 
+test("Helmet Cam spatial audio prioritizes near-field soldier acoustics over distant overview fire", () => {
+  const helmetView = { persp: true, opticMode: 1, eye: [0, 2, 0], center: [42, 2, 0], basis: [0, 0, 1, 0, 1, 0, -1, 0, 0], half: [40, 40] };
+  const btrView = { ...helmetView, opticMode: 2 };
+  const droneView = { persp: false, opticMode: 0, center: [0, 2, 0], basis: [1, 0, 0, 0, 0.45, -0.89, 0, 0.89, 0.45], half: [140, 84], magnification: 1 };
+
+  const hNear = position(helmetView, [3, 2, 0]);
+  const hFar = position(helmetView, [120, 2, 0]);
+  const dFar = position(droneView, [120, 2, 0]);
+  const bNear = position(btrView, [12, 2, 0]);
+
+  assert.ok(hNear.gain / hFar.gain > 40, `expected steep Helmet near/far contrast, got ${(hNear.gain / hFar.gain).toFixed(1)}`);
+  assert.ok(hFar.gain < dFar.gain * 0.5, `distant 120m fire should be much quieter in Helmet (${hFar.gain.toFixed(4)}) than Drone (${dFar.gain.toFixed(4)})`);
+  assert.ok(hNear.cutoff > 11000 && hFar.cutoff < 1600, `expected crisp close (${hNear.cutoff}) and snow-muffled distant (${hFar.cutoff}) Helmet cutoff`);
+  assert.ok(bNear.cutoff <= 1850, `expected heavy enclosed BTR hull cutoff, got ${bNear.cutoff}`);
+});
+
+
