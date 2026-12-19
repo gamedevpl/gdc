@@ -1,7 +1,7 @@
 import { linkCamera, feedPins, tune, downlink } from "../docs/src/entries/winter-command/observers.js";
 import { footprint, visible as inFrame, basisFromForward, project } from "../docs/src/entries/winter-command/camera.js";
 import { OpticsController, rayGround } from "../docs/src/entries/winter-command/optics.js";
-import { buildHighlights, dollyPose, RadioChatter } from "../docs/src/entries/winter-command/cinema.js";
+import { buildHighlights, RadioChatter } from "../docs/src/entries/winter-command/cinema.js";
 import { gunship, fixedWing, fallTime } from "../docs/src/entries/winter-command/ordnance.js";
 import { airbornePose, hardpoint, fallingBomb, rack } from "../docs/src/entries/winter-command/flight-path.js";
 import { playTo, simulate, checkpoint, restore } from "../docs/src/entries/winter-command/replay.js";
@@ -2546,27 +2546,33 @@ test("perspective flyPast detects close supersonic rounds beside helmet eye", ()
   assert.equal(flyPast(farShot, view), undefined);
 });
 
-test("Free Cam clamps above terrain, Highlights builds 4 cuts, and RadioChatter tracks battle events", () => {
+test("Helmet Cam locks to soldier gaze, Highlights uses real feeds, and RadioChatter tracks events", () => {
   const op = new Operation({ storm: true, combined: true });
   op.command("start");
   op.advance(362);
   const field = groundFor(op.impacts);
   const drone = new Drone({}, { orbitGround: true, tactical: true });
   drone.resize(1280, 720);
+  const groups = columns(op);
   const optics = new OpticsController();
-  optics.setMode("free", null, drone, field.height);
-  const held = new Set(["KeyW", "KeyQ"]);
-  for (let i = 0; i < 40; i++) optics.stepFree(0.05, held, field.height);
-  const fc = optics.resolve(op, drone, columns(op), field, 1, "en");
-  assert.ok(fc && fc.persp && fc.meta.mode === "free");
-  assert.ok(fc.view.eye[1] >= field.height(fc.view.eye[0], fc.view.eye[2]) + 0.8);
+
+  // Helmet Cam is physically fixed to the soldier's helmet: pan/zoom must not rotate it.
+  optics.setMode("helmet");
+  const hc1 = optics.resolve(op, drone, groups, field, 1, "en");
+  optics.pan(180, -80);
+  optics.zoomBy(2);
+  const hc2 = optics.resolve(op, drone, groups, field, 1, "en");
+  assert.ok(hc1 && hc2 && Math.abs(hc1.yaw - hc2.yaw) < 1e-6 && hc2.magnification === 1);
+
+  // Remote-slewed OP Mast still pans and zooms normally.
+  optics.setMode("op");
+  optics.pan(120, 0);
+  optics.zoomBy(2);
+  assert.ok(Math.abs(optics.lookYaw) > 0.1 && optics.opticZoom > 1.5);
 
   const cuts = buildHighlights(op, "pl");
   assert.equal(cuts.length, 4);
-  const orbitCut = cuts.find((c) => c.orbit);
-  assert.ok(orbitCut);
-  const dp = dollyPose(orbitCut.orbit, 0.5, field.height);
-  assert.ok(dp.pos.every(Number.isFinite) && Number.isFinite(dp.yaw) && Number.isFinite(dp.pitch));
+  assert.ok(cuts.every((c) => ["helmet", "vehicle", "fpv", "op", "drone"].includes(c.feed)));
 
   const radio = new RadioChatter();
   op.combined.snow = 0.5;

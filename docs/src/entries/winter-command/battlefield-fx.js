@@ -13,7 +13,9 @@ export function fieldEffects(op, cam, mesh, time, height, onScreen, trails, fire
   for (const p of c.smoke) {
     const { x, z, r } = cloud(p, time);
     if (!r || !onScreen({ x, z }, height(x, z), 25)) continue;
-    for (let i = 0; i < 9; i++) {
+    const puffs = cam.persp ? 5 : 9;
+    const scale = cam.persp ? 1.04 : 0.84;
+    for (let i = 0; i < puffs; i++) {
       const angle = i * 2.4 + 0.12 * time + p.z;
       const u = x + 0.46 * r * Math.cos(angle),
         v = z + 0.46 * r * Math.sin(angle);
@@ -21,7 +23,7 @@ export function fieldEffects(op, cam, mesh, time, height, onScreen, trails, fire
         u,
         height(u, v) + r * (0.15 + 0.09 * (i % 3)),
         v,
-        r * 0.84,
+        r * scale,
         Math.min(0.86, r * 0.16),
         i * 151 + p.z,
         0.84,

@@ -21,14 +21,13 @@ import { mountHud } from "./hud.js";
 import { createWinterAudio } from "./audio.js";
 import { OpticsController } from "./optics.js";
 import { createWebGpuOptics } from "./wgpu-optics.js";
-import { buildHighlights, dollyPose, RadioChatter, ClipRecorder } from "./cinema.js";
+import { buildHighlights, RadioChatter, ClipRecorder } from "./cinema.js";
 
 const next = (values, v) => values[(values.indexOf(v) + 1) % values.length];
 export function createEntry(gl, host) {
   const quality = resolution();
   const sound = createWinterAudio(host.audio);
   const radio = new RadioChatter();
-  const freeHeld = new Set();
   const state = {};
   let world, hud, controller, previous, time, lastBlast, style, wgpuOptics, recorder;
   let pipTick = 0;
@@ -103,23 +102,15 @@ export function createEntry(gl, host) {
     state.replay = { cursor, actions: hl.actions, original: hl.original };
     op.rate = 1;
     op.command("select", cut.key);
-    const field = groundFor(op.impacts);
-    const groups = columns(op);
-    if (cut.feed === "free") {
-      state.optics.setMode("free", null, state.drone, field.height);
-      const p = dollyPose(cut.orbit, 0, field.height);
-      state.optics.freePos = p.pos;
-      state.optics.freeYaw = p.yaw;
-      state.optics.freePitch = p.pitch;
-      state.optics.freeFov = p.fov;
-    } else if (cut.feed === "fpv" && !op.fpv) {
+    if (cut.feed === "fpv" && !op.fpv) {
       state.optics.setMode("vehicle");
       state.optics.thermalPalette = 1;
     } else {
       state.optics.setMode(cut.feed);
       if (cut.palette != null) state.optics.thermalPalette = cut.palette;
     }
-    focus(op, state.drone, cut.key, true);
+    if (cut.feed === "drone" && cut.focus) state.drone.fly(cut.focus, 86);
+    else focus(op, state.drone, cut.key, true);
     state.director = null;
     lastBlast = op.impacts.length;
     sound.reset();
@@ -204,7 +195,6 @@ export function createEntry(gl, host) {
   function reset(opening = false) {
     state.highlights = null;
     state.cleanHud = false;
-    freeHeld.clear();
     radio.reset();
     cancelReplay();
     sound.reset();
@@ -372,10 +362,8 @@ export function createEntry(gl, host) {
       const targetFeed = id.slice(5);
       manual(state);
       state.directions = false;
-      freeHeld.clear();
       if (targetFeed === "fpv" && !op.fpv) return;
-      const field = groundFor(op.impacts);
-      state.optics?.setMode(targetFeed, null, state.activeCam ?? drone, field.height);
+      state.optics?.setMode(targetFeed);
       return;
     }
     if (id === "helmetSmoke") {
@@ -461,7 +449,6 @@ export function createEntry(gl, host) {
         return;
       }
       if (state.mode === "normal" && !state.help && !state.directions && state.optics && state.optics.mode !== "drone") {
-        freeHeld.clear();
         state.optics.setMode("drone");
         return;
       }
@@ -622,13 +609,6 @@ export function createEntry(gl, host) {
       if (state.highlights) {
         const hl = state.highlights;
         hl.cutElapsed += dt;
-        if (hl.cut?.orbit && state.optics?.mode === "free") {
-          const p = dollyPose(hl.cut.orbit, hl.cutElapsed / Math.max(0.1, hl.cut.duration), groundFor(op.impacts).height);
-          state.optics.freePos = p.pos;
-          state.optics.freeYaw = p.yaw;
-          state.optics.freePitch = p.pitch;
-          state.optics.freeFov = p.fov;
-        }
         if (hl.cutElapsed >= (hl.cut?.duration ?? 5) || op.finished) {
           loadHighlightCut(hl, hl.idx + 1);
           return;
@@ -654,8 +634,6 @@ export function createEntry(gl, host) {
     const field = groundFor(op.impacts);
     field.refresh();
     const height = (drone.floor = field.height);
-    // Free Cam responds smoothly even when simulation time is paused!
-    if (state.optics?.mode === "free" && !state.highlights) state.optics.stepFree(dtWall, freeHeld, height);
     linkCamera(drone, op);
     const groupsAll = columns(op);
     // Resolve active perspective feed first so FLIR / Helmet / OP spotting feeds directly into observe().
@@ -752,7 +730,6 @@ export function createEntry(gl, host) {
     controller?.abort();
     controller = null;
     state.drone.clear();
-    freeHeld.clear();
     gl.canvas.style.cursor = "";
     sound.sync(true);
     recorder?.dispose();
@@ -864,7 +841,6 @@ export function createEntry(gl, host) {
     Digit6: "feed-vehicle",
     Digit7: "feed-op",
     Digit8: "feed-fpv",
-    Digit9: "feed-free",
     KeyM: "helmetSmoke",
     KeyB: "toggleCleanHud",
     Enter: "send",
@@ -905,7 +881,6 @@ export function createEntry(gl, host) {
       "Digit6",
       "Digit7",
       "Digit8",
-      "Digit9",
       "KeyM",
       "KeyB",
       "Home",
@@ -931,29 +906,22 @@ export function createEntry(gl, host) {
         if (!repeat) action(hotkeys[code]);
         return;
       }
-      if (state.optics && state.optics.mode === "free") {
-        if (/^(Key[WASDQERC]|Arrow.+|Shift.+)$/.test(code)) {
-          freeHeld.add(code);
-          return;
-        }
-        if (code === "Equal") state.optics.zoomBy(1.18);
-        else if (code === "Minus") state.optics.zoomBy(0.85);
-        return;
-      }
       if (state.optics && state.optics.mode !== "drone") {
-        if (code === "KeyQ" || code === "ArrowLeft") state.optics.pan(28, 0);
-        else if (code === "KeyE" || code === "ArrowRight") state.optics.pan(-28, 0);
-        else if (code === "ArrowUp" || code === "KeyW") state.optics.pan(0, 18);
-        else if (code === "ArrowDown" || code === "KeyS") state.optics.pan(0, -18);
-        else if (code === "Equal") state.optics.zoomBy(1.18);
-        else if (code === "Minus") state.optics.zoomBy(0.85);
+        // Helmet Cam is physically strapped to the soldier's helmet; only BTR turret & OP Mast pan/zoom.
+        if (state.optics.mode === "vehicle" || state.optics.mode === "op") {
+          if (code === "KeyQ" || code === "ArrowLeft") state.optics.pan(28, 0);
+          else if (code === "KeyE" || code === "ArrowRight") state.optics.pan(-28, 0);
+          else if (code === "ArrowUp" || code === "KeyW") state.optics.pan(0, 18);
+          else if (code === "ArrowDown" || code === "KeyS") state.optics.pan(0, -18);
+          else if (code === "Equal") state.optics.zoomBy(1.18);
+          else if (code === "Minus") state.optics.zoomBy(0.85);
+        }
         return;
       }
       if (/^(Key[WASDQE]|Arrow.+|Equal|Minus)$/.test(code)) manual(state);
       state.drone.key({ code });
     },
     onKeyUp(code) {
-      freeHeld.delete(code);
       state.drone.held.delete(code);
     },
   };

@@ -652,9 +652,7 @@ function opticOverlay(c, state, cam, time, lang) {
         ? `${m.channel} · ${m.callsign} · ${m.zoom} · ${m.sector}`
         : m.mode === "fpv"
           ? `${m.channel} · ${m.callsign} · ${m.sector} · ${m.dist}m · T-${m.eta}s`
-          : m.mode === "free"
-            ? `${m.channel} · ${m.callsign} · ${m.zoom}`
-            : `${m.channel} · ${m.callsign} · ${m.zoom} · EW-IMMUNE`;
+          : `${m.channel} · ${m.callsign} · ${m.zoom} · EW-IMMUNE`;
   const hw = c.measureText(hdr).width + 32;
   c.fillStyle = "rgba(8, 18, 24, 0.78)";
   c.fillRect(cx - hw * 0.5, hdrY - 13, hw, 21);
@@ -763,7 +761,7 @@ function opticOverlay(c, state, cam, time, lang) {
   }
 
   // Compass heading tape
-  if (m.mode !== "free") drawCompassTape(c, cx, topBase + 2, cam.yaw, accent);
+  drawCompassTape(c, cx, topBase + 2, cam.yaw, accent);
 
   // Casualty / Impact signal loss banner
   if (m.lost) {

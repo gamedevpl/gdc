@@ -253,15 +253,14 @@ const words = {
   ],
   gSec4H: ["4. Kamery, drony i sterowanie", "4. Feeds, Drones & Controls"],
   gSec4P: [
-    "<b>Przeciągnij</b> przesuwanie · <b>Dwuklik</b> zbliżenie · <b>PPM / ŚPM / Shift+przeciągnij / Q,E</b> orbita · <b>H</b> pułap <b>LOW/HIGH</b> · <b>U</b> zmiana drona · <b>G</b> Laser Ping · <b>4–9</b> Dron / Kask / BTR FLIR / Maszt OP / FPV / Free Cam (WASD działa też w pauzie!) · <b>M</b> dym z kasku · <b>[ / ]</b> zmiana źródła · <b>T</b> termowizja (przebija dym i zawieję) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> czysty kadr · <b>REEL / REC</b> montaż i nagranie WebM.",
-    "<b>Drag</b> pan · <b>Double-click</b> zoom · <b>Right/Middle/Shift-drag or Q/E</b> orbit · <b>H</b> <b>LOW/HIGH</b> altitude · <b>U</b> swap drone · <b>G</b> Laser Ping · <b>4–9</b> Drone / Helmet / BTR FLIR / OP Mast / FPV / Free Cam (WASD works while paused!) · <b>M</b> squad smoke · <b>[ / ]</b> cycle source · <b>T</b> FLIR thermal (cuts through smoke & squall) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> clean HUD · <b>REEL / REC</b> highlight director & WebM clip.",
+    "<b>Przeciągnij</b> przesuwanie · <b>Dwuklik</b> zbliżenie · <b>PPM / ŚPM / Shift+przeciągnij / Q,E</b> orbita · <b>H</b> pułap <b>LOW/HIGH</b> · <b>U</b> zmiana drona · <b>G</b> Laser Ping · <b>4–8</b> Dron / Kask żołnierza / BTR FLIR / Maszt OP / FPV · <b>M</b> dym z kasku · <b>[ / ]</b> zmiana źródła · <b>T</b> termowizja (przebija dym i zawieję) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> czysty kadr · <b>REEL / REC</b> montaż i nagranie WebM.",
+    "<b>Drag</b> pan · <b>Double-click</b> zoom · <b>Right/Middle/Shift-drag or Q/E</b> orbit · <b>H</b> <b>LOW/HIGH</b> altitude · <b>U</b> swap drone · <b>G</b> Laser Ping · <b>4–8</b> Drone / Helmet Cam / BTR FLIR / OP Mast / FPV · <b>M</b> squad smoke · <b>[ / ]</b> cycle source · <b>T</b> FLIR thermal (cuts through smoke & squall) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> clean HUD · <b>REEL / REC</b> highlight director & WebM clip.",
   ],
   feedDrone: ["DRON", "DRONE"],
   feedHelmet: ["KASK", "HELMET"],
   feedVehicle: ["BTR IR", "BTR IR"],
   feedOp: ["OP", "OP"],
   feedFpv: ["FPV", "FPV"],
-  feedFree: ["FREE", "FREE"],
   altLow: ["LOW ✦", "LOW ✦"],
   altHigh: ["HIGH", "HIGH"],
   altLowTip: ["Pułap niski (H): laser koryguje artylerię (−2s, ciaśniejszy rozrzut), ryzyko ostrzału", "Low altitude (H): laser tightens artillery (−2s, tight spread), draws rifle fire"],
@@ -283,7 +282,7 @@ const words = {
   flirSpot: ["FLIR · CEL", "FLIR LOCK"],
   highlightsBtn: ["▶ REEL", "▶ REEL"],
   highlightsFull: ["Skrót bitwy", "Highlights"],
-  highlightsTip: ["Auto-montaż 4 ujęć z Twojej bitwy (Kask, FLIR/FPV, OP, Free Cam)", "Auto-directed 4-cut highlight reel of your battle"],
+  highlightsTip: ["Auto-montaż 4 ujęć z Twojej bitwy (Kask, FLIR/FPV, OP, Dron)", "Auto-directed 4-cut highlight reel of your battle"],
   recBtn: ["● REC", "● REC"],
   recTip: ["Nagraj klip wideo WebM (maks. 15 s)", "Record WebM video clip (max 15s)"],
   recSaved: ["✓ KLIP", "✓ SAVED"],
@@ -496,7 +495,6 @@ export function mountHud(host, dispatch) {
      <button type="button" data-cmd="feed-vehicle" class="toc-btn"><span>${word("feedVehicle")}</span><kbd>6</kbd></button>
      <button type="button" data-cmd="feed-op" class="toc-btn"><span>${word("feedOp")}</span><kbd>7</kbd></button>
      <button type="button" data-cmd="feed-fpv" class="toc-btn fpv-feed"><span>${word("feedFpv")}</span><kbd>8</kbd></button>
-     <button type="button" data-cmd="feed-free" class="toc-btn"><span>${word("feedFree")}</span><kbd>9</kbd></button>
    </div>
    <div class="toc-sub">
      <button type="button" data-cmd="altMode" class="toc-chip alt-mode" aria-label="${word("altLowTip")}"><b></b></button>
@@ -511,7 +509,6 @@ export function mountHud(host, dispatch) {
      <button type="button" data-cmd="thermal" class="toc-chip pal-btn" hidden><b></b></button>
      <button type="button" data-cmd="highlights" class="toc-chip reel-btn" aria-label="${word("highlightsTip")}">${word("highlightsBtn")}</button>
      <button type="button" data-cmd="toggleRec" class="toc-chip rec-btn" aria-label="${word("recTip")}">${word("recBtn")}</button>
-     <button type="button" data-cmd="toggleCleanHud" class="toc-chip clean-btn" aria-label="${word("cleanHudTip")}" hidden>${word("cleanHudBtn")}</button>
      <button type="button" data-cmd="feed-drone" class="toc-chip exit-feed" hidden>${word("exitFeed")}</button>
      <button type="button" data-cmd="toggleGpu" class="toc-chip gpu-btn" aria-label="${word("gpuTip")}" hidden>GPU</button>
    </div>
@@ -730,7 +727,7 @@ export function mountHud(host, dispatch) {
       pipReopen.hidden = true;
       return;
     }
-    for (const f of ["drone", "helmet", "vehicle", "op", "fpv", "free"]) {
+    for (const f of ["drone", "helmet", "vehicle", "op", "fpv"]) {
       const b = btn("feed-" + f);
       if (!b) continue;
       pressed(b, feedMode === f);
@@ -761,7 +758,7 @@ export function mountHud(host, dispatch) {
     }
     const navs = root.querySelectorAll(".src-nav");
     const srcEl = find(".toc-src");
-    const showNav = inOptic && feedMode !== "fpv" && feedMode !== "free";
+    const showNav = inOptic && feedMode !== "fpv";
     for (const n of navs) n.hidden = !showNav;
     srcEl.hidden = !showNav;
     const meta = state.activeCam?.meta;
@@ -799,7 +796,6 @@ export function mountHud(host, dispatch) {
     palBtn.hidden = feedMode !== "vehicle";
     if (!palBtn.hidden && meta) text(palBtn.querySelector("b"), meta.palette || "FLIR");
     const pingB = btn("pingMode");
-    pingB.hidden = feedMode === "free";
     pressed(pingB, state.mode === "ping");
     pingB.classList.toggle("has-lock", !!(drone.laserMark && op.time < drone.laserMark.until));
     const reelB = find(".toc-bar .reel-btn");
@@ -814,8 +810,6 @@ export function mountHud(host, dispatch) {
       recB.classList.toggle("is-saved", !rec?.active && !!rec?.saved);
       text(recB, rec?.active ? `● ${rec.elapsed.toFixed(1)}s` : rec?.saved ? word("recSaved") : word("recBtn"));
     }
-    const cleanB = find(".toc-bar .clean-btn");
-    if (cleanB) cleanB.hidden = feedMode !== "free";
     find(".toc-bar .exit-feed").hidden = !inOptic;
     const gpuB = btn("toggleGpu");
     gpuB.hidden = !wgpu?.available;

@@ -60,7 +60,7 @@ export function buildHighlights(op, lang = "en") {
     title: pl ? `NAWAŁA OGNIOWA · OP-${k3}` : `FIRE SUPPORT · OP-${k3}`,
   });
 
-  // 4. Low cinematic Free-Cam dolly orbit across the decisive sector
+  // 4. Low tactical Drone overview orbiting the decisive sector
   const t4 = clamp(now - 6.2, minT, max(minT, now - 4.0));
   const k4 = heavyHit?.key ?? wreck?.key ?? op.selected ?? "F2";
   const focusPt = heavyHit?.points?.[0]
@@ -71,33 +71,13 @@ export function buildHighlights(op, lang = "en") {
   cuts.push({
     start: t4,
     duration: min(6.0, max(3.8, now - t4)),
-    feed: "free",
+    feed: "drone",
     key: k4,
-    orbit: { x: focusPt[0], z: focusPt[1], radius: 38, alt: 13.5, startYaw: 0.45, sweep: 0.85 },
-    title: pl ? `PRZELOT NAD POLEM WALKI · ${k4}` : `BATTLEFIELD DOLLY · ${k4}`,
+    focus: focusPt,
+    title: pl ? `PRZELOT DRONA · ${k4}` : `DRONE LOW PASS · ${k4}`,
   });
 
   return cuts;
-}
-
-// Compute smooth orbital Free-Cam pose for highlight dolly cuts.
-export function dollyPose(orbit, progress, floor) {
-  const u = clamp(progress, 0, 1);
-  const ang = orbit.startYaw + orbit.sweep * u;
-  const ex = clamp(orbit.x + cos(ang) * orbit.radius, 35, 5965);
-  const ez = clamp(orbit.z + sin(ang) * orbit.radius, 35, 3965);
-  const ey = floor(ex, ez) + orbit.alt * (1 - 0.18 * u);
-  const ty = floor(orbit.x, orbit.z) + 2.4;
-  const dx = orbit.x - ex,
-    dy = ty - ey,
-    dz = orbit.z - ez;
-  const horiz = Math.hypot(dx, dz) || 1;
-  return {
-    pos: [ex, ey, ez],
-    yaw: Math.atan2(-dz, dx),
-    pitch: clamp(Math.atan2(dy, horiz), -0.95, 0.45),
-    fov: 54 - 6 * u,
-  };
 }
 
 // Observer-side military VHF radio chatter strip driven strictly by real simulation events.

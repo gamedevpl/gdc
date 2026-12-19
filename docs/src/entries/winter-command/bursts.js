@@ -230,27 +230,6 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
   }
   for (const [x, y, z, r, alpha, seed, brightness = 0.43, kind = 2] of trails)
     puff(x, y, z, r, kind, alpha, brightness, kind === 4 ? time : seed * 1.72, seed, 5);
-  // 3D world-space wind-drifted snow flurries around perspective feeds (intensifies during a squall).
-  if (view.persp && view.eye) {
-    const [ex, ey, ez] = view.eye;
-    const cell = 28;
-    const ox = Math.floor(ex / cell) * cell,
-      oz = Math.floor(ez / cell) * cell;
-    const flurryCount = Math.round(24 + 42 * snowLevel);
-    const windSpeed = 1 + 2.4 * snowLevel;
-    for (let i = 0; i < flurryCount; i++) {
-      const s1 = (i * 0.75487766 + 0.13) % 1,
-        s2 = (i * 0.56984029 + 0.47) % 1,
-        s3 = (i * 0.38196601 + 0.29) % 1;
-      const wx = ox + ((((s1 * cell + time * (1.2 + s3 * 0.8) * windSpeed + sin(time + i) * 0.5) % cell) + cell) % cell) - cell * 0.5;
-      const wz = oz + ((((s2 * cell + time * (0.5 + s1 * 0.35) * windSpeed) % cell) + cell) % cell) - cell * 0.5;
-      const wy = ey - 1.5 + ((((s3 * 11 - time * (0.85 + s2 * 0.5) * (1 + snowLevel)) % 11) + 11) % 11);
-      const dx = wx - ex,
-        dz = wz - ez;
-      if (dx * dx + dz * dz < 16) continue;
-      puff(wx, wy, wz, (0.015 + s3 * 0.014) * (1 + 0.45 * snowLevel), 2, (0.13 + 0.11 * s2) * (1 + 0.75 * snowLevel), 0.88, time + i, i * 17, 5);
-    }
-  }
   for (const e of events) {
     const age = time - e.time;
     if (age < 0 || age >= 25) continue;

@@ -32,7 +32,7 @@ const CALLSIGNS = [
 const RANKS_PL = ["KPR.", "ST. SZER.", "PLUT.", "SZER."];
 const RANKS_EN = ["CPL.", "PFC.", "SGT.", "PVT."];
 
-export const OPTIC_MODE_ID = { drone: 0, helmet: 1, vehicle: 2, fpv: 3, op: 4, free: 5 };
+export const OPTIC_MODE_ID = { drone: 0, helmet: 1, vehicle: 2, fpv: 3, op: 4 };
 
 // Raycast a perspective NDC coordinate (u, v in [-1, 1]) onto the terrain heightmap.
 export function rayGround(view, floor, u, v) {
@@ -251,10 +251,6 @@ export class OpticsController {
     this.lastPose = null;
     this.lastFpvAt = 0;
     this.prevModeBeforeFpv = "drone";
-    this.freePos = null;
-    this.freeYaw = 0;
-    this.freePitch = -0.18;
-    this.freeFov = 62;
   }
 
   reset() {
@@ -268,71 +264,10 @@ export class OpticsController {
     this.signalLossReason = "";
     this.lastPose = null;
     this.lastFpvAt = 0;
-    this.freePos = null;
   }
 
-  enterFree(fromCam, floor) {
-    const f = floor ?? baseHeight;
-    if (fromCam?.persp && fromCam.view?.eye) {
-      this.freePos = [...fromCam.view.eye];
-      const b = fromCam.view.basis;
-      const fx = -b[6],
-        fy = -b[7],
-        fz = -b[8];
-      this.freeYaw = atan2(-fz, fx);
-      this.freePitch = clamp(Math.asin(clamp(fy, -0.95, 0.95)), -1.15, 0.78);
-    } else if (fromCam) {
-      const alt = clamp((fromCam.span ?? 120) * 0.28, 7, 65);
-      const yaw = (fromCam.yaw ?? 0) + PI * 0.5;
-      const dist = alt * 1.4;
-      const fx = clamp((fromCam.x ?? 2600) - cos(yaw) * dist, 30, 5970);
-      const fz = clamp((fromCam.z ?? 760) + sin(yaw) * dist, 30, 3970);
-      this.freePos = [fx, f(fx, fz) + alt, fz];
-      this.freeYaw = yaw;
-      this.freePitch = -0.34;
-    } else {
-      this.freePos = [2615, f(2615, 760) + 12, 760];
-      this.freeYaw = PI;
-      this.freePitch = -0.22;
-    }
-    this.freeFov = 62;
-    this.mode = "free";
-  }
-
-  stepFree(dt, held, floor) {
-    if (this.mode !== "free" || !this.freePos || !held?.size) return;
-    const f = floor ?? baseHeight;
-    const boost = held.has("ShiftLeft") || held.has("ShiftRight") ? 2.4 : 1;
-    const spd = 28 * boost * Math.min(0.08, dt);
-    const cy = cos(this.freeYaw),
-      sy = -sin(this.freeYaw);
-    const cp = cos(this.freePitch),
-      sp = sin(this.freePitch);
-    const fwd = [cy * cp, sp, sy * cp];
-    const right = [-sy, 0, cy];
-    const move = (v, k) => {
-      this.freePos[0] += v[0] * k;
-      this.freePos[1] += v[1] * k;
-      this.freePos[2] += v[2] * k;
-    };
-    if (held.has("KeyW") || held.has("ArrowUp")) move(fwd, spd);
-    if (held.has("KeyS") || held.has("ArrowDown")) move(fwd, -spd);
-    if (held.has("KeyD") || held.has("ArrowRight")) move(right, spd);
-    if (held.has("KeyA") || held.has("ArrowLeft")) move(right, -spd);
-    if (held.has("KeyE") || held.has("KeyR")) this.freePos[1] += spd * 0.72;
-    if (held.has("KeyQ") || held.has("KeyC")) this.freePos[1] -= spd * 0.72;
-    this.freePos[0] = clamp(this.freePos[0], 25, 5975);
-    this.freePos[2] = clamp(this.freePos[2], 25, 3975);
-    const groundY = f(this.freePos[0], this.freePos[2]);
-    this.freePos[1] = clamp(this.freePos[1], groundY + 0.85, groundY + 260);
-  }
-
-  setMode(mode, sourceId = null, fromCam = null, floor = null) {
-    if (!["drone", "helmet", "vehicle", "fpv", "op", "free"].includes(mode)) return;
-    if (mode === "free") {
-      this.enterFree(fromCam ?? this.lastPose, floor);
-      return;
-    }
+  setMode(mode, sourceId = null) {
+    if (!["drone", "helmet", "vehicle", "fpv", "op"].includes(mode)) return;
     if (mode !== this.mode) {
       if (mode === "fpv" && this.mode !== "fpv") this.prevModeBeforeFpv = this.mode;
       this.mode = mode;
@@ -365,25 +300,16 @@ export class OpticsController {
   }
 
   pan(dx, dy) {
-    if (this.mode === "drone" || this.mode === "fpv") return;
-    if (this.mode === "free") {
-      this.freeYaw -= dx * 0.0046;
-      this.freePitch = clamp(this.freePitch - dy * 0.0046, -1.25, 0.85);
-      return;
-    }
+    // Only remote-slewed optics (BTR/Tank turret & OP Mast gimbal) can be panned by the commander.
+    if (this.mode !== "vehicle" && this.mode !== "op") return;
     const sens = 0.0042 / max(1, this.opticZoom * 0.75);
     this.lookYaw -= dx * sens;
     this.lookPitch = clamp(this.lookPitch - dy * sens, -0.48, 0.44);
-    if (this.mode === "helmet") this.lookYaw = clamp(this.lookYaw, -1.25, 1.25);
   }
 
   zoomBy(factor) {
-    if (this.mode === "drone" || this.mode === "fpv") return;
-    if (this.mode === "free") {
-      this.freeFov = clamp(this.freeFov / factor, 24, 92);
-      return;
-    }
-    const maxZ = this.mode === "helmet" ? 2.2 : this.mode === "op" ? 5.0 : 4.2;
+    if (this.mode !== "vehicle" && this.mode !== "op") return;
+    const maxZ = this.mode === "op" ? 5.0 : 4.2;
     this.opticZoom = clamp(this.opticZoom * factor, 1, maxZ);
   }
 
@@ -427,40 +353,6 @@ export class OpticsController {
     const height = overrideH ?? drone.height;
     const clock = op.time + op.fraction;
     const isMain = overrideMode == null;
-
-    if (mode === "free") {
-      if (!this.freePos) this.enterFree(drone, floor);
-      const fx = cos(this.freeYaw) * cos(this.freePitch),
-        fy = sin(this.freePitch),
-        fz = -sin(this.freeYaw) * cos(this.freePitch);
-      const cam = makeFeedCamera({
-        eye: this.freePos,
-        fwd: [fx, fy, fz],
-        roll: 0,
-        fovDeg: this.freeFov,
-        width,
-        height,
-        floor,
-        opticMode: OPTIC_MODE_ID.free,
-        thermalPalette: isMain && drone.thermal ? 1 : 0,
-        signal: 1,
-        ewStrength: 0,
-        magnification: clamp(62 / this.freeFov, 0.7, 3),
-        meta: {
-          mode: "free",
-          channel: "FREE-CAM",
-          callsign: lang === "pl" ? "KAMERA SWOBODNA · WASD" : "FREE CAM · WASD",
-          sector: op.selected ?? "F2",
-          zoom: (62 / this.freeFov).toFixed(1) + "×",
-          count: 1,
-          index: 1,
-        },
-      });
-      cam.live = drone.live;
-      cam.reports = drone.reports;
-      if (isMain) this.lastPose = cam;
-      return cam;
-    }
 
     if (mode === "fpv") {
       if (op.fpv) {
@@ -535,9 +427,11 @@ export class OpticsController {
       const ga = grounded(pick.a, field);
       const joints = pose(ga, ga.shock, clock);
       const head = joints[2];
-      const baseYaw = ga.dir + (isMain ? this.lookYaw : 0);
+      // Physically fixed to the soldier's helmet — follows his real gaze and head scan.
+      const glance = (ga.scan || 0) + 0.12 * sin(ga.phase * 0.39 + pick.id);
+      const baseYaw = ga.dir + glance;
       const bob = ga.pace * 0.045 * sin(ga.phase * 2);
-      const pitch = clamp(-0.07 + (isMain ? this.lookPitch : 0) - ga.kneel * 0.06, -0.58, 0.45);
+      const pitch = clamp(-0.075 - ga.kneel * 0.055, -0.45, 0.32);
       const fx = cos(baseYaw) * cos(pitch),
         fy = sin(pitch),
         fz = -sin(baseYaw) * cos(pitch);
@@ -554,7 +448,7 @@ export class OpticsController {
         eye,
         fwd: [fx, fy, fz],
         roll,
-        fovDeg: 70 / (isMain ? this.opticZoom : 1),
+        fovDeg: 72,
         width,
         height,
         floor,
@@ -562,7 +456,7 @@ export class OpticsController {
         thermalPalette: 0,
         signal: suppressed ? 0.72 : 0.94,
         ewStrength: 0,
-        magnification: isMain ? this.opticZoom : 1,
+        magnification: 1,
         excludeTrooperId: pick.id,
         meta: {
           mode: "helmet",
