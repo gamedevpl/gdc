@@ -1,7 +1,7 @@
 import { obstruction } from "./sight.js";
 import { clamp, smoothstep } from "./gl-utils.js";
 const clips = ["wind", "diesel", "rifle", "cannon", "shell", "snow", "hull", "metal", "fire", "ramp", "incoming"];
-const hqClips = ["bolt", "thump", "tail", "step", "foley", "grit", "cabin", "rotor", "fpvDive", "radio", "servo", "pass"];
+const hqClips = ["thump", "tail", "grit", "pass"];
 // An orthographic projection has no eye position. Put the listener just
 // behind the focal plane, along its normal, and back away on zoom-out.
 export function position(view, point) {
@@ -345,38 +345,27 @@ export function createWinterAudio(host) {
         lp = lp * 0.88 + rnd * 0.12;
         lp2 = lp2 * 0.96 + lp * 0.04;
         if (name === "rotor") {
-          // Beating four-motor brushless rotor harmonics + broadband turbulent downwash air rush.
-          const beat = 0.78 + 0.22 * Math.sin(w * 6.5);
-          const hum =
-            0.2 * Math.sin(w * 116) +
-            0.16 * Math.sin(w * 121.5 + 0.8) +
-            0.09 * Math.sin(w * 238) +
-            0.05 * Math.sin(w * 356);
-          data[i] = hum * beat + 0.44 * lp + 0.18 * (rnd - lp);
+          // Gentle seamless distant drone air hum (integer Hz cycles over 1 s, soft low-pass).
+          const beat = 0.85 + 0.15 * Math.sin(w * 4);
+          const hum = 0.14 * Math.sin(w * 114) + 0.11 * Math.sin(w * 118 + 0.7) + 0.05 * Math.sin(w * 232);
+          data[i] = hum * beat + 0.34 * lp2;
         } else if (name === "cabin") {
-          // Realistic 6-cylinder armoured diesel firing cadence + low chassis rumble + faint turbo whistle.
-          const cycle = 0.62 + 0.38 * Math.sin(w * 14 + 0.3 * Math.sin(w * 28));
+          // Seamless low-passed armoured hull diesel hum (all integer harmonics over 2 s).
+          const cycle = 0.78 + 0.22 * Math.sin(w * 12);
           const eng =
-            0.42 * Math.sin(w * 28) +
-            0.34 * Math.sin(w * 56 + 0.4) +
-            0.2 * Math.sin(w * 84) +
-            0.11 * Math.sin(w * 140);
-          const rattle = (Math.sin(w * 19.5) > 0.82 ? 0.16 : 0.03) * (lp - lp2);
-          const turbo = 0.045 * Math.sin(w * 690 + 1.5 * Math.sin(w * 3));
-          data[i] = eng * cycle + 0.38 * lp2 + rattle + turbo;
+            0.38 * Math.sin(w * 28) +
+            0.28 * Math.sin(w * 56 + 0.4) +
+            0.14 * Math.sin(w * 84) +
+            0.06 * Math.sin(w * 112);
+          data[i] = eng * cycle + 0.42 * lp2;
         } else if (name === "ewBuzz") {
-          // Sweeping electronic warfare carrier jam + bursty RF interference.
-          const gate = Math.sin(w * 11) > -0.25 ? 1 : 0.18;
-          data[i] = gate * (0.28 * Math.sin(w * 640 + 4 * Math.sin(w * 29)) + 0.52 * rnd);
+          // Subtle intermittent electronic warfare carrier hum.
+          const gate = Math.sin(w * 8) > 0 ? 0.85 : 0.22;
+          data[i] = gate * (0.18 * Math.sin(w * 480 + 2 * Math.sin(w * 16)) + 0.26 * lp);
         } else {
-          // High-RPM brushless FPV quad dive scream + aerodynamic airframe wind shear.
-          bp = bp * 0.82 + (rnd - lp) * 0.18;
-          data[i] =
-            0.22 * Math.sin(w * 335 + 1.6 * Math.sin(w * 12)) +
-            0.19 * Math.sin(w * 358) +
-            0.13 * Math.sin(w * 704) +
-            0.07 * Math.sin(w * 1055) +
-            0.26 * bp;
+          // Aerodynamic FPV airframe wind shear + smooth brushless motor hum.
+          bp = bp * 0.86 + (rnd - lp) * 0.14;
+          data[i] = 0.16 * Math.sin(w * 240) + 0.13 * Math.sin(w * 252) + 0.06 * Math.sin(w * 492) + 0.38 * bp;
         }
       }
       samples.set(name, buf);
@@ -384,14 +373,14 @@ export function createWinterAudio(host) {
     }
     if (["servo", "grit", "staticBurst", "bolt", "thump", "tail", "foley", "hullPing"].includes(name)) {
       const durMap = {
-        servo: 0.24,
+        servo: 0.22,
         grit: 0.68,
-        staticBurst: 0.32,
-        bolt: 0.44,
+        staticBurst: 0.22,
+        bolt: 0.095,
         thump: 0.42,
         tail: 1.75,
-        foley: 0.32,
-        hullPing: 0.52,
+        foley: 0.24,
+        hullPing: 0.44,
       };
       const dur = durMap[name];
       const buf = ctx.createBuffer(1, Math.floor(sr * dur), sr),
@@ -408,30 +397,22 @@ export function createWinterAudio(host) {
         low = low * 0.94 + rnd * 0.06;
         hp = rnd - prev;
         if (name === "servo") {
-          const env = Math.sin(Math.PI * u);
-          data[i] = env * (0.24 * Math.sin(w * (260 + 180 * u)) + 0.12 * Math.sin(w * (520 + 360 * u)) + 0.14 * hp);
+          // Flat mechanical electric turret gear whirr (filtered broadband motor noise + faint 310 Hz hum, no vocal pitch sweep).
+          const env = Math.sin(Math.PI * u) ** 1.1;
+          const gear = (prev - low) * 0.55 + hp * 0.12;
+          data[i] = env * (gear * 0.65 + 0.06 * Math.sin(w * 310) + 0.04 * Math.sin(w * 620));
         } else if (name === "grit") {
           // Frozen dirt clods and ice pellets pattering on helmet & sandbags after a nearby blast.
           const pat = Math.abs(rnd) > 0.68 ? rnd * 1.9 : rnd * 0.12;
           data[i] = (prev * 0.35 + pat * 0.65) * Math.exp(-2.8 * t) * Math.min(1, u * 10);
         } else if (name === "staticBurst") {
-          data[i] = rnd * (0.78 * Math.exp(-4.8 * t) + 0.22);
+          data[i] = prev * (0.65 * Math.exp(-7 * t) + 0.15);
         } else if (name === "bolt") {
-          // Close-range rifle supersonic crack (0..18ms) + metallic bolt-carrier cycle (28..75ms) + brass ping (~310ms).
-          const crack = (rnd * 0.85 + 0.4 * Math.sin(w * 1650)) * Math.exp(-t * 145);
-          const boltT = Math.max(0, t - 0.028);
-          const bolt =
-            t > 0.028
-              ? (0.45 * Math.sin(2 * Math.PI * boltT * 2450) + 0.35 * Math.sin(2 * Math.PI * boltT * 3820) + 0.55 * hp) *
-                Math.exp(-boltT * 68)
-              : 0;
-          const brassT = Math.max(0, t - 0.29);
-          const brass =
-            t > 0.29
-              ? (0.22 * Math.sin(2 * Math.PI * brassT * 5240) + 0.14 * Math.sin(2 * Math.PI * brassT * 7810)) *
-                Math.exp(-brassT * 32)
-              : 0;
-          data[i] = Math.max(-1, Math.min(1, crack * 0.9 + bolt * 0.55 + brass * 0.45));
+          // Tight crisp rifle action cycle & brief supersonic snap (no loud metallic clatter).
+          const snap = (prev * 0.5 + hp * 0.35) * Math.exp(-t * 140);
+          const bt = Math.max(0, t - 0.022);
+          const mech = t > 0.022 ? (0.28 * Math.sin(2 * Math.PI * bt * 2150) + 0.32 * hp) * Math.exp(-bt * 95) : 0;
+          data[i] = Math.max(-1, Math.min(1, snap * 0.75 + mech * 0.5));
         } else if (name === "thump") {
           // Concussive sub-bass chest thump (88 Hz -> 26 Hz pressure drop) + sharp initial shock snap.
           const freq = 26 + 62 * Math.exp(-t * 11);
@@ -444,11 +425,9 @@ export function createWinterAudio(host) {
           const roll = 0.65 + 0.35 * Math.sin(w * 2.4 + 0.7 * Math.sin(w * 5.1));
           data[i] = low * swell * roll * 1.65;
         } else if (name === "foley") {
-          // Tactical ripstop cloth rustle + subtle webbing/sling leather shift during soldier stride.
-          const env = Math.sin(Math.PI * u) ** 1.4;
-          const cloth = (prev - low) * 0.85 + hp * 0.22;
-          const buckle = u > 0.42 && u < 0.58 ? Math.sin(w * 2900) * Math.exp(-(t - 0.14) * 55) * 0.12 : 0;
-          data[i] = cloth * env * 0.68 + buckle;
+          // Soft low-passed winter jacket cloth rustle (no harsh high-frequency static).
+          const env = Math.sin(Math.PI * u) ** 1.6;
+          data[i] = (prev * 0.75 - low * 0.55) * env * 0.52;
         } else {
           // Heavy armoured hull metallic shock resonance inside BTR when a shell hits close.
           const ring =
@@ -466,7 +445,7 @@ export function createWinterAudio(host) {
         ensureProc(name);
       } else {
         const radio = name === "radio";
-        const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * (radio ? 0.38 : 0.125)), ctx.sampleRate);
+        const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * (radio ? 0.115 : 0.125)), ctx.sampleRate);
         const data = buf.getChannelData(0);
         let bp1 = 0,
           bp2 = 0;
@@ -476,25 +455,13 @@ export function createWinterAudio(host) {
           const phase = 2 * Math.PI * t;
           const hiss = pNoise(i, 911);
           if (radio) {
-            // Authentic military VHF PTT click + terse 3-syllable band-limited voice cadence + crisp FM squelch tail.
-            const ptt = u < 0.055 ? Math.sin(u * 68) * Math.exp(-t * 95) * 0.55 : 0;
-            const syll =
-              u > 0.08 && u < 0.74
-                ? Math.max(0, Math.sin(Math.PI * (((u - 0.08) / 0.66) * 3.1))) ** 0.75 *
-                  (0.65 + 0.35 * Math.sin(phase * 14))
-                : 0;
-            const voiceRaw =
-              (0.42 * Math.sin(phase * 175 + 0.8 * Math.sin(phase * 7)) +
-                0.35 * Math.sin(phase * 520 + 1.4 * Math.sin(phase * 19)) +
-                0.28 * Math.sin(phase * 1380 + 0.9 * Math.sin(phase * 29)) +
-                0.32 * hiss) *
-              syll;
-            // Band-limit 350–2600 Hz like a tactical handheld VHF radio speaker.
-            bp1 = bp1 * 0.68 + voiceRaw * 0.32;
+            // Subtle crisp military VHF PTT click + brief soft FM squelch tail (zero voice).
+            const ptt = u < 0.1 ? Math.sin(phase * 1450) * Math.exp(-t * 280) * 0.42 : 0;
+            bp1 = bp1 * 0.72 + hiss * 0.28;
             bp2 = bp2 * 0.92 + bp1 * 0.08;
-            const vhf = Math.tanh((bp1 - bp2) * 3.1) * 0.28;
-            const squelch = u > 0.76 ? hiss * 0.24 * Math.exp(-(u - 0.76) * 14) : hiss * 0.045;
-            data[i] = ptt + vhf + squelch;
+            const squelch = (bp1 - bp2) * Math.sin(Math.PI * u) ** 1.4 * 0.34;
+            const release = u > 0.78 ? Math.sin(phase * 1850) * Math.exp(-(t - 0.09) * 320) * 0.28 : 0;
+            data[i] = ptt + squelch + release;
           } else {
             // Crisp supersonic ballistic crack + shock whip.
             data[i] =
@@ -508,19 +475,23 @@ export function createWinterAudio(host) {
   }
   function ensureStepSample() {
     if (samples.has("step") || pending.has("step")) return;
-    const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.165), ctx.sampleRate),
+    const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.145), ctx.sampleRate),
       data = b.getChannelData(0);
-    let grit = 0,
+    let lp1 = 0,
+      lp2 = 0,
       low = 0;
     for (let j = 0; j < data.length; j++) {
       const t = j / ctx.sampleRate;
+      const u = j / data.length;
       const rnd = pNoise(j, 521);
-      grit = 0.62 * grit + rnd * 0.38;
-      low = 0.92 * low + rnd * 0.08;
-      // Granular crisp snow-crust crunch + low frozen-ground boot heel thud.
-      const crunch = (rnd - grit) * (0.55 + 0.45 * Math.sin(t * 210)) * Math.exp(-t * 24);
-      const heel = Math.sin(2 * Math.PI * 72 * t) * Math.exp(-t * 36) * 0.32 + low * Math.exp(-t * 26) * 0.42;
-      data[j] = Math.max(-1, Math.min(1, crunch * 1.15 + heel));
+      lp1 = 0.76 * lp1 + 0.24 * rnd;
+      lp2 = 0.92 * lp2 + 0.08 * lp1;
+      low = 0.96 * low + 0.04 * rnd;
+      // Dry powdery winter snow compression crunch + soft muffled boot heel.
+      const env = Math.sin(Math.PI * Math.min(1, u * 1.15)) ** 1.3 * Math.exp(-t * 14);
+      const grain = (lp1 - lp2) * (0.7 + 0.3 * Math.sin(t * 135)) * env;
+      const heel = (Math.sin(2 * Math.PI * 64 * t) * 0.22 + low * 0.45) * Math.exp(-t * 28);
+      data[j] = Math.max(-1, Math.min(1, grain * 0.92 + heel));
     }
     samples.set("step", b);
   }
@@ -573,11 +544,11 @@ export function createWinterAudio(host) {
           ];
           const pitch = 0.9 + 0.22 * (((shotSeq++ * 7) % 5) / 4);
           ensureStepSample();
-          start("step", bootPt, Math.min(0.86, 0.56 + speed * 0.075), pitch, false, 0, true);
-          cue("foley", null, 0.92 + 0.18 * (((shotSeq * 5) % 4) / 3), Math.min(0.42, 0.22 + speed * 0.05));
-        } else if (speed <= 0.3 && clock - lastIdleFoley > 3.2) {
+          start("step", bootPt, Math.min(0.46, 0.28 + speed * 0.045), pitch, false, 0, true);
+          cue("foley", null, 0.92 + 0.18 * (((shotSeq * 5) % 4) / 3), Math.min(0.2, 0.11 + speed * 0.025));
+        } else if (speed <= 0.3 && clock - lastIdleFoley > 4.2) {
           lastIdleFoley = clock;
-          cue("foley", null, 0.84 + 0.12 * (((shotSeq++ * 3) % 4) / 3), 0.12);
+          cue("foley", null, 0.84 + 0.12 * (((shotSeq++ * 3) % 4) / 3), 0.08);
         }
       }
       lastEye = [listener[0], listener[1], listener[2]];
@@ -602,7 +573,7 @@ export function createWinterAudio(host) {
     const lost = !!camState?.lost;
     if (optic === 0) {
       ensureProc("rotor");
-      bed("rotor", null, lowAlt ? 0.095 : 0.042, lowAlt ? 1.08 : 0.88);
+      bed("rotor", null, lowAlt ? 0.032 : 0.014, lowAlt ? 1.04 : 0.9);
     } else bed("rotor", null, 0);
     if (ew > 0.12 || lost) {
       ensureProc("ewBuzz");
@@ -617,7 +588,7 @@ export function createWinterAudio(host) {
         const lastS = rounds.get("servo");
         if (!lastS || ctx.currentTime - lastS > 0.32) {
           rounds.set("servo", ctx.currentTime);
-          cue("servo", null, 0.95 + 0.15 * Math.random(), 0.24);
+          cue("servo", null, 0.95 + 0.15 * Math.random(), 0.15);
         }
         lastTurretYaw = yawNow;
       }
@@ -628,9 +599,9 @@ export function createWinterAudio(host) {
       bed("fpvDive", null, 0.24 + 0.16 * diveT, 0.88 + 0.62 * diveT * diveT);
     } else bed("fpvDive", null, 0);
     if ((lost && !lastLost) || (opticChanged && optic > 0)) {
-      if (lost && !lastLost) cue("staticBurst", null, 1, 0.42);
-      else if (optic === 2) cue("servo", null, 0.88, 0.28);
-      else if (optic > 0) cue("radio", null, 1.14, 0.22);
+      if (lost && !lastLost) cue("staticBurst", null, 1, 0.28);
+      else if (optic === 2) cue("servo", null, 0.9, 0.16);
+      else if (optic > 0) cue("radio", null, 1.08, 0.16);
     }
     lastOpticMode = optic;
     lastLost = lost;
@@ -738,7 +709,7 @@ export function createWinterAudio(host) {
           if (isPersp && sDist < 85) cue("thump", shot.pos, 0.95 * rr, 0.72);
         } else {
           start("rifle", shot.pos, shot.mg ? 1.64 : 2.1, (shot.mg ? 0.81 : 1) * rr, false, 0, isClose);
-          if (isPersp && sDist < 34) cue("bolt", shot.pos, (shot.mg ? 0.88 : 1.04) * rr, 0.78);
+          if (isPersp && sDist < 28) cue("bolt", shot.pos, (shot.mg ? 0.9 : 1.04) * rr, 0.26);
         }
       }
     }
@@ -753,7 +724,7 @@ export function createWinterAudio(host) {
         const sd = Math.hypot(x - listener[0], z - listener[2]);
         if (sd < minStep || sd > stepRad) continue;
         ensureStepSample();
-        start("step", [x, height(x, z) + 0.34, z], isPersp ? 0.68 : 0.41, 0.92 + 0.18 * Math.abs(Math.sin(at * 53)), false, 0, isPersp);
+        start("step", [x, height(x, z) + 0.34, z], isPersp ? 0.34 : 0.26, 0.92 + 0.18 * Math.abs(Math.sin(at * 53)), false, 0, isPersp);
         lastStep = clock;
         break;
       }
