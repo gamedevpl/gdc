@@ -345,7 +345,18 @@ export function mountHud(host, dispatch) {
   document.querySelector("main").append(root);
   document.body.classList.add("winter-session");
   let lang, mode, tip, hover, delay, pulsedEl = null;
-  const word = (id) => words[id]?.[lang === "pl" ? 0 : 1] || id;
+  // Phones have no Enter or P key and nothing to click, so drop those hints there.
+  const touch = globalThis.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
+  const word = (id) => {
+    const text = words[id]?.[lang === "pl" ? 0 : 1] || id;
+    if (!touch || !words[id]) return text;
+    return text
+      .replace(/\s*\(Enter\)| · Enter\b| · P$/g, "")
+      .replace(/\bClick/g, "Tap")
+      .replace(/\bclick/g, "tap")
+      .replace(/Kliknij/g, "Dotknij")
+      .replace(/kliknij/g, "dotknij");
+  };
   const find = (selector) => root.querySelector(selector);
   const btn = (id) => find(`[data-cmd="${id}"]`);
   function button(id, name = id, extra = "", cls = "") {

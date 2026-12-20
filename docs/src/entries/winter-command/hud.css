@@ -1130,7 +1130,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   place-items: center;
   overflow: auto;
   touch-action: pan-y;
-  padding: 56px 12px 30px;
+  padding: calc(var(--lift) + 56px) 12px 30px;
   transition: opacity 0.22s ease;
 }
 #winter .briefing section {
@@ -1331,7 +1331,11 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 }
 @media (max-height: 520px) {
   #winter .briefing {
-    padding: 48px 8px 6px;
+    padding: calc(var(--lift) + 48px) 8px 6px;
+    place-items: start center;
+  }
+  #winter .briefing .steps {
+    display: none;
   }
   #winter .briefing section {
     margin: 0;
@@ -1574,8 +1578,8 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   color: #0b1c24;
 }
 #winter .coach-skip {
-  min-width: 28px;
-  min-height: 28px;
+  min-width: 36px;
+  min-height: 36px;
   font-size: 18px;
   color: #9bb5bd;
   border-radius: 4px;
@@ -2427,8 +2431,21 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
    the rail's zoom buttons. */
 @media (max-width: 620px) and (min-aspect-ratio: 3/4) {
   #winter .flight {
-    top: max(calc(48% - 133px), calc(var(--tedge) + 44px));
+    top: calc(var(--tedge) + 44px);
     transform: none;
+  }
+  #winter .flight button:not(.alt) {
+    height: 32px;
+    min-height: 32px;
+  }
+  #winter .flight .lbl {
+    display: none;
+  }
+  #winter .banner.brief:not(.end) {
+    align-self: flex-start;
+    margin-left: max(6px, env(safe-area-inset-left));
+    width: auto;
+    max-width: calc(100vw - 58px - env(safe-area-inset-left) - env(safe-area-inset-right));
   }
   #winter .coach {
     align-self: flex-start;
