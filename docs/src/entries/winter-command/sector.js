@@ -5,7 +5,7 @@ import { drawBattery } from "./launchers.js";
 import { airCombat } from "./air-cavalry.js";
 import { arc } from "./assault.js";
 import { flyingParts } from "./wreckage.js";
-import { grounded } from "./sight.js";
+import { grounded, eye as eyePoint } from "./sight.js";
 import { groundFor } from "./navigation.js";
 import { wallContact } from "./trench.js";
 import { bursts } from "./bursts.js";
@@ -183,6 +183,7 @@ export function forces(op, cam, groups) {
     decks = [],
     marks = [],
     lights = [],
+    allies = [],
     shots = [];
   const hullPoints = [...op.wrecks, ...groups.flatMap((c) => c.cars.filter((p) => !p.absent))];
   const view = cam.view;
@@ -284,9 +285,12 @@ export function forces(op, cam, groups) {
       if (column.members && !column.members.has(i)) continue;
       const a = soldier(column, i);
       if (!a) continue;
-      if (cam.excludeTrooperId != null && a.id === cam.excludeTrooperId) continue;
       const { x, base: y, z, dir, id } = a;
       const dTroop = dist(a);
+      // The helmet wearer is invisible in first person but still has a voice.
+      if (g.side === "blue" && dTroop < 46)
+        allies.push({ id, point: eyePoint(a, field), injured: !!g.members[i].injury });
+      if (cam.excludeTrooperId != null && a.id === cam.excludeTrooperId) continue;
       if (dTroop > range || !onScreen(a, y, 5)) continue;
       const m = g.members[i];
       const at = m.launch;
@@ -690,6 +694,7 @@ export function forces(op, cam, groups) {
     clock: time,
     mesh: mesh.data,
     shots,
+    allies,
     closest,
     engines: engines.sort((a, b) => dist(a) - dist(b)).slice(0, 4),
     hullCount: nearHullCount,

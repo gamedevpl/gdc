@@ -1,3 +1,5 @@
+import { createLibrary, groupFor } from "./sound-bank.js";
+import { createSoundscape, weatherSpace } from "./soundscape.js";
 import { canopy, createSmallArms, infantryClips, infantrySpace } from "./infantry-audio.js";
 import { battleClips, blastSpace, createReports, shellPath } from "./artillery-audio.js";
 import { obstruction } from "./sight.js";
@@ -86,11 +88,20 @@ export function createWinterAudio(host) {
     lastStep = -Infinity;
   const rounds = new Map();
   const playedImpacts = new Set();
+  const library = createLibrary();
+  const ready = (name) => samples.has(name) || library.has(name);
+  let ear, sceneClock = 0, snowfall = 0;
+  const detail = createSoundscape(
+    (name, point, gain, speed, delay = 0, speech = false) =>
+      start(name, point, gain, speed, false, delay, speech, null, point ? { hit: true, woods: 0, speech } : null),
+    (point) => position(view, point).distance,
+  );
   const smallArms = createSmallArms(
     (name, pos, gain, speed, profile, priority) => start(name, pos, gain, speed, false, 0, priority, null, profile),
-    (name) => samples.has(name),
+    ready,
+    detail,
   );
-  const reports = createReports(emit, (name) => samples.has(name));
+  const reports = createReports(emit, ready);
   let lastFrame = -Infinity, rate = 1, background;
   const samples = new Map(),
     pending = new Map(),
@@ -241,6 +252,7 @@ export function createWinterAudio(host) {
     rounds.clear();
     reports.reset();
     smallArms.reset();
+    detail.reset();
     lastFrame = -Infinity;
     playedImpacts.clear();
     lastStep = -Infinity;
@@ -269,27 +281,35 @@ export function createWinterAudio(host) {
     voice.source.stop(t + 0.04);
     active.delete(voice);
   }
-  function load(name, decoder) {
-    if (pending.has(name) || samples.has(name)) return;
-    const url = new URL("./audio/" + name + ".mp3", import.meta.url);
-    const task = fetch(url)
-      .then(async (response) => {
-        if (!response.ok) throw new Error(response.status);
-        const buffer = await decoder.decodeAudioData(await response.arrayBuffer());
-        samples.set(name, buffer);
-      })
+  async function decode(name) {
+    const response = await fetch(new URL("./audio/" + name + ".mp3", import.meta.url));
+    if (!response.ok) throw new Error(response.status);
+    return ctx.decodeAudioData(await response.arrayBuffer());
+  }
+  function load(name) {
+    if (pending.has(name) || ready(name)) return;
+    const task = decode(name)
+      .then((buffer) => samples.set(name, buffer))
       .catch(() => {})
       .finally(() => pending.delete(name));
     pending.set(name, task);
   }
 
-  function sync(paused) {
-    const on = host.getSfxOn() && host.isUnlocked() && !paused && !document.hidden;
-    if (enabled && !on) reset();
-    enabled = on;
-    if (!enabled) return;
+  function sync(paused, preload = false) {
+    const available = host.getSfxOn() && host.isUnlocked() && !document.hidden;
+    if (enabled && (!available || paused)) reset();
+    enabled = available && !paused;
+    if (!available || (paused && !preload)) return;
     ctx = host.getContext();
-    if (!pending.size && !samples.size) for (const name of [...battleClips, ...infantryClips, ...clips, ...hqClips]) load(name, ctx);
+    if (!pending.size && !samples.size && !library.stats().banks) {
+      // Fetch individual backups only if their bank is unavailable.
+      const task = library.load(ctx, decode, (layout) => {
+        for (const name of [...battleClips, ...infantryClips])
+          if (Object.hasOwn(layout, groupFor(name))) load(name);
+      });
+      pending.set("library", task.finally(() => pending.delete("library")));
+      for (const name of [...clips, ...hqClips, "front"]) load(name);
+    }
   }
   // Follow camera moves even during the tail of an impact. Transients
   // stay at their emission point while continuous engines move with the hull.
@@ -321,6 +341,7 @@ export function createWinterAudio(host) {
         pos.cutoff *= 0.38;
       }
     }
+    weatherSpace(pos, point, ear, sceneClock, snowfall);
     const amplitude = level * pos.gain;
     voice.amplitude = amplitude;
     set(gain.gain, amplitude);
@@ -332,12 +353,11 @@ export function createWinterAudio(host) {
     return pos.delay;
   }
   function emit(name, point, level, pitch, delay, layer) {
-    if (!samples.has(name) && !pending.has(name)) ensureProc(name);
+    if (!ready(name) && !pending.has(name)) ensureProc(name);
     return start(name, point, level, pitch, false, delay, true, layer);
   }
   function start(name, point, level, rate = 1, loop = false, extraDelay = 0, priority = false, layer = null, profile = null) {
-    const buffer = samples.get(name);
-    if (!buffer) return;
+    if (!ready(name)) return;
     const rank = loop ? 4
       : layer ? (layer === "echo" || layer === "detail" ? 2 : 3)
       : priority && profile?.hit ? 2 : Number(priority);
@@ -355,7 +375,7 @@ export function createWinterAudio(host) {
     const source = ctx.createBufferSource(),
       gain = ctx.createGain(),
       stereo = ctx.createStereoPanner();
-    source.buffer = buffer;
+    source.buffer = (loop ? null : library.pick(name, profile?.side)) ?? samples.get(name);
     source.loop = loop;
     source.playbackRate.value = rate;
     const voice = { source, gain, stereo, layer, profile, rank, point: point?.slice(), level: loop ? 0 : level };
@@ -634,6 +654,9 @@ export function createWinterAudio(host) {
     lastFrame = clock;
     const isPersp = !!camera.persp && !!camera.eye;
     const listener = isPersp ? camera.eye : camera.center;
+    ear = listener;
+    sceneClock = clock;
+    snowfall = ground?.combined?.snow ?? 0;
     const opticChanged = optic !== lastOpticMode;
     // Purge lingering distant voices from the previous camera so Helmet/BTR acoustics snap in cleanly.
     if (opticChanged) {
@@ -688,7 +711,8 @@ export function createWinterAudio(host) {
     } else {
       lastEye = null;
     }
-    const snowAmt = ground?.combined?.snow || 0;
+    const snowAmt = snowfall;
+    detail.tick(ctx.currentTime, camState, optic, rate, snowAmt, opticChanged, density);
     const isMapView = !isPersp && (camera.half?.[1] ?? 80) > 380;
     const windGain =
       optic === 4
@@ -716,7 +740,8 @@ export function createWinterAudio(host) {
                 ? 0.24 // High-altitude front-line rumble across D–I
                 : 0.24;
       if (bedName === "front") bed("distant", null, 0);
-      bed(bedName, null, warLevel, optic === 2 ? 0.78 : isMapView ? 0.86 : 1);
+      const base = ready("horizon-bed") ? 0.42 : 1;
+      bed(bedName, null, warLevel * base, optic === 2 ? 0.78 : isMapView ? 0.86 : 1);
     } else bed(bedName, null, 0);
 
     // Distinct per-camera acoustic beds (Drone rotor / EW buzz / APC cabin / FPV dive scream).
@@ -894,13 +919,15 @@ export function createWinterAudio(host) {
         if (pass && shot.at !== last?.at && (!last || ctx.currentTime - last.time > passGap)) {
           rounds.set("pass", { at: shot.at, time: ctx.currentTime });
           const speed = 0.9 + (Math.floor((shot.contact?.at ?? clock) * 79) % 7) * 0.036;
-          start(samples.has("flyby") ? "flyby" : "pass", pass, isPersp ? 1.18 : 0.88, speed, false, 0, true);
+          if (optic === 1) detail.flinch(listener);
+          start(ready("flyby") ? "flyby" : "pass", pass, isPersp ? 1.18 : 0.88, speed, false, 0, true);
         }
       }
       const prev = rounds.get(shot.id);
       if (shot.sample === "incoming") {
         const shell = shot.kind === "shell";
         const remaining = shot.at - clock;
+        if (shell && remaining > 1.3 && remaining <= 1.96) detail.warn(shot.pos);
         const duration = shell ? 1.06 : shot.kind === "mortar" ? 0.85 : 0.67;
         if (rate > 1 || remaining > duration || remaining < 0.35 || prev?.at === shot.at) continue;
         const d = position(view, shot.pos).distance;
@@ -913,7 +940,7 @@ export function createWinterAudio(host) {
           rounds.set("rush", ctx.currentTime);
         }
         const level = (shell ? 0.54 : 0.24) * (1 - smoothstep(85, radius, d));
-        const name = samples.has("shell-pass") ? "shell-pass" : "shellWhistle";
+        const name = ready("shell-pass") ? "shell-pass" : "shellWhistle";
         const voice = emit(name, shot.pos, level, (name === "shell-pass" ? 1.02 : 1.85) / remaining, 0, "pass");
         if (voice && shell) voice.pass = { duration: remaining, sign: shot.sign ?? 1 };
         continue;
@@ -944,7 +971,7 @@ export function createWinterAudio(host) {
         if (shot.sample) {
           if (shot.sample === "flare") {
             cue("flare", shot.pos, 0.92 + 0.2 * (shotSeq % 3) * 0.5, sDist > 300 ? 1.2 : 0.82);
-          } else if (shot.sample === "metal" && samples.has("hit-steel")) {
+          } else if (shot.sample === "metal" && ready("hit-steel")) {
             start("hit-steel", shot.pos, 0.94, rr, false, 0, isClose, null, { hit: true, woods: 0 });
           } else if (shot.heavy || shot.sample === "blast") {
             reports.report("impact", shot.pos, position(view, shot.pos).distance, Math.floor(Math.abs(shot.at)), clock, rate, optic, shot.heavy ? 0.45 : 0.84);
@@ -1025,10 +1052,11 @@ export function createWinterAudio(host) {
     sync,
     debug: () => ({
       enabled,
+      ...library.stats(),
       loaded: clips.filter((k) => samples.has(k)).length,
       hqLoaded: hqClips.filter((k) => samples.has(k)).length,
-      infantryLoaded: infantryClips.filter((k) => samples.has(k)).length,
-      battleLoaded: battleClips.filter((k) => samples.has(k)).length,
+      infantryLoaded: infantryClips.filter(ready).length,
+      battleLoaded: battleClips.filter(ready).length,
       active: active.size,
       reverb: reverbEnv,
       loops: [...new Set([...beds.keys()].map((k) => (k.startsWith("motor") ? "diesel" : k)))],

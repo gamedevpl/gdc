@@ -1,3 +1,4 @@
+import { redSoldier } from "./actor-id.js";
 import { getTreeBins } from "./blowdown.js";
 import { nearRoad, worldGeometry } from "./landscape.js";
 import { nearTrench } from "./trench.js";
@@ -60,7 +61,7 @@ export function infantrySpace(base, optic, profile, rate) {
   const d = base.distance;
   const { woods, echo, hit, vehicle } = profile;
   const cabin = optic === 2;
-  const reach = hit ? 12 : vehicle ? 41 : 24;
+  const reach = profile.speech ? 18 : hit ? 12 : vehicle ? 41 : 24;
   const gain = (1 + (d / reach) ** 1.7) ** (hit ? -0.61 : -0.435);
   const foliage = woods * smoothstep(8, 118, d);
   const cutoff = (790 + 15600 / (1 + (d / 61) ** 1.36)) * (1 - 0.54 * foliage);
@@ -74,7 +75,7 @@ export function infantrySpace(base, optic, profile, rate) {
   };
 }
 
-export function createSmallArms(play, loaded) {
+export function createSmallArms(play, loaded, detail) {
   let lastReflection = -Infinity;
   const seen = new Set(),
     lastHit = new Map(),
@@ -96,7 +97,8 @@ export function createSmallArms(play, loaded) {
     const pitch = 0.93 + 0.014 * (seed % 11);
     const woods = 0.66 * canopy(field, shot.pos) + 0.34 * listenerWoods;
     const far = smoothstep(52, 180, distance);
-    const profile = { woods, vehicle };
+    const side = shot.contact?.side ?? (redSoldier(shot.id) ? "red" : "blue");
+    const profile = { woods, vehicle, side };
     // Offset the change of perspective across a section, so a zoom never switches every rifle at once.
     const distant = !vehicle && loaded("report") && far > ((seed % 29) + 0.5) / 29;
     const clip = vehicle ? "autogun" : distant ? "report" : shot.mg ? "machine" : seed % 2 ? "carbine-a" : "carbine-b";
@@ -104,6 +106,7 @@ export function createSmallArms(play, loaded) {
     const level = (vehicle ? 1.08 : shot.mg ? 0.97 : 0.84) * (rate > 1 ? 0.66 : 1);
     const speed = pitch * (distant && shot.mg ? 0.82 : 1);
     const voice = play(loaded(clip) ? clip : fallback, shot.pos, level, speed, profile, distance < 95);
+    if (voice) detail?.shot(shot, distance, side);
     // One shared stereo tail per cluster of shots, crossfaded at the forest edge.
     if (!voice || now - lastReflection < (rate === 1 ? 0.19 : 0.33)) return;
     lastReflection = now;
@@ -121,6 +124,7 @@ export function createSmallArms(play, loaded) {
     lastHit.set(mat, now);
     const pitch = 0.87 + (Math.floor(e.at * 479) % 17) * 0.016;
     const level = (mat === "gear" ? 0.84 : mat === "snow" ? 0.54 : 0.62) * (e.vehicle ? 1.35 : 1);
+    if (mat === "gear") detail?.wound(e);
     play("hit-" + mat, e.to, level, pitch, { hit: true, woods: 0 }, distance < 32);
   }
   return {

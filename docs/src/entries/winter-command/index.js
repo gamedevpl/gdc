@@ -867,7 +867,8 @@ export function createEntry(gl, host) {
         feed.meta.callsign = "FPV STRIKE";
       }
     }
-    sound.sync(state.briefing || host.isPaused() || op.finished);
+    // Prepare the first exchange while orders are being placed in planning mode.
+    sound.sync(state.briefing || host.isPaused() || op.finished, !state.briefing && !op.finished);
     const activeCam = (state.activeCam = perspCam ?? drone);
     radio.sync(scene, drone, now, (rate) => sound.pingRadio(rate));
     state.radioLines = radio.active(now, lang);
@@ -929,6 +930,8 @@ export function createEntry(gl, host) {
         eta: parseFloat(activeCam.meta?.eta) || 0,
         sight: scene.sight,
         warActive: op.time >= 345,
+        lang,
+        allies: frame.allies,
         rate: op.rate,
       },
     );
