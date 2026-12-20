@@ -833,10 +833,8 @@ export function createEntry(gl, host) {
         }
       }
     }
-    if (drone.serial !== serial) {
-      sound.reset();
-      state.hover = null;
-    }
+    // The listener moves with the replacement drone. Keep the battlefield and echoes running.
+    if (drone.serial !== serial) state.hover = null;
     if (op.finished || (state.mode === "aim" && !ready(op, state.weapon))) close();
     if (state.mode === "aim" && !canLoad(op, state.rounds)) state.rounds = 1;
   }
@@ -916,7 +914,7 @@ export function createEntry(gl, host) {
       frame.engines,
       height,
       frame.shots,
-      scene.impacts,
+      scene.reports,
       field,
       op.trails.slice(-220).filter((t) => !redSoldier(t[5]) || drone.sight.people.has(t[5])),
       frame.clock,
@@ -930,6 +928,7 @@ export function createEntry(gl, host) {
         lookYaw: state.optics?.lookYaw ?? 0,
         eta: parseFloat(activeCam.meta?.eta) || 0,
         warActive: op.time >= 345,
+        rate: op.rate,
       },
     );
 
@@ -1168,6 +1167,10 @@ export function createEntry(gl, host) {
     onKeyDown(code, repeat) {
       if (state.briefing && code === "Enter") {
         if (!repeat) action("start");
+        return;
+      }
+      if (code === "KeyM" && state.optics?.mode !== "helmet") {
+        if (!repeat) action("sound");
         return;
       }
       if (state.briefing && !hotkeys[code]) return;

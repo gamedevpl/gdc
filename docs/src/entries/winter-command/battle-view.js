@@ -42,16 +42,26 @@ export function battleView(op, cam) {
   const visibleImpact = (e) => e.points.some(seen);
   view.blasts = op.blasts?.filter(visibleImpact);
   view.impacts = [];
+  view.reports = [];
   for (let i = 0; i < op.impacts.length; i++) {
     const e = op.impacts[i];
     const old = now - e.time > 115;
-    if ((old && terrain.known.has(i)) || now < e.time || !visibleImpact(e)) continue;
+    if ((old && terrain.known.has(i)) || now < e.time) continue;
+    // Our battery knows the fall of its own rounds, never the damage behind fog.
+    const visible = visibleImpact(e);
+    const recent = now - e.time <= 1.6;
+    const mark = recent && (visible || e.source === "shell")
+      ? { time: e.time, points: e.points, weapon: e.weapon, power: e.power }
+      : null;
+    if (mark) view.reports.push(mark);
+    if (!visible) continue;
     if (!terrain.known.has(i)) {
       terrain.known.add(i);
       terrain.events.push(e);
     }
     if (old) continue;
     const armour = e.armour?.filter((p) => friendly(p) || knownTarget(cam, p) || knownWreck.has(4 * p.group + p.car));
+    if (mark && armour?.length) mark.metal = true;
     view.impacts.push({ ...e, armour });
   }
   groundFor(terrain.events).refresh();

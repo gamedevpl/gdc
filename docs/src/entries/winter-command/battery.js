@@ -7,6 +7,7 @@ export const fireDelay = 22,
   stock = 24,
   blastRadius = 19.2;
 export const loads = [1, 3, 6];
+export const shellDelay = (laser) => laser ? Math.max(4, fireDelay - 3) : fireDelay;
 // Offsets are in map metres. Preview, damage and debris use the same coordinates.
 const offsets = [
   [0, 0],
@@ -31,7 +32,7 @@ export function requestFire(op, aim) {
   if (!aim || !canLoad(op, aim.rounds) || !onMap([aim.x, aim.z])) return false;
   const { x, z, rounds } = aim;
   const laser = !!aim.laser;
-  const at = op.time + (laser ? Math.max(4, fireDelay - 3) : fireDelay);
+  const at = op.time + shellDelay(laser);
   const key = cellAt([x, z]);
   op.shell = { kind: "shell", key, x, z, rounds, at, laser, points: pattern([x, z], rounds, laser) };
   op.gunsReady = at + rounds - 1 + reload;

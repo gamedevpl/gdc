@@ -40,7 +40,7 @@ At the end, the graph tracks sectors held in D–I and the subset in D–G. Casu
 
 **REC** saves up to 15 seconds of the camera view with the game’s stereo mix on supported browsers. It includes thermal optics on WebGPU and WebGL2 and leaves out the command panel. Unmute the game before recording to hear the action.
 
-Use `?battle=storm` for Burza or `?battle=classic` for the original scenario. For headless campaign tests use `new Operation({ stage: 1 })` with stage 1, 2 or 3. Use `new Operation({ storm: true })` for Burza and `new Operation()` for classic. The simulation uses one-second decisions and continuous movement and shot times. A module worker predicts dismount routes and reconstructs replays. The live simulation computes missing or invalidated routes itself. Run `node --test tests/winter-command.test.mjs tests/winter-campaign.test.mjs tests/winter-visibility.test.mjs` from the repository root.
+Use `?battle=storm` for Burza or `?battle=classic` for the original scenario. For headless campaign tests use `new Operation({ stage: 1 })` with stage 1, 2 or 3. Use `new Operation({ storm: true })` for Burza and `new Operation()` for classic. The simulation uses one-second decisions and continuous movement and shot times. A module worker predicts dismount routes and reconstructs replays. The live simulation computes missing or invalidated routes itself. Run `node --test tests/winter-*.test.mjs` from the repository root.
 
 ### Burza
 
@@ -91,7 +91,7 @@ The map shows the terrain. Shaded areas are outside estimated observation range.
 - The same support rail includes an aircraft and a scout drone. The aircraft makes a four-impact pass starting after 16 seconds. Each bomb leaves its rack 2.85 seconds before impact. Aborting turns the aircraft away but released bombs still land. You can run missions together. Each has a separate × to call it off.
 - Red reticles mark incoming attacks. Warning time varies by weapon. The mark stays fixed even if the troops move.
 - Below 135 m the drone automatically climbs away from hostile fire. The camera keeps the same target in frame and looks down from a shallower angle. The amber readout shows the lens magnification. Crossfire can bring it down before it climbs clear. The next drone streams immediately from headquarters and flies back to your last view. You can still issue ground orders and mark targets during the return.
-- P or Space pauses the clock. You can still move the camera and issue orders. Cycle 1×, 5× and 15× beside the clock. R restarts and M toggles sound. The question mark opens the guide.
+- P or Space pauses the clock. You can still move the camera and issue orders. Cycle 1×, 5× and 15× beside the clock. R restarts. M toggles sound except in Helmet Cam, where it orders smoke. The speaker button works in every view. The question mark opens the guide.
 
 ### Break through at F2 in Burza
 
@@ -129,13 +129,19 @@ Pause at 05:45. Tap G5, then use a curved arrow to move the force onto a flank. 
 
 The model simplifies radio contact, traffic, sight and damage. Paths plan around obstacles at the time of the order. Runners yield at predicted crossings. Troops can still bunch up at bottlenecks and do not continuously avoid moving vehicles or other soldiers. The tactical map ages out reports. The close feed shows the actual field of view. A strike can hit passengers, break fieldworks, topple trees and leave craters. [Bursts](bursts.js) ties fire, sparks, snow and drifting smoke to the impact clock. [Wreckage](wreckage.js) animates detached wheels and the turret on ballistic paths. They bounce and settle on the local ground without simulating further collisions. Smoke and fire persist after the flash. Direct hits can leave a wreck, damage a ramp or wheels, breach a trench or collapse a building. [Damage](damage.js) models the ground cut and rubble. Fallen logs are approximated as a line of low obstacles. Foot contact and sight use a height grid. There are no building interiors, structural stress solver or detailed crew and component simulation.
 
+### Listen to a salvo
+
+At 1×, aim three shells at F2 and keep the drone close to the impact area. The battery fires first, then the shells pass overhead. Each hit has a sharp attack, a low thump and a longer stereo return. Listen for falling debris or a steel strike when a visible vehicle takes damage. Switch to a helmet (5) or an armoured vehicle (6) to hear how the perspective changes. On the staff map the distant rumble carries farther than individual rifles.
+
+[Artillery audio](artillery-audio.js) uses the mission clock and the same incoming path as the renderer. Travel time is capped at 1.65 seconds at normal speed. Fast-forward shortens the delay and skips flybys. A blind mission plays at the ordered coordinates without confirming hits. The [mixer](audio.js) reserves channels for heavy fire and briefly lowers background gunfire at impact.
+
 ### Run locally
 
 Serve the repository's `docs/` with a static HTTP server and open `/winter-command/?lang=en` or `?lang=pl` in a WebGL2 browser. No build is required.
 
 ```sh
-node --test tests/winter-command.test.mjs
+node --test tests/winter-*.test.mjs
 node scripts/sync-catalog.mjs --check
 ```
 
-The battlefield, articulated figures and spatial sound system build on [Winter in FX Lab](https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/winter) by Grzegorz Tańczyk (MIT). The rotors and FPV motors use local Web Audio synthesis. The eleven recorded effects are from the project's ElevenLabs winter sound pack. No runtime requests to FX Lab or ElevenLabs are required.
+The battlefield, articulated figures and spatial sound system build on [Winter in FX Lab](https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/winter) by Grzegorz Tańczyk (MIT). The rotors and FPV motors use local Web Audio synthesis. The game ships with the original winter sound pack and eight locally edited cues made with ElevenLabs Sound Effects v2. These cover near and distant guns, incoming shells, two impact variants, debris, valley echoes and a 22-second stereo battlefield loop. No runtime requests to FX Lab or ElevenLabs are required.

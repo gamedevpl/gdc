@@ -1,3 +1,4 @@
+import { batteryTime, shellPath } from "./artillery-audio.js";
 import { footprint, visible } from "./camera.js";
 import { chassis, runningGear, tank, truck } from "./motor-pool.js";
 import { drawBattery } from "./launchers.js";
@@ -475,7 +476,7 @@ export function forces(op, cam, groups) {
       thick = e.vehicle ? min(0.28, 0.071 + cam.span * 0.0008) : min(0.14, 0.021 + cam.span * 0.00055);
     if (e.he && u >= 1) {
       flashes.push({ time: at + e.flight, size: 1.15, y: to[1], points: [{ x: to[0], z: to[2] }] });
-      shots.push({ pos: to, age: age - e.flight, at, id: "he" + e.id, sample: "hull" });
+      shots.push({ pos: to, age: age - e.flight, at: at + e.flight, id: "he" + e.id, sample: "blast" });
     }
     if (e.rocket && u < 1.8)
       for (let k = 0; k < 22; k++) {
@@ -569,10 +570,10 @@ export function forces(op, cam, groups) {
     if (isShell) {
       const batPos = [job.red ? 180 : 5820, 35, job.z];
       for (let i = 0; i < job.points.length; i++) {
-        const fireAge = time - (job.at + i - 20.5);
-        if (fireAge >= 0 && fireAge < 0.14) {
-          shots.push({ pos: batPos, age: fireAge, id: "battery" + job.key + job.at + i, at: job.at + i - 20.5, sample: "battery" });
-        }
+        const at = batteryTime(job, i);
+        const age = time - at;
+        if (age >= 0 && age < 1.6)
+          shots.push({ pos: batPos, age, id: "battery:" + sign + ":" + i, at, sample: "battery", round: i });
       }
     }
     for (const [i, p] of job.points.entries()) {
@@ -581,11 +582,7 @@ export function forces(op, cam, groups) {
       const dTo = dist(p);
       if (dTo > Math.max(range, 1450)) continue;
       const gY = height(p.x, p.z);
-      const point = (t) => [
-        p.x + sign * (105 * t + 14 * t * t),
-        gY + 178 * t + 26 * t * t,
-        p.z - 22 * t,
-      ];
+      const point = (t) => shellPath([p.x, gY, p.z], sign, t);
       if (isShell) {
         const head = point(dt);
         if (onScreen(p, gY, 160) || onScreen({ x: head[0], z: head[2] }, head[1], 80)) {
@@ -608,6 +605,7 @@ export function forces(op, cam, groups) {
           at: job.at + i,
           sample: "incoming",
           kind: job.kind,
+          sign,
         });
       }
     }
