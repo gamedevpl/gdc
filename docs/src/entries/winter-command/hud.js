@@ -148,6 +148,11 @@ const words = {
   rate: ["Tempo symulacji (1× / 5× / 15×)", "Simulation speed (1× / 5× / 15×)"],
   sound: ["Dźwięk · M", "Sound · M"],
   help: ["Instrukcja i skróty", "Field guide & controls"],
+  more: ["Więcej", "More"],
+  menuReset: ["Restart", "Restart"],
+  menuSound: ["Dźwięk", "Sound"],
+  menuHelp: ["Instrukcja", "How to play"],
+  menuCatalog: ["Katalog GDC", "GDC catalog"],
   plus: ["Przybliż (+)", "Zoom in (+)"],
   minus: ["Oddal (−)", "Zoom out (−)"],
   map: ["Mapa całego frontu · Home", "Full front map · Home"],
@@ -362,6 +367,7 @@ export function mountHud(host, dispatch) {
     return text
       .replace(/\s*\(Enter\)| · Enter\b| · P$/g, "")
       .replace(/\s*\((?:[A-Z]|\d|Home|Esc)\)/g, "")
+      .replace(/ · (?:[A-Z]|Home|Esc)$/g, "")
       .replace(/ F<\/b>/g, "</b>")
       .replace(/ and press Enter/g, " and confirm")
       .replace(/ i zatwierdź Enterem/g, " i zatwierdź")
@@ -480,7 +486,16 @@ export function mountHud(host, dispatch) {
  <div class="plate">${document.getElementById("catalogBtn") ? button("catalog", "grid") : ""}
  <div class="watch">${icon("timer")}<span class="time"><b></b><small> / 15:00</small></span></div>
  ${button("rate", "speed", "<b></b>")}<span class="stage-pill" hidden></span><div class="beacons"></div><span class="wx-pill" hidden></span><span class="save-pill" hidden>${word("saved")}</span></div>
- <div class="plate">${button("pause") + button("reset") + button("sound") + button("help") + (document.getElementById("lang") ? button("lang", null, lang === "pl" ? "EN" : "PL") : "")}</div>
+ <div class="plate sys">${
+   button("pause") +
+   // Phones fold the rarely used system buttons into a "more" menu.
+   button("more", null, "<b>⋯</b>", "more-btn") +
+   button("reset", "reset", `<small class="menu-lbl">${word("menuReset")}</small>`) +
+   button("sound", "sound", `<small class="menu-lbl">${word("menuSound")}</small>`) +
+   button("help", "help", `<small class="menu-lbl">${word("menuHelp")}</small>`) +
+   (document.getElementById("lang") ? button("lang", null, (lang === "pl" ? "EN" : "PL") + `<small class="menu-lbl">${word("lang")}</small>`) : "") +
+   (document.getElementById("catalogBtn") ? button("catalog", "grid", `<small class="menu-lbl">${word("menuCatalog")}</small>`, "menu-only") : "")
+ }</div>
  </div>
  <div class="coach plate" hidden>
    <div class="coach-copy">
@@ -573,6 +588,8 @@ export function mountHud(host, dispatch) {
      <button type="button" data-cmd="helmetSmoke" class="toc-chip squad-act" aria-label="${word("helmetSmokeTip")}" hidden>${word("helmetSmoke")}</button>
      <button type="button" data-cmd="helmetFire" class="toc-chip squad-act" aria-label="${word("helmetFireTip")}" hidden>${word("helmetFire")}</button>
      <span class="toc-flir-spot" hidden>${word("flirSpot")}</span>
+     <button type="button" data-cmd="director" class="toc-chip mirror">${word("lblAuto")}</button>
+     ${op.combined ? `<button type="button" data-cmd="thermal" class="toc-chip mirror">${word("lblThermal")}</button>` : ""}
      <button type="button" data-cmd="pingMode" class="toc-chip ping-btn" aria-label="${word("pingTip")}">${word("pingBtn")}</button>
      <button type="button" data-cmd="thermal" class="toc-chip pal-btn" hidden><b></b></button>
      <button type="button" data-cmd="highlights" class="toc-chip reel-btn" aria-label="${word("highlightsTip")}">${word("highlightsBtn")}</button>
@@ -629,6 +646,12 @@ export function mountHud(host, dispatch) {
   });
   root.addEventListener("focusin", point);
   root.addEventListener("focusout", hide);
+  // A tap anywhere outside the system menu closes it.
+  document.addEventListener("pointerdown", (e) => {
+    if (!root.classList.contains("menu-open") || e.target.closest?.(".top .sys")) return;
+    root.classList.remove("menu-open");
+    pressed(btn("more"), false);
+  }, true);
   root.addEventListener("click", (e) => {
     if (e.target.classList.contains("guide-drawer")) {
       dispatch("help");
@@ -638,6 +661,14 @@ export function mountHud(host, dispatch) {
     if (!b) return;
     hide();
     host.audio.unlock();
+    if (b.dataset.cmd === "more") {
+      pressed(b, root.classList.toggle("menu-open"));
+      return;
+    }
+    if (root.classList.contains("menu-open")) {
+      root.classList.remove("menu-open");
+      pressed(btn("more"), false);
+    }
     // Phones keep the camera and recording bar folded behind one rail button.
     if (b.dataset.cmd === "toggleFeeds") {
       pressed(b, root.classList.toggle("feeds-open"));
@@ -1053,6 +1084,11 @@ export function mountHud(host, dispatch) {
     document.body.classList.toggle("winter-help", help);
     pressed(btn("help"), help);
     pressed(btn("director"), !!state.director);
+    for (const m of root.querySelectorAll(".mirror")) {
+      const src = btn(m.dataset.cmd);
+      pressed(m, src?.getAttribute("aria-pressed") === "true");
+      m.disabled = !!src?.disabled;
+    }
     btn("director").disabled = op.finished;
     const paused = state.briefing || host.isPaused();
     picture(btn("pause"), paused ? "play" : "pause");

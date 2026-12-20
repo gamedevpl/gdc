@@ -2672,3 +2672,72 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
     max-width: calc(100vw - 58px - env(safe-area-inset-left) - env(safe-area-inset-right));
   }
 }
+
+/* === Phone HUD diet ===
+   In battle a phone shows only the clock, speed, pause and a "more" menu up
+   top, map, views and drone on the rail, and the orders dock at the bottom.
+   Restart, sound, guide, language and the catalog live in the menu; AUTO and
+   IR live in the views panel. */
+#winter .top .more-btn,
+#winter .top .menu-only,
+#winter .menu-lbl,
+#winter .toc-bar .mirror {
+  display: none;
+}
+@media (max-width: 620px), (max-height: 500px) and (hover: none) and (pointer: coarse) {
+  #winter .top .plate:first-child [data-cmd="catalog"],
+  #winter .top .sys button:not([data-cmd="pause"], .more-btn) {
+    display: none;
+  }
+  #winter .top .more-btn {
+    display: flex;
+    font-size: 22px;
+    line-height: 1;
+  }
+  #winter .top .more-btn b {
+    transform: translateY(-3px);
+  }
+  #winter .toc-bar .mirror {
+    display: inline-flex;
+  }
+  #winter .flight :is([data-cmd="director"], [data-cmd="thermal"]) {
+    display: none;
+  }
+  #winter .top {
+    align-items: flex-start;
+  }
+  #winter.menu-open .top .sys {
+    flex-direction: column;
+    align-items: stretch;
+    align-self: flex-start;
+    min-width: 168px;
+    padding: 4px;
+    z-index: 40;
+  }
+  #winter.menu-open .top .sys button {
+    display: flex;
+    width: 100%;
+    height: 44px;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 0 10px;
+  }
+  #winter.menu-open .top .sys [data-cmd="pause"] {
+    display: none;
+  }
+  #winter.menu-open .top .sys .more-btn {
+    justify-content: flex-end;
+    color: var(--ice);
+  }
+  #winter.menu-open .top .sys .menu-lbl {
+    display: inline;
+    font: 600 14px/1 system-ui, sans-serif;
+    color: #dce7e6;
+  }
+  #winter.menu-open .top .sys [data-cmd="lang"] {
+    font: 700 13px/1 system-ui, sans-serif;
+  }
+  #winter .top .sys button {
+    width: 44px;
+  }
+}
