@@ -135,6 +135,10 @@ At 1×, aim three shells at F2 and keep the drone close to the impact area. The 
 
 [Artillery audio](artillery-audio.js) uses the mission clock and the same incoming path as the renderer. Travel time is capped at 1.65 seconds at normal speed. Fast-forward shortens the delay and skips flybys. A blind mission plays at the ordered coordinates without confirming hits. The [mixer](audio.js) reserves channels for heavy fire and briefly lowers background gunfire at impact.
 
+[Small arms](infantry-audio.js) follow individual shots. At the edge of a forest, the sound blends short reflections between trunks with a longer return from the open valley. The mix samples tree cover at the shooter and the listener and accounts for fallen trees. At longer distances rifle fire loses its high end and shifts to a separate distant recording.
+
+At 1×, nearby impacts use the obstruction grid and the resolved hit. Listen for snow, exposed earth, splintering wood, masonry, steel and a muted thud against clothing and equipment. Wounds and lethal hits share a sound. Unobserved hits give no audio confirmation. The terrain and reflection model is approximate, particularly around mixed cover.
+
 ### Run locally
 
 Serve the repository's `docs/` with a static HTTP server and open `/winter-command/?lang=en` or `?lang=pl` in a WebGL2 browser. No build is required.
@@ -144,4 +148,4 @@ node --test tests/winter-*.test.mjs
 node scripts/sync-catalog.mjs --check
 ```
 
-The battlefield, articulated figures and spatial sound system build on [Winter in FX Lab](https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/winter) by Grzegorz Tańczyk (MIT). The rotors and FPV motors use local Web Audio synthesis. The game ships with the original winter sound pack and eight locally edited cues made with ElevenLabs Sound Effects v2. These cover near and distant guns, incoming shells, two impact variants, debris, valley echoes and a 22-second stereo battlefield loop. No runtime requests to FX Lab or ElevenLabs are required.
+The battlefield, articulated figures and spatial sound system build on [Winter in FX Lab](https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/winter) by Grzegorz Tańczyk (MIT). The rotors and FPV motors use local Web Audio synthesis. The game ships with the original winter sound pack and 22 locally edited cues made with ElevenLabs Sound Effects v2. Eight cover artillery and the battlefield ambience, including a 22-second stereo loop. Fourteen cover rifle and vehicle fire, passing bullets, outdoor reflections and individual strikes. No runtime requests to FX Lab or ElevenLabs are required.

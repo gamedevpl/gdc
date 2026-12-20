@@ -11,6 +11,15 @@ const size = 16,
 const key = (x, z) => x + z * 65536;
 const tile = (x, z) => key(floor(x / size), floor(z / size));
 const cell = (x, z) => floor(x / step) - n * floor(x / size) + n * (floor(z / step) - n * floor(z / size));
+// Keep the material of the obstacle that actually won the height test.
+const surfaces = [null, "wood", "earth", "stone", "steel"];
+function material(o) {
+  if (o.type === "tree" || o.type === "log" || o.kind === 18 || o.kind === 17.8) return 1;
+  if (o.kind === 10 || o.type === "hull") return 4;
+  if (o.type === "bank" || o.type === "barricade" || (o.kind >= 1 && o.kind < 2)) return 2;
+  if (o.type === "cover" && o.shape !== "pad") return 1;
+  return 3;
+}
 let index;
 function objects() {
   if (index) return index;
@@ -66,6 +75,8 @@ function objects() {
           w,
           d,
           top: y + half,
+          kind: data[i + 15],
+          shape,
           house: !breakable && shape === "box" ? parts.get(i) : null,
           radius: breakable ? 5.4 : 0,
           type: breakable ? "cover" : w > 4 ? "house" : shape,
@@ -142,6 +153,7 @@ export class Ground {
   }
   wreck(w) {
     this.wrecks.push({
+      type: "hull",
       x: w.x,
       z: w.z,
       w: 3.18,
@@ -162,7 +174,7 @@ export class Ground {
     for (let i = 0; i < ceil(g.seats / 8); i++) {
       if (g.lostCars?.includes(i)) continue;
       const { x, z, yaw } = convoyPoint(g, 0, i);
-      hulls.push({ x, z, c: Math.cos(yaw), s: -Math.sin(yaw), w: 3.26, d: 1.47, top: this.height(x, z) + 2.05 });
+      hulls.push({ x, z, type: "hull", c: Math.cos(yaw), s: -Math.sin(yaw), w: 3.26, d: 1.47, top: this.height(x, z) + 2.05 });
     }
     this.parked.set(g, hulls);
     this.invalidate(hulls);
@@ -212,6 +224,7 @@ export class Ground {
       return EMPTY_TILE;
     }
     const walk = new Uint8Array(n * n),
+      materials = new Uint8Array(n * n),
       tops = new Float32Array(n * n);
     const localImpacts = this.impactBins?.get(k);
     for (const o of shapes) {
@@ -232,6 +245,7 @@ export class Ground {
         }
         if (destroyed) continue;
       }
+      const surfaceId = material(o);
       const hard =
         !(o.type === "rubble" || o.type === "log") || o.top > this.height(o.x, o.z) + (this.combined ? 0.55 : 0.36);
       const dx = o.w * abs(o.c) + o.d * abs(o.s) + 0.65,
@@ -247,13 +261,22 @@ export class Ground {
           const outside = max(abs(u * o.c + v * o.s) - o.w, abs(v * o.c - u * o.s) - o.d);
           const pos = j * n + i;
           if (outside < 0.38 && hard) walk[pos] = 1;
-          if (outside < 0.14) tops[pos] = max(tops[pos], o.top);
+          if (outside < 0.14 && o.top > tops[pos]) {
+            tops[pos] = o.top;
+            materials[pos] = surfaceId;
+          }
         }
     }
-    const field = { walk, tops, empty: false };
+    const field = { walk, tops, materials, empty: false };
     this.lastTile = field;
     this.tiles.set(k, field);
     return field;
+  }
+  materialAt(x, y, z) {
+    const data = this.raster(x, z);
+    if (data.empty) return null;
+    const i = cell(x, z);
+    return data.tops[i] > y - 0.018 ? surfaces[data.materials[i]] : null;
   }
   near(x, z) {
     const nearby = objects().get(tile(x, z)) ?? [];

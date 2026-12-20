@@ -927,6 +927,7 @@ export function createEntry(gl, host) {
         speed: parseFloat(activeCam.meta?.speed) || 0,
         lookYaw: state.optics?.lookYaw ?? 0,
         eta: parseFloat(activeCam.meta?.eta) || 0,
+        sight: scene.sight,
         warActive: op.time >= 345,
         rate: op.rate,
       },

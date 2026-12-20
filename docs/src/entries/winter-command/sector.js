@@ -407,6 +407,7 @@ export function forces(op, cam, groups) {
     shots.push({
       to: e.to,
       flight: e.flight,
+      contact: e,
       vehicle: e.vehicle,
       cannon: e.cannon,
       rocket: e.rocket,
@@ -439,6 +440,7 @@ export function forces(op, cam, groups) {
     if (
       !e.vehicle &&
       !e.lethal &&
+      !e.wounded &&
       dustAge >= 0 &&
       dustAge < 0.71 &&
       (cam.persp || cam.span < 213) &&
@@ -487,7 +489,8 @@ export function forces(op, cam, groups) {
       const [x, y, z] = to;
       if (e.rocket || e.breach)
         flashes.push({ time: at + e.flight, size: e.breach ? 1.5 : 0.85, y, points: [{ x, z }] });
-      shots.push({ pos: to, age: age - e.flight, at, id: "armour" + e.id, sample: e.breach ? "hull" : "metal" });
+      if (dustAge < 0.14 && (!op.sight || op.sight.sees({ x, z }, 2.3)))
+        shots.push({ pos: to, age: dustAge, at: at + e.flight, id: "armour" + e.id, sample: e.breach ? "hull" : "metal" });
       // Metallic ricochet sparks flying off impacted armour up close.
       if (dustAge < 0.28 && (cam.persp || cam.span < 220)) {
         const s0 = Math.floor(at * 97) + (Number(e.id) || 0) * 13;

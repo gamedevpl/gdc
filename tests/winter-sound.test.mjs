@@ -1,3 +1,11 @@
+import {
+  canopy,
+  createSmallArms,
+  infantryClips,
+  infantrySpace,
+  strikeMaterial,
+} from "../docs/src/entries/winter-command/infantry-audio.js";
+import { Ground } from "../docs/src/entries/winter-command/navigation.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -110,8 +118,84 @@ test("blind fire gives the battery an audio mark without exposing damage or hidd
 });
 
 test("every additional cue ships locally with the game", () => {
-  for (const name of battleClips) {
+  for (const name of [...battleClips, ...infantryClips]) {
     const bytes = readFileSync(new URL("../docs/src/entries/winter-command/audio/" + name + ".mp3", import.meta.url));
     assert.ok(bytes.length > 1000 && (bytes[0] === 255 || bytes.toString("ascii", 0, 3) === "ID3"), name);
   }
+});
+
+test("the forest edge blends two acoustic spaces and responds to tree loss", () => {
+  const field = new Ground();
+  const forest = [2425, 48, 3238],
+    open = [4100, 62, 1310];
+  assert.ok(canopy(field, forest) > 0.9);
+  assert.equal(canopy(field, open), 0);
+  assert.equal(canopy({ damage: field.damage, hasImpactNear: () => true }, forest), 0);
+  const names = [];
+  const mixer = createSmallArms(
+    (name) => names.push(name),
+    () => true,
+  );
+  mixer.discharge({ at: 1, id: 2, pos: forest }, 18, field, 1, 1, 1);
+  assert.equal(names.at(-1), "pines");
+  mixer.discharge({ at: 2, id: 2, pos: open }, 18, field, 0, 2, 1);
+  assert.equal(names.at(-1), "plain");
+  mixer.discharge({ at: 3, id: 2, pos: forest }, 18, field, 0, 3, 1);
+  assert.deepEqual(names.slice(-2), ["plain", "pines"]);
+});
+
+test("distant rifles have a later, darker report that is softened further by woodland", () => {
+  const space = (distance, woods) => infantrySpace({ distance, pan: 0.8 }, 1, { woods }, 1);
+  const near = space(10, 0),
+    far = space(343, 0),
+    trees = space(343, 1);
+  assert.ok(near.gain > far.gain && far.gain > trees.gain);
+  assert.ok(near.cutoff > far.cutoff && far.cutoff > trees.cutoff);
+  assert.equal(far.delay, 1);
+  const names = [];
+  const mixer = createSmallArms(
+    (name) => names.push(name),
+    () => true,
+  );
+  mixer.discharge({ at: 1, id: 1, pos: [343, 0, 0] }, 343, {}, 0, 0, 1);
+  assert.equal(names[0], "report");
+});
+
+test("contacts use the same surface as sight lines and never confirm an unseen casualty", () => {
+  const field = new Ground();
+  function material(x, z, rise = 0.045, extra = {}, sight) {
+    return strikeMaterial({ to: [x, field.height(x, z) + rise, z], ...extra }, field, sight);
+  }
+  assert.equal(material(4100, 1310), "snow");
+  assert.equal(material(2600, 778), "earth");
+  assert.equal(material(2430.86, 3238.01, 1), "wood");
+  assert.equal(material(4100, 1310, 1), undefined);
+  field.wreck({ x: 4100, z: 1310, yaw: 0 });
+  assert.equal(material(4100, 1310, 1), "steel");
+  for (const result of [{ wounded: true }, { lethal: true }]) {
+    assert.equal(material(4100, 1310, 1, result), "gear");
+    assert.equal(material(4100, 1310, 1, result, { sees: () => false }), undefined);
+  }
+  assert.equal(material(4100, 1310, 1, { he: true }), undefined);
+  assert.equal(material(4100, 1310, 1, { hit: true }), undefined);
+});
+
+test("one machine gun report per round and one contact per impact across overlapping frames", () => {
+  const names = [];
+  const mixer = createSmallArms(
+    (name) => names.push(name),
+    () => true,
+  );
+  const field = { height: () => 0, materialAt: () => "stone" };
+  for (const time of [1, 1.084, 1.168]) {
+    const shot = { pos: [0, 1, 1], id: 5, at: time, mg: true };
+    const impact = { id: 5, at: time, to: [0, 1, 2] };
+    for (const t of [time, time + 0.02]) {
+      mixer.discharge(shot, 20, field, 0, t, 1);
+      mixer.contact(impact, 10, field, null, t, 1);
+    }
+  }
+  assert.equal(names.filter((n) => n === "machine").length, 3);
+  assert.equal(names.filter((n) => n === "hit-stone").length, 3);
+  assert.equal(names.filter((n) => n === "plain").length, 1);
 });

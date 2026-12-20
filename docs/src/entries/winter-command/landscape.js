@@ -246,7 +246,7 @@ export function nearbyRoads(x, z) {
     .slice(0, 8)
     .flatMap((p) => p.r);
 }
-function nearRoad(x, z, width) {
+export function nearRoad(x, z, width) {
   return segments.some(([a, b, c, s, l]) => {
     const dx = x - a,
       dz = z - b,

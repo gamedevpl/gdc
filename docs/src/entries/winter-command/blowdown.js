@@ -6,7 +6,7 @@ const { cos, sin, atan2, hypot, sqrt, min, max } = Math;
 const crownCache = new WeakMap();
 const treeBinsCache = new WeakMap();
 
-function getTreeBins(trees) {
+export function getTreeBins(trees) {
   let cached = treeBinsCache.get(trees);
   if (cached) return cached;
   const bins = new Map(),
