@@ -1028,7 +1028,7 @@ export function mountHud(host, dispatch) {
       lens,
       drone.offline ? drone.offline + "s" : drone.inbound ? "#" + drone.serial : drone.magnification.toFixed(1) + "×",
     );
-    for (const id of ["map", "plus", "minus"]) btn(id).disabled = !!drone.inbound && (id !== "map" || !op.combined);
+    for (const id of ["map", "plus", "minus"]) btn(id).disabled = !!drone.inbound && (id === "plus" || !op.combined);
     alt.style.setProperty("--charge", 100 * drone.signal + "%");
     text(find(".alt span"), map ? "Q/E" : blind ? "V" : Math.round(drone.altitude) + "m");
     label(btn("map"), word("map") + " · " + (map ? word("strategic") : word("link")));
@@ -1389,7 +1389,7 @@ export function mountHud(host, dispatch) {
         message === word("mapCompassHint"),
     );
     if (drone.inbound && mode === "normal")
-      message = word("lost") + " · " + clock(drone.inbound) + (op.combined ? " · Home" : "");
+      message = word("lost") + " · " + clock(drone.inbound) + (op.combined ? " · " + word("lblMap") + " / Esc" : "");
     if (drone.offline && mode === "normal") message = word("radio") + " " + clock(drone.offline);
     if (op.finished && !op.combined) {
       message = word(op.phase === "won" ? "won" : "defeat") + ` · ${op.owned}/${goal} · D–G ${op.advanced}/3`;

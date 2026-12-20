@@ -71,8 +71,10 @@ export function linkCamera(cam, op) {
 }
 
 export function downlink(cam, op) {
-  if (!cam.feeds) return;
-  cam.feeds.set(cam.channel, { at: op.time, exposure: 0, until: op.time + cam.inbound });
+  if (!op.combined && !cam.feeds) return;
+  cam.feeds ??= new Map();
+  if (cam.channel && cam.channel !== "MAP" && cam.channel !== "IN")
+    cam.feeds.set(cam.channel, { at: op.time, exposure: 0, until: op.time + cam.inbound });
   cam.channel = "IN";
   cam.offline = 0;
 }

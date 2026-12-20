@@ -389,7 +389,11 @@ export class Drone {
     this.constrain();
   }
   zoom(u, v, w, h, d) {
-    if (this.inbound) return;
+    if (this.inbound) {
+      // Zooming out while waiting for a replacement drone steps straight back to the staff map.
+      if (this.feeds && d > this.cam.dist * 1.02) this.home();
+      return;
+    }
     this.flight = null;
     this.opening = null;
     this.cam.dist = clamp(d, 9, this.wide);
@@ -397,7 +401,11 @@ export class Drone {
   }
   key(ev) {
     if (ev.metaKey || ev.altKey || ev.ctrlKey || !keysHeld.includes(ev.code)) return false;
-    if (!this.inbound) this.held.add(ev.code);
+    if (this.inbound) {
+      if (this.feeds && ev.code === "Minus") this.home();
+      return true;
+    }
+    this.held.add(ev.code);
     return true;
   }
   step(dt, fraction) {

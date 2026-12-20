@@ -644,6 +644,10 @@ export function createEntry(gl, host) {
         state.optics.setMode("drone");
         return;
       }
+      if (state.mode === "normal" && !state.help && !state.directions && drone.inbound && drone.feeds) {
+        drone.home();
+        return;
+      }
       return close();
     }
     if (id === "undo") {
