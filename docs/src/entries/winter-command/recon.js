@@ -845,6 +845,220 @@ function drawAirPicture(c, op, cam, t, lang) {
   c.restore();
 }
 
+function droneGimbalOverlay(c, state, cam, time, lang) {
+  if (state.briefing || cam.persp || overview(cam) || cam.offline) return;
+  const { op } = state;
+  const w = cam.width,
+    h = cam.height;
+  if (w < 240 || h < 200) return;
+  const pl = lang === "pl";
+  const cx = w * 0.5,
+    cy = h * 0.5;
+  const stage = cam.zoomStage ?? "native";
+  const risk = cam.riskState ?? "low";
+  const underFire = !!cam.attacker;
+  const climbing = risk === "climbing" || (!!cam.riskDanger && (cam.climbRate ?? 0) > 2.2);
+  const isDigital = stage === "digital";
+  const isOptical = stage === "optical";
+  const accent = underFire ? warm : isDigital ? amber : isOptical ? "#a9eaff" : cold;
+
+  c.save();
+
+  // Subtle UAV viewfinder framing corners so the view feels physically airborne without cluttering combat.
+  const pad = Math.min(26, w * 0.028),
+    bl = 14;
+  const topCornerY = w < 620 ? 124 : pad + 44;
+  c.strokeStyle = accent;
+  c.globalAlpha = underFire ? 0.62 : isDigital ? 0.52 : 0.34;
+  c.lineWidth = 1.4;
+  for (const [sx, sy, dx, dy] of [
+    [pad, topCornerY, 1, 1],
+    [w - pad, topCornerY, -1, 1],
+    [pad, h - 104, 1, -1],
+    [w - pad, h - 104, -1, -1],
+  ]) {
+    c.beginPath();
+    c.moveTo(sx, sy + dy * bl);
+    c.lineTo(sx, sy);
+    c.lineTo(sx + dx * bl, sy);
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+
+  // Top-center UAV azimuth compass tape + telemetry strip on desktop/tablets (phones already show alt/zoom in .flight bar).
+  const topY = 74;
+  let alertY = 132;
+  c.font = "bold 10.5px " + font;
+  c.textAlign = "center";
+  if (w >= 620) {
+    drawCompassTape(c, cx, topY, cam.yaw, accent);
+    const hdrY = topY + 26;
+    const unitName = cam.currentUnit?.name ?? "UAV";
+    const feedId = cam.channel === "IN" ? (pl ? "DOLOT" : "EN ROUTE") : (cam.channel ?? "HQ");
+    const altM = Math.round(cam.altitude);
+    const rngM = Math.round(cam.range);
+    const mag = cam.magnification ?? 1;
+    const zoomTag = isDigital
+      ? `${pl ? "CYF" : "DIG"} ${mag.toFixed(1)}× (OPT 4×)`
+      : isOptical
+        ? `OPT ${mag.toFixed(1)}×`
+        : "1.0×";
+    const spd = Math.round(cam.flightSpeed ?? 0);
+    const climbV = Math.round(cam.climbRate ?? 0);
+    const parts = [unitName, feedId, `ALT ${altM}m`];
+    if (isOptical || isDigital) parts.push(`RNG ${rngM}m`);
+    parts.push(zoomTag);
+    if (w >= 760 && Math.abs(climbV) >= 2) parts.push((climbV > 0 ? "▲+" : "▼") + climbV + "m/s");
+    else if (w >= 760 && spd >= 4) parts.push(`${spd}m/s`);
+    if (cam.laserActive && !isDigital && !underFire) parts.push("✦ LASER");
+    const hdr = parts.join(" · ");
+
+    const hw = c.measureText(hdr).width + 26;
+    c.fillStyle = "rgba(8, 18, 24, 0.72)";
+    c.fillRect(cx - hw * 0.5, hdrY - 12, hw, 19);
+    c.strokeStyle = accent + "66";
+    c.lineWidth = 1;
+    c.strokeRect(cx - hw * 0.5, hdrY - 12, hw, 19);
+    c.fillStyle = underFire ? (sin(time * 12) > 0 ? warm : "#6b1812") : isDigital ? amber : cold;
+    c.beginPath();
+    c.arc(cx - hw * 0.5 + 9.5, hdrY - 2.5, 3, 0, PI * 2);
+    c.fill();
+    c.fillStyle = accent;
+    c.fillText(hdr, cx + 5, hdrY + 1);
+    alertY = hdrY + 13;
+  }
+
+  // Risk-boundary alert pill when drawing fire or climbing out of rifle range.
+  if (underFire || climbing || cam.inbound) {
+    const alertTxt = cam.inbound
+      ? (pl ? `DOLOT NOWEGO DRONA · ${clock(cam.inbound)}` : `REPLACEMENT EN ROUTE · ${clock(cam.inbound)}`)
+      : underFire
+        ? (pl ? "▲ OSTRZAŁ NA DRONA · WZNOSZENIE" : "▲ UNDER FIRE · CLIMBING TO STANDOFF")
+        : (pl ? "▲ GRANICA RYZYKA · WZNOSZENIE" : "▲ RISK CEILING · CLIMBING");
+    const aCol = underFire ? warm : amber;
+    const aw = c.measureText(alertTxt).width + 18;
+    const ay = w < 620 ? h - 104 : alertY;
+    c.fillStyle = underFire ? "rgba(42, 12, 10, 0.84)" : "rgba(32, 22, 8, 0.8)";
+    c.fillRect(cx - aw * 0.5, ay, aw, 17);
+    c.strokeStyle = aCol + "aa";
+    c.strokeRect(cx - aw * 0.5, ay, aw, 17);
+    c.fillStyle = aCol;
+    c.fillText(alertTxt, cx, ay + 12);
+  }
+
+  // Delicate center gimbal reticle + bank/pitch artificial horizon ticks (physical airframe feel!).
+  const bank = cam.bankVisual ?? 0;
+  const pShift = (cam.pitchVisual ?? 0) * 18;
+  const retR = isDigital ? 26 : isOptical ? 22 : 18;
+  c.save();
+  c.translate(cx, cy);
+  c.strokeStyle = accent;
+  c.lineWidth = 1.15;
+  c.globalAlpha = isDigital ? 0.55 : isOptical ? 0.42 : 0.28;
+  // Open gimbal bracket corners around reticle center (never obscures units underneath).
+  for (const [sx, sy] of [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ]) {
+    c.beginPath();
+    c.moveTo(sx * retR, sy * (retR - 6));
+    c.lineTo(sx * retR, sy * retR);
+    c.lineTo(sx * (retR - 6), sy * retR);
+    c.stroke();
+  }
+  // Dynamic airframe roll/bank horizon bars on left & right of gimbal center.
+  c.save();
+  c.rotate(bank);
+  c.translate(0, pShift);
+  c.globalAlpha = Math.min(0.62, 0.24 + Math.abs(bank) * 1.4 + Math.abs(cam.climbRate ?? 0) * 0.02);
+  c.beginPath();
+  c.moveTo(-retR - 26, 0);
+  c.lineTo(-retR - 10, 0);
+  c.lineTo(-retR - 10, 4);
+  c.moveTo(retR + 26, 0);
+  c.lineTo(retR + 10, 0);
+  c.lineTo(retR + 10, 4);
+  c.stroke();
+  c.restore();
+
+  // Optical -> Digital zoom ladder micro-gauge (offset cleanly to inner-right so center combat stays unobstructed).
+  const mag = cam.magnification ?? 1;
+  if (mag > 1.08 && w >= 620) {
+    const gx = Math.min(w * 0.5 - 128, retR + 115);
+    const gh = 54;
+    const gy0 = -gh * 0.5;
+    c.globalAlpha = 0.78;
+    c.fillStyle = "rgba(8, 18, 24, 0.62)";
+    c.fillRect(gx - 3, gy0 - 4, 36, gh + 8);
+    // Optical zone (bottom 55%) vs Digital zone (top 45%).
+    const splitY = gy0 + gh * 0.45;
+    c.strokeStyle = "#83f4dc66";
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(gx, gy0 + gh);
+    c.lineTo(gx, splitY);
+    c.stroke();
+    c.strokeStyle = "#ffc45988";
+    c.beginPath();
+    c.moveTo(gx, splitY);
+    c.lineTo(gx, gy0);
+    c.stroke();
+    // 4x optical/digital transition tick
+    c.strokeStyle = white;
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(gx - 2, splitY);
+    c.lineTo(gx + 4, splitY);
+    c.stroke();
+    // Live caret position along ladder
+    const frac = isDigital
+      ? 0.55 + 0.45 * (cam.digitalFactor ?? 0)
+      : 0.55 * (cam.opticalFactor ?? 0);
+    const cyTick = gy0 + gh * (1 - frac);
+    c.fillStyle = isDigital ? amber : "#a9eaff";
+    c.beginPath();
+    c.moveTo(gx + 2, cyTick);
+    c.lineTo(gx + 7, cyTick - 3.2);
+    c.lineTo(gx + 7, cyTick + 3.2);
+    c.closePath();
+    c.fill();
+    c.font = "bold 8.5px " + font;
+    c.textAlign = "left";
+    c.fillStyle = isDigital ? amber : "#9cb8c2";
+    c.fillText(pl ? "CYF" : "DIG", gx + 9, gy0 + 7);
+    c.fillStyle = isOptical ? "#a9eaff" : "#83f4dcbb";
+    c.fillText("OPT", gx + 9, gy0 + gh - 1);
+  }
+
+  // Directional enemy AA / rifle threat arc pointing toward the squad firing at the drone!
+  if (underFire && cam.attacker) {
+    const p = convoyPoint(cam.attacker, op.fraction);
+    const [ax, ay] = cam.screen(p.x, p.z);
+    const ang = Math.atan2(ay - cy, ax - cx);
+    const pulse = 0.65 + 0.35 * sin(time * 14);
+    c.globalAlpha = pulse;
+    c.strokeStyle = warm;
+    c.lineWidth = 2.6;
+    c.beginPath();
+    c.arc(0, 0, retR + 22, ang - 0.36, ang + 0.36);
+    c.stroke();
+    const tx = Math.cos(ang) * (retR + 30);
+    const ty = Math.sin(ang) * (retR + 30);
+    c.fillStyle = warm;
+    c.beginPath();
+    c.moveTo(tx, ty);
+    c.lineTo(Math.cos(ang - 0.16) * (retR + 22), Math.sin(ang - 0.16) * (retR + 22));
+    c.lineTo(Math.cos(ang + 0.16) * (retR + 22), Math.sin(ang + 0.16) * (retR + 22));
+    c.closePath();
+    c.fill();
+  }
+  c.restore();
+
+  c.restore();
+}
+
 export function telemetry(c, state, groups, chimneys, time, lang = "en", activeCam = null) {
   const { op } = state;
   const cam = activeCam ?? state.drone;
@@ -857,7 +1071,10 @@ export function telemetry(c, state, groups, chimneys, time, lang = "en", activeC
   if (!cam.persp) {
     atmosphere(c, groups, op, cam, chimneys, time);
     if (overview(cam)) tactical(c, state, groups, time, lang);
-    else sections(c, op, cam, groups);
+    else {
+      sections(c, op, cam, groups);
+      droneGimbalOverlay(c, state, cam, time, lang);
+    }
     coachPins(c, state, groups, time, lang);
   } else {
     opticOverlay(c, state, cam, time, lang);

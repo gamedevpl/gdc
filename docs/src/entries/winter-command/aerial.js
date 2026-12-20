@@ -525,8 +525,8 @@ uniform mat3 uBasis,uSun;
 uniform vec2 uFov,uClip;
 uniform vec2 uPx;
 ${CONTACT("24000.")}
-uniform vec2 pixel;
-uniform float time,signal,optical;
+uniform vec2 pixel,uSway;
+uniform float time,signal,optical,digital;
 uniform vec3 uWeather;
 uniform vec4 uShock;
 out vec4 color;
@@ -584,6 +584,7 @@ void main(){
  float ewBand=uEw>0.01 ? step(.72-uEw*.35,grain(vec2(floor(gl_FragCoord.y/3.),floor(time*28.))))*uEw : 0.;
  float glitch=pow(1.-signal,3.)+ewBand*.42;
  vec2 baseUv=vUv;
+ if(uPersp<.5) baseUv=clamp(baseUv+uSway,vec2(.001),vec2(.999));
  // Subtle wide-angle GoPro / FPV barrel warp normalized so all four corners stay strictly in-bounds.
  if(uPersp>.5 && (uOpticMode==1. || uOpticMode==3.)){
    vec2 d=baseUv-.5;
@@ -600,15 +601,25 @@ void main(){
    baseUv=clamp(baseUv+normalize(sd+vec2(1e-5))*ring*.014,vec2(.001),vec2(.999));
  }
  vec2 uv=clamp(baseUv+vec2((.038*glitch+.028*ewBand)*(line-.5)*step(.76,line),0.),vec2(.001),vec2(.999));
- float depthRaw=texture(uDepth,uv).r;
- vec3 a=texture(uImage,uv).rgb;
+ vec2 sampleUv=uv;
+ if(digital>.001 && uPersp<.5){
+   float pxStep=mix(1.,4.2,pow(digital,.82));
+   vec2 cell=pixel*pxStep;
+   vec2 qUv=clamp((floor(uv/cell)+.5)*cell,vec2(.001),vec2(.999));
+   sampleUv=mix(uv,qUv,smoothstep(0.,.18,digital));
+ }
+ float depthRaw=texture(uDepth,sampleUv).r;
+ vec3 a=texture(uImage,sampleUv).rgb;
  vec3 rgb=a;
  if(!(uPersp>.5 && depthRaw>=.99992)){
-   vec3 b=texture(uImage,uv+vec2(pixel.x,0)).rgb;
-   vec3 c=texture(uImage,uv+vec2(0,pixel.y)).rgb;
-   vec3 d=texture(uImage,uv-pixel).rgb;
-   float contrast=length(b+c-d-a);
-   rgb=mix(a,(a+b+c+d)*.25,smoothstep(.12,.75,contrast)*.58);
+   float aaW=uPersp<.5 ? 1.-smoothstep(.04,.24,digital) : 1.;
+   if(aaW>.01){
+     vec3 b=texture(uImage,sampleUv+vec2(pixel.x,0)).rgb;
+     vec3 c=texture(uImage,sampleUv+vec2(0,pixel.y)).rgb;
+     vec3 d=texture(uImage,sampleUv-pixel).rgb;
+     float contrast=length(b+c-d-a);
+     rgb=mix(a,(a+b+c+d)*.25,smoothstep(.12,.75,contrast)*.58*aaW);
+   }
  }
  if(uPersp>.5 && uOpticMode==1.){
    // Very subtle edge-only optical lens dispersion on consistent pre-composited sky+plumes image.
@@ -661,15 +672,37 @@ void main(){
  rgb*=1.-vig*dot(p,p);
  float noiseAmt=.019+.34*glitch+(uOpticMode==3. ? .055 : uOpticMode==2. ? .026 : 0.)+ewBand*.24;
  rgb+=vec3(.002,.003,.001)+(g-.5)*noiseAmt;
- // Long-lens contrast loss and a small sensor footprint. Keep HUD sharp.
+ // Two-stage UAV optics: Stage 1 optical telephoto lens (1x-4x), Stage 2 digital sensor crop (>4x).
  if(optical>0. && uPersp<.5){
    vec3 low=vec3(0.);
+   float rad=1.+optical*1.45+digital*1.2;
    for(int i=0;i<6;i++){
      float ang=1.0472*float(i);
-     low+=texture(uImage,uv+vec2(cos(ang),sin(ang))*pixel*(1.+optical*1.35)).rgb;
+     low+=texture(uImage,clamp(sampleUv+vec2(cos(ang),sin(ang))*pixel*rad,vec2(.001),vec2(.999))).rgb;
    }
-   rgb=mix(rgb,low/6.,optical*.16);
-   rgb=mix(rgb,vec3(.69,.75,.80),optical*.043)+(g-.5)*optical*.032;
+   low/=6.;
+   float edgeR=smoothstep(.20,.72,length(uv-.5));
+   vec2 caOff=(uv-.5)*(.0012*optical+.0018*digital)*edgeR;
+   rgb.r=mix(rgb.r,texture(uImage,clamp(sampleUv+caOff,vec2(.001),vec2(.999))).r,.32*optical);
+   rgb.b=mix(rgb.b,texture(uImage,clamp(sampleUv-caOff,vec2(.001),vec2(.999))).b,.32*optical);
+   rgb=mix(rgb,low,optical*.18*(1.-.55*digital));
+   rgb=mix(rgb,vec3(.68,.75,.81),optical*.065)+(g-.5)*optical*.032;
+   if(digital>.001){
+     // Stage 2: authentic UAV CMOS digital sensor crop — stepped pixels, mild 4:2:0 chroma soft bleed,
+     // subtle unsharp-mask edge ringing, and high-ISO luminance/chroma sensor noise (no artificial CRT bars).
+     float pxStep=mix(1.,4.2,pow(digital,.82));
+     vec2 cOff=vec2(pixel.x*pxStep*.42,0.);
+     rgb.r=mix(rgb.r,texture(uImage,clamp(sampleUv+cOff,vec2(.001),vec2(.999))).r,.26*digital);
+     rgb.b=mix(rgb.b,texture(uImage,clamp(sampleUv-cOff,vec2(.001),vec2(.999))).b,.22*digital);
+     vec3 halo=clamp((rgb-low)*(.36*digital),vec3(-.065),vec3(.065));
+     rgb+=halo;
+     vec2 blk=floor(gl_FragCoord.xy/max(1.5,pxStep));
+     float gBlk=grain(blk+floor(time*15.));
+     float gChroma=grain(blk+vec2(31.7,11.3)+floor(time*15.));
+     rgb=mix(rgb,vec3(.65,.72,.78),digital*.095);
+     rgb+=vec3(gBlk-.5,(gBlk-.5)*.94,(gChroma-.5)*1.06)*(.072*digital);
+     rgb*=1.-(.14*digital)*dot(p,p);
+   }
  }
  if(uWeather.z<.5){
    rgb*=mix(vec3(.44,.55,.77),vec3(1.),uWeather.y);
@@ -1485,7 +1518,19 @@ export function aerial(gl) {
     const shock = latestShock(view, dynamic, groundField.height);
     gl.uniform4f(post.uShock, shock[0], shock[1], shock[2], shock[3]);
     gl.uniform1f(post.signal, cam.signal);
-    gl.uniform1f(post.optical, Math.min(1, Math.log2(cam.magnification) / 4));
+    const optF = !isPersp && cam.span < 650 ? (cam.opticalFactor ?? Math.min(1, Math.max(0, (cam.magnification - 1) / 3))) : 0;
+    const digF = !isPersp && cam.span < 650 ? (cam.digitalFactor ?? (cam.magnification > 4 ? Math.min(1, Math.log2(cam.magnification / 4) / 2.2) : 0)) : 0;
+    gl.uniform1f(post.optical, optF);
+    gl.uniform1f(post.digital, digF);
+    if (!isPersp && cam.span < 650 && (optF > 0.02 || cam.attacker)) {
+      const swayT = cam.flightClock ?? time;
+      const amp = optF * 0.0005 + digF * 0.0014 + (cam.attacker ? 0.0013 : 0);
+      const sx = (Math.sin(swayT * 1.9) * 0.62 + Math.sin(swayT * 4.7 + 1.1) * 0.38) * amp;
+      const sy = (Math.cos(swayT * 1.5 + 0.7) * 0.58 + Math.sin(swayT * 5.3 + 2.4) * 0.42) * amp;
+      gl.uniform2f(post.uSway, sx, sy);
+    } else {
+      gl.uniform2f(post.uSway, 0, 0);
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_3D, null);
@@ -1663,6 +1708,8 @@ export function aerial(gl) {
     gl.uniform4f(post.uShock, 0.5, 0.5, 0, 0);
     gl.uniform1f(post.signal, pipCam.signal);
     gl.uniform1f(post.optical, 0);
+    gl.uniform1f(post.digital, 0);
+    gl.uniform2f(post.uSway, 0, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disable(gl.SCISSOR_TEST);
     bind(1, null);

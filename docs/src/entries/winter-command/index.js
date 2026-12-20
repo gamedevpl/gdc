@@ -281,9 +281,11 @@ export function createEntry(gl, host) {
     }
   }
   function resumeBattle(save, op) {
-    const drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "low" });
+    const drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "auto" });
     drone.resize(state.drone.width, state.drone.height);
     const restored = drone.restoreCamera(save.camera, op);
+    // Keep live flight automatic on the risk boundary even when resuming older saves.
+    if (drone.altitudeMode !== "auto") drone.setAltitudeMode("auto");
     state.drone = drone;
     radio.reset();
     sound.reset();
@@ -345,7 +347,7 @@ export function createEntry(gl, host) {
         combined: !classicOrStorm,
         stage,
       })),
-      drone = (state.drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "low" }));
+      drone = (state.drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "auto" }));
     state.optics ??= new OpticsController();
     state.optics.reset();
     state.activeCam = drone;
@@ -924,6 +926,11 @@ export function createEntry(gl, host) {
       {
         ewStrength: activeCam.ewStrength ?? drone.ewStrength ?? 0,
         altitudeMode: drone.altitudeMode,
+        altitude: drone.altitude,
+        flightSpeed: drone.flightSpeed ?? 0,
+        climbRate: drone.climbRate ?? 0,
+        yawRate: drone.yawRate ?? 0,
+        underFire: !!drone.attacker,
         lost: !!activeCam.meta?.lost,
         speed: parseFloat(activeCam.meta?.speed) || 0,
         lookYaw: state.optics?.lookYaw ?? 0,
@@ -1101,7 +1108,6 @@ export function createEntry(gl, host) {
     KeyC: "director",
     KeyF: "gun",
     KeyV: "quick-scout",
-    KeyH: "altMode",
     KeyU: "swapDrone",
     KeyG: "pingMode",
     KeyO: "togglePip",
@@ -1141,7 +1147,6 @@ export function createEntry(gl, host) {
       "KeyT",
       "KeyC",
       "KeyZ",
-      "KeyH",
       "KeyU",
       "KeyG",
       "KeyO",

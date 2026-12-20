@@ -1,4 +1,4 @@
-import { linkCamera, feedPins, tune, downlink } from "../docs/src/entries/winter-command/observers.js";
+import { linkCamera, feedPins, tune, downlink, sectorDroneStatus } from "../docs/src/entries/winter-command/observers.js";
 import { footprint, visible as inFrame, basisFromForward, project } from "../docs/src/entries/winter-command/camera.js";
 import { OpticsController, rayGround } from "../docs/src/entries/winter-command/optics.js";
 import { buildHighlights, RadioChatter } from "../docs/src/entries/winter-command/cinema.js";
@@ -2830,6 +2830,67 @@ test("Strike jets emit afterburner lights, flares & wingtip trails; incoming 155
   op.fraction = 0;
   const f = forces(op, cam, columns(op));
   assert.ok(f.shots.some((s) => s.sample === "incoming" && s.kind === "shell"), "incoming 155mm whistle should fire at extended range");
+});
+
+test("auto risk-boundary drone climbs under fire, steps optical->digital zoom, and reports sector drone status", () => {
+  const op = new Operation({ storm: true, combined: true });
+  op.command("select", "F2");
+  op.command("start");
+  op.advance(345);
+  const d = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "auto" });
+
+  // Safe friendly HQ hover: low altitude, native 1x optics, laser active.
+  d.fly([hq[0], hq[1]], 110);
+  d.step(2, 0);
+  d.tick(op);
+  assert.equal(d.zoomStage, "native");
+  assert.equal(d.opticalFactor, 0);
+  assert.equal(d.digitalFactor, 0);
+  assert.ok(d.altitude < safeAltitude);
+  assert.ok(d.laserActive);
+
+  // Sector drone status distinguishes live local drone vs blind enemy sector vs ISR patrol vs downed feed.
+  assert.equal(sectorDroneStatus(d, op, "F2").state, "live");
+  assert.equal(sectorDroneStatus(d, op, "E3").state, "blind");
+  assert.ok(op.command("scout", "E3", { x: sectors.E3.at[0], z: sectors.E3.at[1] }));
+  op.advance(9);
+  assert.equal(sectorDroneStatus(d, op, "E3").state, "isr");
+
+  // Zoom in directly over the contested F2 clash: drone automatically climbs to safe standoff height.
+  d.fly([sectors.F2.at[0] - 80, sectors.F2.at[1]], 140);
+  d.step(2, 0);
+  for (let i = 0; i < 8; i++) {
+    d.tick(op);
+    d.step(0.05, 0.5);
+  }
+  assert.equal(d.channel, "F2");
+  assert.ok(d.altitude >= safeAltitude, `expected climb above ${safeAltitude}m, got ${d.altitude.toFixed(1)}m`);
+  assert.ok(!d.laserActive, "laser must disengage once drone climbs to safe standoff altitude");
+  assert.equal(sectorDroneStatus(d, op, "F2").state, "climbing");
+
+  // Two-stage zoom at standoff height: moderate span uses optical lens (1x-4x), tight zoom enters digital (>4x).
+  d.span = d.cam.dist = 180;
+  assert.equal(d.zoomStage, "optical");
+  assert.ok(d.opticalFactor > 0.25 && d.opticalFactor <= 1);
+  assert.equal(d.digitalFactor, 0);
+
+  d.span = d.cam.dist = 52;
+  assert.equal(d.zoomStage, "digital");
+  assert.equal(d.opticalZoom, 4);
+  assert.ok(d.digitalZoom > 1.8 && d.digitalFactor > 0.35);
+
+  // Airframe kinematics respond to panning/orbiting while keeping deterministic ground projection intact.
+  const before = d.ground(0, 0);
+  d.drag(60, 0, 1280, 720, true);
+  d.step(0.05, 0);
+  assert.ok(Math.abs(d.yawRate) > 0.1 && Math.abs(d.bankVisual) > 0.01);
+  assert.ok(distance(d.ground(0, 0), before) < 0.05);
+
+  // Downed sector feed reports offline state with remaining cooldown.
+  d.feeds.set("F2", { at: op.time, exposure: 0, until: op.time + 30 });
+  const downStatus = sectorDroneStatus(d, op, "F2");
+  assert.equal(downStatus.state, "offline");
+  assert.equal(downStatus.wait, 30);
 });
 
 

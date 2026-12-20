@@ -263,6 +263,15 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 #winter .risk svg {
   color: var(--red);
 }
+#winter .alt.is-optical b {
+  color: #a9eaff;
+}
+#winter .alt.is-digital b {
+  color: var(--amber);
+}
+#winter .alt.is-digital svg {
+  color: var(--amber);
+}
 #winter .alt i,
 #winter .meter {
   height: 3px;
@@ -345,8 +354,32 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   height: 14px;
 }
 #winter .sector span b {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+}
+#winter .sector .uav-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6c8590;
+  flex-shrink: 0;
+}
+#winter .sector .uav-dot[data-state="live"] {
+  background: var(--ice);
+  box-shadow: 0 0 6px var(--ice);
+}
+#winter .sector .uav-dot[data-state="isr"] {
+  background: #8ee5ff;
+  box-shadow: 0 0 6px #8ee5ff;
+}
+#winter .sector .uav-dot[data-state="climbing"] {
+  background: var(--amber);
+  box-shadow: 0 0 6px var(--amber);
+}
+#winter .sector .uav-dot[data-state="underFire"],
+#winter .sector .uav-dot[data-state="offline"] {
+  background: var(--red);
+  box-shadow: 0 0 6px var(--red);
 }
 #winter .rail button[aria-pressed="true"] {
   color: var(--ice);
@@ -677,9 +710,10 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 
 #winter .alt b {
   font:
-    700 10px/1 ui-monospace,
+    700 9.5px/1.1 ui-monospace,
     Menlo,
     monospace;
+  text-align: center;
   color: var(--amber);
 }
 
@@ -1859,10 +1893,49 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   background: #83f4dc20;
   border-color: #83f4dc66;
 }
-#winter .toc-chip.alt-mode.is-low {
-  border-color: #5cf2c799;
-  color: #7dfbe0;
-  background: #5cf2c71a;
+#winter .toc-uav {
+  display: inline-flex;
+  align-items: center;
+  height: 23px;
+  padding: 0 7px;
+  border-radius: 4px;
+  font: 700 10px/1 ui-monospace, Menlo, monospace;
+  white-space: nowrap;
+  border: 1px solid #8ea7b244;
+  background: #0d1f29cc;
+  color: #a6bec6;
+}
+#winter .toc-uav[data-state="live"] {
+  border-color: #5cf2c788;
+  color: #83f4dc;
+  background: #5cf2c716;
+}
+#winter .toc-uav[data-state="isr"] {
+  border-color: #7ee3ff88;
+  color: #a9eaff;
+  background: #7ee3ff18;
+}
+#winter .toc-uav[data-state="climbing"],
+#winter .toc-uav[data-state="digital"] {
+  border-color: #ffc45999;
+  color: #ffd780;
+  background: #ffc4591c;
+}
+#winter .toc-uav[data-state="underFire"] {
+  border-color: #ff6b57bb;
+  color: #ffb0a4;
+  background: #ff584028;
+}
+#winter .toc-uav[data-state="offline"] {
+  border-color: #ffc45988;
+  border-style: dashed;
+  color: #ffd071;
+  background: #2b1d0c99;
+}
+#winter .toc-uav[data-state="blind"] {
+  border-color: #7b939e55;
+  border-style: dashed;
+  color: #9cb3bd;
 }
 #winter .toc-chip.fleet-btn i {
   position: absolute;
@@ -2043,7 +2116,8 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   #winter .toc-btn kbd {
     display: none;
   }
-  #winter .toc-chip {
+  #winter .toc-chip,
+  #winter .toc-uav {
     height: 21px;
     padding: 0 5px;
     font-size: 9.5px;

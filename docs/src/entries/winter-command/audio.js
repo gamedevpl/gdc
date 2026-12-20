@@ -746,11 +746,20 @@ export function createWinterAudio(host) {
 
     // Distinct per-camera acoustic beds (Drone rotor / EW buzz / APC cabin / FPV dive scream).
     const ew = camState?.ewStrength ?? 0;
-    const lowAlt = camState?.altitudeMode === "low";
+    const alt = camState?.altitude ?? (camState?.altitudeMode === "low" ? 65 : 170);
+    const lowAlt = alt < 135;
+    const fSpd = Math.min(1, (camState?.flightSpeed ?? 0) / 48);
+    const climb = Math.max(-1, Math.min(1, (camState?.climbRate ?? 0) / 18));
+    const yawSpin = Math.min(1, Math.abs(camState?.yawRate ?? 0) / 2.2);
+    const evading = !!camState?.underFire;
     const lost = !!camState?.lost;
-    if (optic === 0) {
+    if (optic === 0 && !isMapView) {
       ensureProc("rotor");
-      bed("rotor", null, lowAlt ? 0.032 : 0.014, lowAlt ? 1.04 : 0.9);
+      const baseVol = lowAlt ? 0.036 : 0.018;
+      const thrustBoost = fSpd * 0.016 + Math.max(0, climb) * 0.022 + yawSpin * 0.01 + (evading ? 0.014 : 0);
+      const basePitch = lowAlt ? 1.02 : 0.9;
+      const pitchShift = fSpd * 0.14 + climb * 0.2 + yawSpin * 0.08 + (evading ? 0.12 : 0);
+      bed("rotor", null, baseVol + thrustBoost, Math.max(0.76, Math.min(1.42, basePitch + pitchShift)));
     } else bed("rotor", null, 0);
     if (ew > 0.12 || lost) {
       ensureProc("ewBuzz");
