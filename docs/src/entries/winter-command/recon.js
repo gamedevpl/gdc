@@ -983,55 +983,6 @@ function droneGimbalOverlay(c, state, cam, time, lang) {
   c.stroke();
   c.restore();
 
-  // Optical -> Digital zoom ladder micro-gauge (offset cleanly to inner-right so center combat stays unobstructed).
-  const mag = cam.magnification ?? 1;
-  if (mag > 1.08 && w >= 620) {
-    const gx = Math.min(w * 0.5 - 128, retR + 115);
-    const gh = 54;
-    const gy0 = -gh * 0.5;
-    c.globalAlpha = 0.78;
-    c.fillStyle = "rgba(8, 18, 24, 0.62)";
-    c.fillRect(gx - 3, gy0 - 4, 36, gh + 8);
-    // Optical zone (bottom 55%) vs Digital zone (top 45%).
-    const splitY = gy0 + gh * 0.45;
-    c.strokeStyle = "#83f4dc66";
-    c.lineWidth = 2;
-    c.beginPath();
-    c.moveTo(gx, gy0 + gh);
-    c.lineTo(gx, splitY);
-    c.stroke();
-    c.strokeStyle = "#ffc45988";
-    c.beginPath();
-    c.moveTo(gx, splitY);
-    c.lineTo(gx, gy0);
-    c.stroke();
-    // 4x optical/digital transition tick
-    c.strokeStyle = white;
-    c.lineWidth = 1;
-    c.beginPath();
-    c.moveTo(gx - 2, splitY);
-    c.lineTo(gx + 4, splitY);
-    c.stroke();
-    // Live caret position along ladder
-    const frac = isDigital
-      ? 0.55 + 0.45 * (cam.digitalFactor ?? 0)
-      : 0.55 * (cam.opticalFactor ?? 0);
-    const cyTick = gy0 + gh * (1 - frac);
-    c.fillStyle = isDigital ? amber : "#a9eaff";
-    c.beginPath();
-    c.moveTo(gx + 2, cyTick);
-    c.lineTo(gx + 7, cyTick - 3.2);
-    c.lineTo(gx + 7, cyTick + 3.2);
-    c.closePath();
-    c.fill();
-    c.font = "bold 8.5px " + font;
-    c.textAlign = "left";
-    c.fillStyle = isDigital ? amber : "#9cb8c2";
-    c.fillText(pl ? "CYF" : "DIG", gx + 9, gy0 + 7);
-    c.fillStyle = isOptical ? "#a9eaff" : "#83f4dcbb";
-    c.fillText("OPT", gx + 9, gy0 + gh - 1);
-  }
-
   // Directional enemy AA / rifle threat arc pointing toward the squad firing at the drone!
   if (underFire && cam.attacker) {
     const p = convoyPoint(cam.attacker, op.fraction);

@@ -62,9 +62,15 @@ export function movement(op) {
   }
   for (const g of op.forces) {
     if (!g.members || !g.to || !g.strength || (g.back && !g.boarding)) continue;
-    for (const [i, m] of g.members.entries()) {
-      if (g.dead.includes(i)) continue;
-      const old = locate(g, i, now);
+    const deadSet = g.dead.length ? new Set(g.dead) : null;
+    const locCache = new Array(g.members.length);
+    for (let j = 0; j < g.members.length; j++) {
+      locCache[j] = deadSet?.has(j) ? null : locate(g, j, now);
+    }
+    for (let i = 0; i < g.members.length; i++) {
+      if (deadSet?.has(i)) continue;
+      const m = g.members[i];
+      const old = locCache[i];
       let dest = planned(g, i, now + 0.999);
       if (
         !g.back &&
@@ -79,9 +85,16 @@ export function movement(op) {
         m.repath = now;
         const next = m.path.findIndex((v) => v.end > age + 1.5);
         const goal = m.path[next]?.p ?? m.path.at(-1).p;
-        const busy = g.members
-          .map((_, j) => (j === i ? null : locate(g, j, now)))
-          .filter((a) => a && a.settled && hypot(old.x - a.x, old.z - a.z) < 14);
+        const busy = [];
+        for (let j = 0; j < locCache.length; j++) {
+          if (j === i) continue;
+          const a = locCache[j];
+          if (a && a.settled) {
+            const dx = old.x - a.x,
+              dz = old.z - a.z;
+            if (dx * dx + dz * dz < 196) busy.push(a);
+          }
+        }
         const local =
           busy.length && g.to !== "F2"
             ? {
@@ -182,11 +195,11 @@ export function movement(op) {
               for (let dz = -1; dz <= 1; dz++) {
                 const items = bucket.get(k + 8192 * dx + dz);
                 if (!items) continue;
-                for (const b of items) {
+                for (let bi = 0; bi < items.length; bi++) {
+                  const b = items[bi];
                   const u = x - b.x,
-                    v = z - b.z,
-                    d = hypot(u, v);
-                  if (d >= 0.69) continue;
+                    v = z - b.z;
+                  if (u * u + v * v >= 0.4761) continue;
                   const heading = atan2(v, u),
                     side = sin(heading + dir) > 0 ? 1 : -1;
                   for (const turn of [0, side * 0.88, -side * 0.88, side * 1.57, -side * 1.57]) {
@@ -201,23 +214,43 @@ export function movement(op) {
                 }
               }
           }
-          const pace = min(1, 0.472 / max(0.0001, hypot(x - prev.x, z - prev.z)));
-          x = prev.x + (x - prev.x) * pace;
-          z = prev.z + (z - prev.z) * pace;
-          if (field.blocked(x, z) && !field.blocked(a.x, a.z) && hypot(a.x - prev.x, a.z - prev.z) < 0.474) {
-            x = a.x;
-            z = a.z;
+          const pdx = x - prev.x,
+            pdz = z - prev.z;
+          const stepD2 = pdx * pdx + pdz * pdz;
+          if (stepD2 > 0.222784) {
+            const pace = 0.472 / Math.sqrt(stepD2);
+            x = prev.x + pdx * pace;
+            z = prev.z + pdz * pace;
+          }
+          if (field.blocked(x, z) && !field.blocked(a.x, a.z)) {
+            const adx = a.x - prev.x,
+              adz = a.z - prev.z;
+            if (adx * adx + adz * adz < 0.224676) {
+              x = a.x;
+              z = a.z;
+            }
           }
         }
       }
-      if (prev && a.ramp === 0) {
+      if (prev && a.ramp === 0 && ((!m.halt && !m.yielding) || g.back)) {
         const near = [];
+        let tooClose = false;
         const k = grid(x, z);
         for (const bucket of [still, moving])
           for (let u = -1; u <= 1; u++)
             for (let v = -1; v <= 1; v++) {
               const cells = bucket.get(k + u * 8192 + v);
-              if (cells) for (const b of cells) if (hypot(b.x - x, b.z - z) < 1.17) near.push(b);
+              if (!cells) continue;
+              for (let bi = 0; bi < cells.length; bi++) {
+                const b = cells[bi];
+                const dx = b.x - x,
+                  dz = b.z - z,
+                  d2 = dx * dx + dz * dz;
+                if (d2 < 1.3689) {
+                  near.push(b);
+                  if (d2 < 0.3025) tooClose = true;
+                }
+              }
             }
         const unsafe = (u, v) => {
           if (field.blocked(u, v)) return true;
@@ -226,10 +259,7 @@ export function movement(op) {
           wallContact(q, [prev.x, 0, prev.z], 0.22);
           return q[0] !== u && !field.hasImpactNear(u, v, 5);
         };
-        if (
-          ((!m.halt && !m.yielding) || g.back) &&
-          (unsafe(x, z) || near.some((b) => hypot(b.x - x, b.z - z) < 0.55))
-        ) {
+        if (tooClose || unsafe(x, z)) {
           let best = Infinity;
           x = prev.x;
           z = prev.z;

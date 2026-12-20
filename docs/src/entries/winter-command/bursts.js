@@ -68,11 +68,42 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
       }
     }
     if (t < 1.6) {
-      const flash = exp(-t * 24) * 22 + exp(-t * 5.8) * 9;
-      lights.unshift(x, y + k, z, k * flash);
+      const flash = exp(-t * 20) * 28 + exp(-t * 5.2) * 11;
+      lights.unshift(x, y + k * 1.15, z, k * flash);
       lights.length = min(lights.length, 16);
     }
-    if (t < 0.44) puff(x, y + 0.71 * k, z, k * (1.07 + 2.2 * t), 0, exp(-t * 14.6), 1, 0, 0, 3);
+    if (t < 0.48) {
+      puff(x, y + 0.85 * k, z, k * (1.28 + 2.6 * t), 0, exp(-t * 11.5), 1, 0, 0, 3);
+      if (k >= 2) puff(x, y + 1.8 * k + t * 5.5 * k, z, k * (0.92 + 1.8 * t), 0, exp(-t * 13.5) * 0.88, 1, 0, 0, 3);
+    }
+    // Towering vertical frozen-earth, snow & fire geyser on heavy HE artillery/bomb/rocket hits (dramatic from eye-level Helmet Cam!).
+    if (k >= 1.9 && t < 2.6) {
+      const gRoll = mulberry32(seed + 409);
+      const colSteps = cam.persp ? 11 : 7;
+      for (let j = 0; j < colSteps; j++) {
+        const f = (j + 0.5) / colSteps;
+        const speedUp = k * (4.2 + 5.8 * f + gRoll() * 2.2);
+        const py = y + 0.4 + speedUp * t - 4.7 * t * t * (0.55 + 0.45 * f);
+        if (py < y - 0.3) continue;
+        const ang = j * 2.4 + seed;
+        const spread = k * (0.18 + 0.52 * f) * (1 + t * 0.9);
+        const rad = k * (0.52 + 0.62 * (1 - f * 0.45) + t * 0.42) * min(1, t * 14);
+        const heatG = (1 - smoothstep(0.06, 0.72, t)) * (1 - f * 0.55);
+        const alphaG = (1 - smoothstep(0.85, 2.55, t)) * (0.86 - 0.25 * f);
+        puff(
+          x + cos(ang) * spread + wind(t) * (0.35 + f * 0.45),
+          py,
+          z + sin(ang) * spread,
+          rad,
+          heatG > 0.14 ? 1 : 2,
+          alphaG,
+          heatG > 0.14 ? heatG : 0.08,
+          ang + t * 0.9,
+          seed + 700 + j * 13,
+          heatG > 0.14 ? 5 : 6,
+        );
+      }
+    }
     for (let i = 0; i < 46; i++) {
       const a = i * 2.4 + random(),
         speed = k * (1 + random() * 5);
@@ -245,9 +276,9 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
       // The tumbling head and its trailing stem advect along the same
       // wind vector used by smokeBetween. No camera-ranked plume slots.
       const k = size / 3.3;
-      const grow = 1 - exp(-age * 1.46);
-      const alpha = smoothstep(0.19, 1.39, age) * (1 - smoothstep(3, 25, age));
-      const lift = (4.86 * grow + 0.68 * age) * k * (1 + 0.16 * sin(seed));
+      const grow = 1 - exp(-age * 1.52);
+      const alpha = smoothstep(0.16, 1.25, age) * (1 - smoothstep(3.5, 25, age));
+      const lift = (6.8 * grow + 0.92 * age) * k * (1 + 0.16 * sin(seed));
       for (let i = 0; i < 3; i++) {
         const a = seed * 0.71 + i * 2.4;
         const u = 1 - i * 0.34;

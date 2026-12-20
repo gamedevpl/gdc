@@ -487,7 +487,8 @@ void main(){
     if(vCamZ<uClip.x+.05) discard;
     float ndcS=solid*2.-1.;
     float solidZ=(2.*uClip.x*uClip.y)/max(.001,uClip.y+uClip.x-ndcS*(uClip.y-uClip.x));
-    limit=(vCamZ-solidZ)/max(.05,vRadius);
+    float bias=kind==0. ? vRadius*.38 : 0.;
+    limit=(vCamZ-solidZ-bias)/max(.05,vRadius);
     // Soft near-camera volumetric fade prevents harsh billboard clipping near Helmet Cam.
     opacity*=smoothstep(.45,3.2,vCamZ);
   }else{
@@ -584,6 +585,6 @@ void main(){
       rgb*=.52+.81*billow;
     }
   }
-  if(kind!=4. && kind!=1.)opacity*=smoothstep(-.21,.43,-limit);
+  if(kind!=4. && kind!=1.)opacity*=uPersp>.5 ? smoothstep(-.78,.28,-limit) : smoothstep(-.21,.43,-limit);
   outColor=vec4(rgb,opacity);
 }`;

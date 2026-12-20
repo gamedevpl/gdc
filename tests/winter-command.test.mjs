@@ -2893,5 +2893,25 @@ test("auto risk-boundary drone climbs under fire, steps optical->digital zoom, a
   assert.equal(downStatus.wait, 30);
 });
 
+test("strike jets fly a fast high-altitude attack dive and steep afterburner break-turn egress", () => {
+  const job = { kind: "air", x: 2600, z: 778, at: 400, red: false };
+  const pApproach = fixedWing(job, 395);
+  const pApproach2 = fixedWing(job, 395.1);
+  const speedIn = Math.hypot(pApproach2.x - pApproach.x, pApproach2.z - pApproach.z) * 10;
+  assert.ok(speedIn >= 130, `expected fast jet ingress >= 130 m/s, got ${speedIn.toFixed(1)}`);
+  assert.ok(pApproach.h >= 165, `expected high ingress >= 165 m, got ${pApproach.h.toFixed(1)}`);
+  assert.ok(pApproach.pitch < -0.05, `expected tactical dive pitch < 0, got ${pApproach.pitch.toFixed(3)}`);
+
+  const pRelease = fixedWing(job, 400);
+  assert.ok(pRelease.h >= 105, `expected safe release altitude >= 105 m, got ${pRelease.h.toFixed(1)}`);
+
+  const pEgress = fixedWing(job, 403);
+  const pEgress2 = fixedWing(job, 403.1);
+  const speedOut = Math.hypot(pEgress2.x - pEgress.x, pEgress2.z - pEgress.z) * 10;
+  assert.ok(speedOut > speedIn + 15, `expected afterburner egress acceleration (${speedOut.toFixed(1)} vs ${speedIn.toFixed(1)})`);
+  assert.ok(pEgress.h > pRelease.h + 80, `expected steep egress climb, got ${pEgress.h.toFixed(1)} m`);
+  assert.ok(pEgress.pitch > 0.22 && Math.abs(pEgress.bank) > 0.35);
+});
+
 
 

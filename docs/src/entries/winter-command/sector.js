@@ -590,17 +590,18 @@ export function forces(op, cam, groups) {
       if (dTo > Math.max(range, 1450)) continue;
       const gY = height(p.x, p.z);
       const point = (t) => shellPath([p.x, gY, p.z], sign, t);
-      if (isShell) {
+      if (isShell && dt <= 0.85) {
         const head = point(dt);
         if (onScreen(p, gY, 160) || onScreen({ x: head[0], z: head[2] }, head[1], 80)) {
-          const wBeam = cam.persp ? 0.18 : Math.min(0.72, Math.max(0.16, cam.span * 0.0014));
-          mesh.beam(head, point(dt + 0.11), wBeam, wBeam, 0xffc668, 7);
-          mesh.add("ball", ...head, wBeam * 1.9, wBeam * 1.9, wBeam * 1.9, 0xfff6d0, 0, 0, 0, 7);
-          if (lights.length < 16 && dt < 0.55) lights.push(head[0], head[1], head[2], 2.4 * (1 - dt / 0.55));
-          // High-altitude ballistic vapor condensation wake trailing behind the falling 155mm shell.
-          for (let j = 1; j <= 6; j++) {
-            const tp = point(dt + j * 0.075);
-            trails.push([tp[0], tp[1], tp[2], 0.24 + j * 0.12, 0.34 * (1 - j / 7), i * 97 + j, 0.94]);
+          // Compact dark steel 155mm shell on terminal descent + subtle transonic vapor wisp (no white sky lasers).
+          const tail = point(dt + 0.009);
+          const nose = point(Math.max(0, dt - 0.002));
+          const wShell = cam.persp ? 0.17 : Math.min(0.42, Math.max(0.16, cam.span * 0.001));
+          mesh.beam(tail, head, wShell, wShell, 0x2c3236, 2, "round");
+          mesh.beam(head, nose, wShell * 0.82, wShell * 0.82, 0x8e7c56, 10, "cone");
+          for (let j = 1; j <= 4; j++) {
+            const tp = point(dt + j * 0.028);
+            trails.push([tp[0], tp[1], tp[2], 0.14 + j * 0.09, 0.16 * (1 - j / 5), i * 97 + j, 0.74]);
           }
         }
       }

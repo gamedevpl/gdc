@@ -482,7 +482,23 @@ export class OpticsController {
       const glance = (ga.scan || 0) + 0.12 * sin(ga.phase * 0.39 + pick.id);
       const baseYaw = ga.dir + glance;
       const bob = ga.pace * 0.045 * sin(ga.phase * 2);
-      const pitch = clamp(-0.075 - ga.kneel * 0.055, -0.45, 0.32);
+      // Visceral damped concussion jolt when heavy artillery/bombs/rockets detonate nearby.
+      let blastPitch = 0,
+        blastRoll = 0;
+      for (let k = op.impacts.length - 1; k >= 0; k--) {
+        const imp = op.impacts[k];
+        const age = clock - imp.time;
+        if (age > 0.52) break;
+        if (age < 0) continue;
+        const p0 = imp.points[0];
+        if (!p0) continue;
+        const dist = hypot(p0.x - head[0], p0.z - head[2]);
+        if (dist > 145) continue;
+        const env = Math.exp(-age * 7.5) * Math.min(1, 36 / Math.max(10, dist));
+        blastPitch += env * 0.085 * sin(age * 46 + k);
+        blastRoll += env * 0.11 * cos(age * 38 + k * 3);
+      }
+      const pitch = clamp(-0.075 - ga.kneel * 0.055 + blastPitch, -0.45, 0.35);
       const fx = cos(baseYaw) * cos(pitch),
         fy = sin(pitch),
         fz = -sin(baseYaw) * cos(pitch);
@@ -491,7 +507,7 @@ export class OpticsController {
         head[1] + 0.18 + ga.kneel * 0.26 + bob,
         head[2] + fz * 0.26,
       ];
-      const roll = ga.pace * 0.032 * sin(ga.phase);
+      const roll = ga.pace * 0.032 * sin(ga.phase) + blastRoll;
       const ranks = lang === "pl" ? RANKS_PL : RANKS_EN;
       const callsign = ranks[pick.id % ranks.length] + " " + CALLSIGNS[pick.id % CALLSIGNS.length];
       const suppressed = !!(pick.g.members[pick.i]?.halt || pick.g.members[pick.i]?.shaken > clock);

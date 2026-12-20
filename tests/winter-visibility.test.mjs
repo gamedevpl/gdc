@@ -189,3 +189,44 @@ test("the map learns blind damage on observation, then remembers the crater acro
   assert.deepEqual(memory.wrecks, []);
   assert.equal(op.wrecks.length, 1);
 });
+
+test("friendly helicopters and strike jets reveal fog of war, and friendly barrages show blasts in fog and over parapets", () => {
+  const { op, cam, field, lens, vehicles } = lane();
+  // Move red target well behind fog and place a low trench wall between Helmet Cam and the impact crater.
+  const far = {
+    g: { side: "red", id: 9, strength: 16, to: "D6" },
+    age: -1,
+    cars: [{ x: 1400, z: 2500, motor: "red9-0" }],
+  };
+  assert.equal(observe(cam, op, null, null, [far]).length, 0);
+
+  // Friendly helicopter sweeping over D6 parts fog of war and spots the target.
+  op.heli = { kind: "heli", key: "D6", x: 1400, z: 2500, at: op.time, points: [{ x: 1400, z: 2500 }] };
+  const heliSeen = observe(cam, op, null, null, [far]);
+  assert.equal(heliSeen.length, 1);
+  assert.ok(cam.sight.areas.some((a) => Math.hypot(a.x - 1400, a.z - 2500) < 120 && a.radius >= 280));
+  op.heli = null;
+
+  // Friendly strike jet sweeping over D6 also reveals fog of war.
+  op.air = { kind: "air", key: "D6", x: 1400, z: 2500, at: op.time - 0.75, points: [{ x: 1400, z: 2500 }] };
+  const jetSeen = observe(cam, op, null, null, [far]);
+  assert.equal(jetSeen.length, 1);
+  op.air = null;
+
+  // Friendly artillery landing inside fog of war still shows its active explosion without leaking hidden armour/craters.
+  op.impacts.push({ key: "D6", time: op.time - 0.4, source: "shell", points: [{ x: 1400, z: 2500 }], armour: [{ side: "red", group: 9, car: 0, result: "damaged" }] });
+  observe(cam, op, null, null, [far]);
+  const fogView = battleView(op, cam);
+  assert.equal(fogView.impacts.length, 1);
+  assert.deepEqual(fogView.impacts[0].armour, []);
+  assert.equal(fogView.terrainImpacts.length, 0);
+
+  // Helmet Cam behind a 4 m parapet/berm still sees a towering 16 m artillery explosion column ahead.
+  field.top = (x) => (Math.abs(x - 2020) < 1 ? 4 : 0);
+  op.impacts.push({ key: "F2", time: op.time - 0.3, source: "enemy", red: true, points: [{ x: 2060, z: 2500 }] });
+  observe(cam, op, lens, null, [vehicles]);
+  assert.equal(cam.sight.sees({ x: 2060, z: 2500 }, 2.4), false);
+  assert.equal(cam.sight.seesBlast({ x: 2060, z: 2500 }), true);
+  const helmetView = battleView(op, cam);
+  assert.ok(helmetView.impacts.some((e) => e.red && e.points[0].x === 2060));
+});

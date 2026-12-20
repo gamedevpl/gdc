@@ -39,8 +39,10 @@ export function battleView(op, cam) {
     if (e.vehicle ? friendly(e) : !redSoldier(e.id)) return true;
     return e.vehicle ? net.detect(e.from) : net.people.has(e.id);
   });
-  const visibleImpact = (e) => e.points.some(seen);
-  view.blasts = op.blasts?.filter(visibleImpact);
+  const friendlyStrike = (e) => !e.red && ["shell", "rockets", "air", "heli", "fpv", "mortar"].includes(e.source);
+  const visibleImpact = (e) =>
+    e.points.some((p) => seen(p) || (now - e.time < 26 && net.seesBlast?.(p)));
+  view.blasts = op.blasts?.filter((e) => visibleImpact(e) || (friendlyStrike(e) && now - e.time < 26));
   view.impacts = [];
   view.reports = [];
   for (let i = 0; i < op.impacts.length; i++) {
@@ -49,18 +51,21 @@ export function battleView(op, cam) {
     if ((old && terrain.known.has(i)) || now < e.time) continue;
     // Our battery knows the fall of its own rounds, never the damage behind fog.
     const visible = visibleImpact(e);
+    const activeOwnStrike = friendlyStrike(e) && now - e.time < 26;
     const recent = now - e.time <= 1.6;
     const mark = recent && (visible || e.source === "shell")
       ? { time: e.time, points: e.points, weapon: e.weapon, power: e.power }
       : null;
     if (mark) view.reports.push(mark);
-    if (!visible) continue;
-    if (!terrain.known.has(i)) {
+    if (!visible && !activeOwnStrike) continue;
+    if (visible && !terrain.known.has(i)) {
       terrain.known.add(i);
       terrain.events.push(e);
     }
     if (old) continue;
-    const armour = e.armour?.filter((p) => friendly(p) || knownTarget(cam, p) || knownWreck.has(4 * p.group + p.car));
+    const armour = visible
+      ? e.armour?.filter((p) => friendly(p) || knownTarget(cam, p) || knownWreck.has(4 * p.group + p.car))
+      : [];
     if (mark && armour?.length) mark.metal = true;
     view.impacts.push({ ...e, armour });
   }

@@ -2,7 +2,7 @@ import { project } from "./camera.js";
 import { locate } from "./positions.js";
 import { eye, obstruction, smokeBetween } from "./sight.js";
 import { groundFor } from "./navigation.js";
-import { patrolRadius, patrolTime } from "./support.js";
+import { patrolRadius, patrolTime, flights } from "./support.js";
 import { station } from "./observers.js";
 
 // A view is an output, not a sensor. Only live lenses and deployed crews
@@ -20,6 +20,14 @@ export function sightNetwork(cam, op, columns, main, inset) {
   const areas = [];
   if (scout) areas.push({ x: scout.x, z: scout.z, radius: patrolRadius });
   if (anchor) areas.push({ x: anchor[0], z: anchor[1], radius: patrolRadius });
+  // Friendly manned helicopters and strike jets reveal fog of war as they sweep over the battlefield.
+  const friendlyAir = [];
+  for (const plane of flights(op, clock)) {
+    if (plane.red || plane.scout || plane.fpv || plane.job?.loss) continue;
+    const radius = plane.heli ? 295 : 365;
+    friendlyAir.push({ x: plane.x, y: plane.y, z: plane.z, radius, r2: radius * radius });
+    areas.push({ x: plane.x, z: plane.z, radius });
+  }
 
   // Bin eyes, not platoon destinations. One query touches at most nine bins.
   const bins = new Map();
@@ -73,6 +81,10 @@ export function sightNetwork(cam, op, columns, main, inset) {
     const [x, y, z] = p;
     if (scout && (x - scout.x) ** 2 + (z - scout.z) ** 2 < patrolRadius ** 2 &&
         field.top(x, z) <= y && clear(p, [x, y + 100, z])) return "scout";
+    for (let i = 0; i < friendlyAir.length; i++) {
+      const a = friendlyAir[i];
+      if ((x - a.x) ** 2 + (z - a.z) ** 2 < a.r2 && field.top(x, z) <= y && clear(p, [a.x, a.y, a.z])) return "air";
+    }
     if (!lens || (x - anchor[0]) ** 2 + (z - anchor[1]) ** 2 > patrolRadius ** 2 || !inFrame(lens, p)) return false;
     const ray = Math.min(140, cam.range);
     const origin = p.map((a, k) => a + lens.basis[k + 6] * ray);
@@ -107,9 +119,37 @@ export function sightNetwork(cam, op, columns, main, inset) {
     if (!p) return false;
     return !!detect(p.y == null ? point(p.x, p.z, rise) : [p.x, p.y, p.z]);
   }
+  // Towering artillery/bomb fireballs and 20 m smoke columns stay visible over trench parapets and smoke screens.
+  function seesBlast(p) {
+    if (!p) return false;
+    if (sees(p, 2.4)) return true;
+    const plume = point(p.x, p.z, 16);
+    for (const c of optics) {
+      const view = c.view;
+      const dx = plume[0] - view.eye[0],
+        dz = plume[2] - view.eye[2];
+      if (dx * dx + dz * dz > 580 * 580 || !inFrame(view, plume)) continue;
+      if (!obstruction(view.eye, plume, field, 0.9)) return true;
+    }
+    const cx = Math.floor(plume[0] / stride),
+      cz = Math.floor(plume[2] / stride);
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const cell = bins.get(cx + dx + 64 * (cz + dz));
+        if (!cell) continue;
+        for (let i = 0; i < cell.length; i++) {
+          const b = cell[i];
+          const rx = plume[0] - b.x,
+            rz = plume[2] - b.z;
+          const lim = b.radius + 95;
+          if (rx * rx + rz * rz <= lim * lim && !obstruction(b.origin, plume, field, 0.9)) return true;
+        }
+      }
+    return false;
+  }
   function designate(x, z) {
     const p = point(x, z, 0.65);
     return main ? !!through(main, p) : !!overhead(p);
   }
-  return { areas, scout, linked: !!anchor, detect, through, point, sees, designate, field };
+  return { areas, scout, linked: !!anchor, detect, through, point, sees, seesBlast, designate, field };
 }

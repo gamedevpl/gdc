@@ -222,24 +222,27 @@ function gunfire(op, side, other, key, field, covering) {
     const sChance = a.pace ? 0.11 + boost * 0.5 : mg ? 0.56 + boost : 0.38 + boost;
     if (roll(sSeed) >= sChance * (m.shaken > now ? 0.35 : 1)) continue;
     let foe = null,
-      bestD = mg ? 260 : 175;
-    for (const b of other) {
+      bestD2 = (mg ? 260 : 175) ** 2,
+      checks = 0;
+    for (let bi = 0; bi < other.length; bi++) {
+      const b = other[bi];
       const dx = b.a.x - a.x,
         dz = a.z - b.a.z;
-      const d = hypot(dx, dz);
-      if (d > bestD || d < 8) continue;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > bestD2 || d2 < 64) continue;
       if (cos(a.dir - atan2(dz, dx)) < 0.72) continue;
+      if (++checks > 5) break;
       if (!visible(a, b.a, field)) continue;
       foe = b;
-      bestD = d;
+      bestD2 = d2;
     }
     if (!foe) continue;
-    m.suppressNext = now + (op.stage > 0 ? (mg ? 1 : 2) : (mg ? 2 : 3)) + floor(roll(sSeed + 7) * 2);
+    m.suppressNext = now + (op.stage > 0 ? (mg ? 2 : 3) : (mg ? 2 : 3)) + floor(roll(sSeed + 7) * 2);
     const at = now + 0.14 + roll(sSeed + 11) * 0.36;
-    const rounds = mg ? 5 : 3;
+    const rounds = mg ? 3 : 2;
     for (let n = 0; n < rounds; n++) {
       op.pending.push({
-        at: at + n * 0.084,
+        at: at + n * 0.095,
         seed: sSeed + 503 * n,
         id: m.id,
         target: foe.a.id,
@@ -268,7 +271,7 @@ function friendlyInWay(op, shooter, from, to, at, field) {
     d = hypot(dx, dz);
   if (d < 0.01) return false;
   for (const g of op[shooter.g.side]) {
-    if (!g.to || !g.members || !g.strength || (g.back && !g.boarding) || distance(sectors[g.to].at, [x, z]) > 650)
+    if (!g.to || !g.members || !g.strength || (g.back && !g.boarding) || distance(sectors[g.to].at, [x, z]) > 360)
       continue;
     for (let i = 0; i < g.members.length; i++) {
       if (g === shooter.g && i === shooter.i) continue;
@@ -294,16 +297,20 @@ function shoot(op, job, field) {
     d = hypot(foe.x - a.x, foe.z - a.z);
   if (cos(a.dir - atan2(a.z - foe.z, foe.x - a.x)) < (suppressive ? 0.7 : 0.88)) return;
   const from = muzzle(a, field, at);
-  const shield = shielded(foe, a.x, a.z, field);
-  const exposure = (foe.pace ? 1.45 : 1) * (shield ? 0.74 : 1) * (b.m.halt ? 0.36 : 1);
-  const close = !suppressive && job.close && d < 15;
-  // A rifle already on target doesn't suddenly lose its accuracy when a
-  // runner crosses the distance for interrupting a march.
-  const aimed = (mg ? 0.027 : 0.018) * min(2.8, 145 / max(1, d));
-  const chance = exposure * (op.storm ? max(aimed, 0.3 - d * 0.017) : aimed);
-  // The first round while swinging the rifle onto a flank goes wide.
-  const swinging = close && n === 0 && cos(t.m.aim.dir - t.m.aim.from) < Math.SQRT1_2;
-  const aim = !suppressive && !swinging && roll(seed + 33) < chance;
+  let aim = false,
+    close = false;
+  if (!suppressive) {
+    const shield = shielded(foe, a.x, a.z, field);
+    const exposure = (foe.pace ? 1.45 : 1) * (shield ? 0.74 : 1) * (b.m.halt ? 0.36 : 1);
+    close = job.close && d < 15;
+    // A rifle already on target doesn't suddenly lose its accuracy when a
+    // runner crosses the distance for interrupting a march.
+    const aimed = (mg ? 0.027 : 0.018) * min(2.8, 145 / max(1, d));
+    const chance = exposure * (op.storm ? max(aimed, 0.3 - d * 0.017) : aimed);
+    // The first round while swinging the rifle onto a flank goes wide.
+    const swinging = close && n === 0 && cos(t.m.aim.dir - t.m.aim.from) < Math.SQRT1_2;
+    aim = !swinging && roll(seed + 33) < chance;
+  }
   const scatter = aim
     ? 0
     : close
@@ -319,10 +326,10 @@ function shoot(op, job, field) {
     z,
   ];
   if (smokeBetween(from, goal, field)) return;
-  const stop = obstruction(from, goal, field);
+  const stop = obstruction(from, goal, field, suppressive ? 0.65 : 0.19);
   const to = stop ?? goal;
-  if (op.storm && friendlyInWay(op, t, from, to, at, field)) {
-    if (!suppressive) t.m.maskedAt = at;
+  if (op.storm && !suppressive && friendlyInWay(op, t, from, to, at, field)) {
+    t.m.maskedAt = at;
     return;
   }
   const flight = 0.028 + hypot(...to.map((p, j) => p - from[j])) / 740;
@@ -354,7 +361,7 @@ function land(op, job, field) {
   if (e.suppressive) return;
   const red = e.vehicle ? e.side === "red" : redSoldier(e.id);
   for (const g of op[red ? "blue" : "red"]) {
-    if (!g.to || !g.members || (g.back && !g.boarding) || distance(sectors[g.to].at, [x, z]) > 650) continue;
+    if (!g.to || !g.members || (g.back && !g.boarding) || distance(sectors[g.to].at, [x, z]) > 360) continue;
     for (const [i, m] of g.members.entries()) {
       const point = positionAt(g, i, at);
       if (!point) continue;
