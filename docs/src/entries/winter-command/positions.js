@@ -180,6 +180,9 @@ function pathTangent(path, j, idle, back) {
     dz = q[1] - p[1];
   return dx * dx + dz * dz < 1e-6 ? idle : atan2(-dz, dx) + (back ? PI : 0);
 }
+// Last path segment per member, kept outside the member so saves and replays
+// stay identical to a live run.
+const segmentHint = new WeakMap();
 export function planned(g, i, time) {
   const m = g.members?.[i];
   if (!m || (g.dead.length && g.dead.includes(i))) return null;
@@ -191,7 +194,7 @@ export function planned(g, i, time) {
   if (t >= m.walk && !g.back && path[len - 2].end < t) {
     k = len - 1;
   } else {
-    const h = m._pk;
+    const h = segmentHint.get(m);
     if (h >= 1 && h < len && path[h - 1].end < t && path[h].end >= t) {
       k = h;
     } else if (h + 1 < len && path[h].end < t && path[h + 1].end >= t) {
@@ -206,7 +209,7 @@ export function planned(g, i, time) {
       }
       k = lo;
     }
-    m._pk = k;
+    segmentHint.set(m, k);
   }
   const prevNode = path[k - 1],
     currNode = path[k];

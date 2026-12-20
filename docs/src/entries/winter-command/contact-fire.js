@@ -328,8 +328,9 @@ function shoot(op, job, field) {
   if (smokeBetween(from, goal, field)) return;
   const stop = obstruction(from, goal, field, suppressive ? 0.65 : 0.19);
   const to = stop ?? goal;
-  if (op.storm && !suppressive && friendlyInWay(op, t, from, to, at, field)) {
-    t.m.maskedAt = at;
+  // Suppressive bursts must not pass through friendly troops either.
+  if (op.storm && friendlyInWay(op, t, from, to, at, field)) {
+    if (!suppressive) t.m.maskedAt = at;
     return;
   }
   const flight = 0.028 + hypot(...to.map((p, j) => p - from[j])) / 740;

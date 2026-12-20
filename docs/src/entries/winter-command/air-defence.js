@@ -9,6 +9,7 @@ import { locate } from "./positions.js";
 const { hypot, round } = Math;
 export const radarRange = 1490,
   missileRange = 1100,
+  killRange = 785,
   jamRange = 495;
 const distance = (a, b) => hypot(a.x - b.x, a.z - b.z);
 const deployed = (g) => g.to && g.strength && g.members && !g.back;
@@ -125,7 +126,13 @@ export function defendAirspace(op) {
     }
     const b = radar.find(({ source, p, radar }) => {
       if (source.aaReady > now) return false;
-      if (radar) return detected && distance(target, p) <= (hostile ? missileRange : 650);
+      if (radar) {
+        const d = distance(target, p);
+        if (!detected || d > (hostile ? missileRange : 650)) return false;
+        // A fast jet crosses the outer missile ring in a few seconds. Hold fire
+        // until it is close enough to bring down, unless it would release first.
+        return !(hostile && job.kind === "air" && d >= killRange && eta - 1 > fallTime + 1);
+      }
       return job.kind === "heli" && distance(target, p) <= 235;
     });
     if (!b) continue;
@@ -133,7 +140,7 @@ export function defendAirspace(op) {
     b.source.aaReady = now + (b.radar ? 32 : 46);
     if (b.crew != null) b.source.members[b.crew].aaLaunch = { at: now, x: end.x, z: end.z, y: end.y };
     job.interceptAt = now + 1;
-    job.direct = job.kind !== "scout" && distance(target, b.p) < (b.radar ? 785 : 160);
+    job.direct = job.kind !== "scout" && distance(target, b.p) < (b.radar ? killRange : 160);
     c.intercepts.push({
       at: now,
       x: b.p.x,

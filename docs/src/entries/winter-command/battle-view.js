@@ -67,6 +67,12 @@ export function battleView(op, cam) {
       ? e.armour?.filter((p) => friendly(p) || knownTarget(cam, p) || knownWreck.has(4 * p.group + p.car))
       : [];
     if (mark && armour?.length) mark.metal = true;
+    if (!visible) {
+      // Our own strike lands in fog: show the blast, never the damage it did.
+      const { hits, ...blind } = e;
+      view.impacts.push({ ...blind, armour: [] });
+      continue;
+    }
     view.impacts.push({ ...e, armour });
   }
   groundFor(terrain.events).refresh();

@@ -1921,7 +1921,8 @@ test("jets and scouts keep their position on abort and leave the battlefield bef
     assert.ok(op.command("abort", "G5", kind));
     assert.deepEqual(pick(now), before);
     const next = pick(now + 0.05);
-    assert.ok(Math.hypot(next.x - before.x, next.z - before.z) < 5);
+    // No jump on abort: at most one 0.05 s step of a ~190 m/s jet.
+    assert.ok(Math.hypot(next.x - before.x, next.z - before.z) < 12);
     const job = op.storm.exits.find((j) => j.kind === kind);
     assert.ok(job);
     op.advance(26);

@@ -88,7 +88,8 @@ export function movement(op) {
         const busy = [];
         for (let j = 0; j < locCache.length; j++) {
           if (j === i) continue;
-          const a = locCache[j];
+          // Members already handled this tick may have new paths.
+          const a = j < i ? locate(g, j, now) : locCache[j];
           if (a && a.settled) {
             const dx = old.x - a.x,
               dz = old.z - a.z;

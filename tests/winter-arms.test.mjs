@@ -87,8 +87,13 @@ for (const kind of ["air", "heli"]) {
     const picture = battleView(op, cam);
     assert.equal(picture.incoming, null);
     assert.equal(picture.combined.airTracks[0].kind, kind);
+    // A fast jet is still outside the kill zone when first tracked: the battery holds fire.
+    while (!op.combined.intercepts.length && op.time < j.at) {
+      op.time++;
+      defendAirspace(op);
+    }
     const shot = op.combined.intercepts[0],
-      hit = flights(op, 351, [j])[0];
+      hit = flights(op, shot.at + 1, [j])[0];
     assert.deepEqual([shot.tx, shot.ty, shot.tz], [hit.x, hit.y, hit.z]);
     assert.ok(radar.aaReady > op.time);
     op.time++;
@@ -126,7 +131,8 @@ for (const kind of ["air", "heli"]) {
 
 test("outer radar coverage gives warning, not a kill or cancellation after release", () => {
   const { op, radar } = lane();
-  raid(op, "air", 2300, 670, 7);
+  // Inside the radar ring, outside missile range, still before release.
+  raid(op, "air", 2600, 670, 5);
   defendAirspace(op);
   assert.equal(op.combined.airTracks.length, 1);
   assert.equal(op.combined.intercepts.length, 0);
@@ -151,7 +157,8 @@ test("EW degrades aim, protects a friendly flight and fails with its emitter", (
   const x = j.points[0].x;
   op.storm.sites.push({ x: 2650, z: 780, key: "F2", destroyed: null });
   assert.ok(op.command("air", "F2", { x: 2620, z: 780 }));
-  op.air.at = op.time + 9;
+  // Fast jets reach the site's 650 m ring about four seconds before release.
+  op.air.at = op.time + 5;
   defendAirspace(op);
   assert.equal(j.disrupted, true);
   assert.notEqual(j.points[0].x, x);

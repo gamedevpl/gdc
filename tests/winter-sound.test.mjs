@@ -107,7 +107,8 @@ test("blind fire gives the battery an audio mark without exposing damage or hidd
   assert.equal(view.reports.length, 1);
   assert.deepEqual(view.reports[0].points, points);
   assert.ok(!("hits" in view.reports[0]) && !("armour" in view.reports[0]));
-  assert.equal(view.impacts.length, 0);
+  // Our own recent rounds stay visible as blasts, without hits, armour or the enemy strike.
+  assert.ok(view.impacts.every((e) => e.source === "shell" && !("hits" in e) && !e.armour.length));
   assert.equal(view.terrainImpacts.length, 0);
   assert.ok(!view.reports[0].metal);
   cam.sight.sees = () => true;
