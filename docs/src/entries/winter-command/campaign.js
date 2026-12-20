@@ -17,8 +17,8 @@ export const STAGES = [
     shortEn: "STAGE 1/3 · F2",
     goalPl: "Zdobądź pierwszy sektor F2 i utrzymaj go przez 15 s.",
     goalEn: "Capture the first sector F2 and hold it for 15 s.",
-    ctxPl: "Dwa plutony BTR + czołgi walczą o północne okopy F2. Zmiękcz wroga rakietami i pchnij piechotę do szturmu.",
-    ctxEn: "Two APC platoons + tanks clash over the northern F2 trenches. Soften red cover with rockets and push infantry in.",
+    ctxPl: "Ostrzelaj zachodni okop rakietami i wydaj rozkaz szturmu. Za pierwszymi dwoma plutonami jedzie trzeci.",
+    ctxEn: "Hit the western trench with rockets and order an assault. A third platoon follows the first two.",
     winPl: "ETAP 1 ZALICZONY — F2 ZDOBYTE",
     winEn: "STAGE 1 CLEARED — F2 CAPTURED",
   },
@@ -34,8 +34,8 @@ export const STAGES = [
     shortEn: "STAGE 2/3 · F2+G5",
     goalPl: "Utrzymaj F2 oraz zdobądź węzeł G5 (utrzymaj oba 20 s).",
     goalEn: "Hold F2 and capture village crossroads G5 (hold 20 s).",
-    ctxPl: "F2 w naszych rękach — wróg kontratakuje pancernie na wioskę G5. Użyj czołgów, śmigłowców i FLIR przez dym.",
-    ctxEn: "F2 is yours — red armour counterattacks village G5. Coordinate tanks, gunships and FLIR through smoke.",
+    ctxPl: "Bronimy F2. Kolumna zbliża się do G5 od wschodu. Wykryj obrońców na zachodzie wioski w termowizji, wezwij wsparcie i szturmuj.",
+    ctxEn: "We hold F2. Our column is approaching G5 from the east. Locate defenders on the west side with FLIR, call in support and assault.",
     winPl: "ETAP 2 ZALICZONY — WĘZEŁ G5 OPANOWANY",
     winEn: "STAGE 2 CLEARED — G5 SECURED",
   },
@@ -155,6 +155,7 @@ export function saveProgress(progress, storage = null) {
 }
 
 export function recordStageWin(progress, stageId, elapsedSec, storage = null) {
+  if (!stageConfig(stageId) || stageId > progress.unlockedStage) return progress;
   const next = {
     ...progress,
     completedStages: [...new Set([...(progress.completedStages ?? []), stageId])].sort(),
@@ -211,7 +212,7 @@ export function loadAutosave(storage = null) {
       data.version !== 1 ||
       ![1, 2, 3].includes(data.stage) ||
       !Number.isFinite(data.time) ||
-      data.time < 345 ||
+      data.time < 345 || data.time > 900 ||
       !Array.isArray(data.actions)
     )
       return null;

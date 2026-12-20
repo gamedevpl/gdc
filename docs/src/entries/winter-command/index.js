@@ -1,3 +1,4 @@
+import { coachStrike } from "./coach.js";
 import { arrivalPlanner } from "./arrival-planner.js";
 import { playTo, restore, simulate } from "./replay.js";
 import { fieldOrders } from "./theatre.js";
@@ -71,12 +72,10 @@ export function createEntry(gl, host) {
       selected: op.selected,
       actions: op.combined.actions.slice(),
       camera: {
-        x: Math.round(drone.x * 10) / 10,
-        z: Math.round(drone.z * 10) / 10,
-        span: Math.round(drone.span * 10) / 10,
-        yaw: Math.round(drone.yaw * 1000) / 1000,
-        optic: state.optics?.mode ?? "drone",
-        thermal: !!drone.thermal,
+        ...drone.snapshot(),
+        optic: state.optics.mode,
+        source: state.optics.sourceId,
+        palette: state.optics.thermalPalette,
       },
     });
     if (saved) {
@@ -98,6 +97,7 @@ export function createEntry(gl, host) {
     worker?.terminate();
     worker = null;
     state.pendingReplay = false;
+    state.pendingResume = false;
     state.replay = null;
   }
   function replay(until) {
@@ -223,13 +223,8 @@ export function createEntry(gl, host) {
       state.coach = null;
       return;
     }
-    const fired = Boolean(op.shell || op.rockets || op.air || op.heli || op.fpv || op.impacts.some((e) => e.time >= 345));
-    const assaulting = op.orders.F2?.stance === "push" || keys.some((k) => k !== "G5" && op.orders[k].stance === "push");
-    if (c.step === 0) {
-      if (fired) c.step = assaulting ? 2 : 1;
-      else if (assaulting) c.step = 2;
-    } else if (c.step === 1) {
-      if (assaulting) c.step = 2;
+    if (c.step === 1) {
+      if (op.orders.F2.stance === "push") c.step = 2;
     } else if (c.step === 2) {
       if (overview(drone)) {
         c.step = 3;
@@ -251,60 +246,70 @@ export function createEntry(gl, host) {
   }
   function resumeSaved() {
     const save = loadAutosave();
-    if (!save) return false;
-    try {
-      state.highlights = null;
-      state.cleanHud = false;
-      radio.reset();
+    if (!state.briefing || !save || save.stage > state.progress.unlockedStage || state.pendingResume) return;
+    cancelReplay();
+    state.pendingResume = true;
+    const finish = (snapshot) => {
+      if (!state.pendingResume) return;
       cancelReplay();
-      sound.reset();
-      close();
-      const { op } = simulate(save.actions, save.time, { stage: save.stage });
-      const drone = (state.drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "low" }));
-      state.op = op;
-      state.stage = save.stage;
-      state.progress = loadProgress();
-      state.autosave = save;
-      state.optics ??= new OpticsController();
-      state.optics.reset();
-      op.rate = [1, 5, 15].includes(save.rate) ? save.rate : 1;
-      const focusKey = keys.includes(save.selected) ? save.selected : (stageConfig(save.stage)?.focus ?? "F2");
-      op.command("select", focusKey);
-      if (save.camera && Number.isFinite(save.camera.x) && Number.isFinite(save.camera.z)) {
-        const span = Math.max(60, Math.min(4400, Number(save.camera.span) || 168));
-        drone.x = save.camera.x;
-        drone.z = save.camera.z;
-        drone.span = drone.cam.dist = span;
-        if (Number.isFinite(save.camera.yaw)) drone.yaw = save.camera.yaw;
-        drone.thermal = !!save.camera.thermal;
-        drone.flight = null;
-        if (save.camera.optic && save.camera.optic !== "drone" && save.camera.optic !== "fpv") {
-          state.optics.setMode(save.camera.optic);
-        }
-      } else {
-        focusBattlefield(drone, focusKey);
+      try {
+        const { op } = restore(snapshot ?? simulate(save.actions, save.time, { stage: save.stage }));
+        if (op.finished) throw new Error("Battle already ended");
+        resumeBattle(save, op);
+      } catch {
+        // Old orders can be incompatible with a rebalanced deployment.
+        state.resumeError = true;
       }
-      state.activeCam = drone;
-      state.pipMeta = null;
-      state.briefing = false;
-      state.coach = null;
-      state.director = null;
-      time = 0;
-      lastBlast = op.impacts.length;
-      lastSavedAt = op.time;
-      lastSavedActions = op.combined?.actions.length ?? 0;
-      stageRecorded = false;
-      state.savedToastUntil = performance.now() + 2600;
-      state.rounds = 3;
-      state.weapon = "shell";
-      if (host.isPaused()) document.getElementById("pauseBtn")?.click();
-      return true;
+    };
+    try {
+      worker = createWorker();
+      worker.onmessage = (e) => finish(e.data);
+      worker.onerror = (e) => {
+        e.preventDefault();
+        finish();
+      };
+      worker.postMessage({ actions: save.actions, until: save.time, stage: save.stage });
     } catch {
-      clearAutosave();
-      state.autosave = null;
-      reset(true);
-      return false;
+      finish();
     }
+  }
+  function resumeBattle(save, op) {
+    const drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "low" });
+    drone.resize(state.drone.width, state.drone.height);
+    const restored = drone.restoreCamera(save.camera, op);
+    state.drone = drone;
+    radio.reset();
+    sound.reset();
+    close();
+    state.op = op;
+    state.stage = save.stage;
+    state.progress = loadProgress();
+    state.autosave = save;
+    state.optics ??= new OpticsController();
+    state.optics.reset();
+    op.rate = [1, 5, 15].includes(save.rate) ? save.rate : 1;
+    const focusKey = keys.includes(save.selected) ? save.selected : (stageConfig(save.stage)?.focus ?? "F2");
+    op.command("select", focusKey);
+    if (!restored) focusBattlefield(drone, focusKey);
+    else {
+      const { optic, source, palette } = save.camera;
+      if (optic !== "fpv" || op.fpv) state.optics.setMode(optic, source);
+      if ([0, 1, 2, 3].includes(palette)) state.optics.thermalPalette = palette;
+    }
+    state.activeCam = drone;
+    state.pipMeta = null;
+    state.briefing = false;
+    state.coach = null;
+    state.director = null;
+    time = 0;
+    lastBlast = op.impacts.length;
+    lastSavedAt = op.time;
+    lastSavedActions = op.combined?.actions.length ?? 0;
+    stageRecorded = false;
+    state.savedToastUntil = performance.now() + 2600;
+    state.rounds = 3;
+    state.weapon = "shell";
+    if (host.isPaused()) document.getElementById("pauseBtn")?.click();
   }
   function reset(opening = false, stageOverride = null, { clearSave = false } = {}) {
     state.highlights = null;
@@ -315,14 +320,17 @@ export function createEntry(gl, host) {
     close();
     const battle = new URLSearchParams(location.search).get("battle");
     state.progress = loadProgress();
+    state.resumeError = false;
     if (clearSave) {
       clearAutosave();
       state.autosave = null;
     } else {
       state.autosave = loadAutosave();
+      if (state.autosave?.stage > state.progress.unlockedStage) state.autosave = null;
     }
     const classicOrStorm = battle === "classic" || battle === "storm";
-    const stage = classicOrStorm ? 0 : (stageOverride ?? state.stage ?? parseUrlStage() ?? state.progress.lastStage ?? 1);
+    const requested = stageOverride ?? state.stage ?? parseUrlStage() ?? state.progress.lastStage;
+    const stage = classicOrStorm ? 0 : Math.min(requested, state.progress.unlockedStage);
     state.stage = stage;
     const focusKey = stageConfig(stage)?.focus ?? "F2";
     const op = (state.op = new Operation({
@@ -362,13 +370,14 @@ export function createEntry(gl, host) {
   function action(id, value) {
     const { op, drone } = state;
     const k = op.selected;
+    if (state.pendingResume) return;
     if (id === "resumeSave") {
       resumeSaved();
       return;
     }
     if (id === "stage-1" || id === "stage-2" || id === "stage-3") {
       const nextStage = Number(id.slice(6));
-      if (nextStage <= (state.progress?.unlockedStage ?? 1) || parseUrlStage() === nextStage) {
+      if (nextStage <= state.progress.unlockedStage) {
         if (state.progress) {
           state.progress = { ...state.progress, lastStage: nextStage };
           saveProgress(state.progress);
@@ -378,7 +387,8 @@ export function createEntry(gl, host) {
       return;
     }
     if (id === "nextStage") {
-      const nextStage = Math.min(3, (state.op?.stage || 1) + 1);
+      const nextStage = op.stage + 1;
+      if (op.phase !== "won" || nextStage > state.progress.unlockedStage) return;
       if (state.progress) {
         state.progress = { ...state.progress, lastStage: nextStage };
         saveProgress(state.progress);
@@ -396,7 +406,7 @@ export function createEntry(gl, host) {
       dismissCoach();
       return;
     }
-    if (id === "restartCoach") {
+    if (id === "restartCoach" && op.stage <= 1) {
       try {
         sessionStorage.removeItem("wc-coach-done");
       } catch {}
@@ -412,7 +422,8 @@ export function createEntry(gl, host) {
       const step = state.coach?.step;
       const focusKey = stageConfig(op.stage)?.focus ?? "F2";
       if (step === 0) {
-        if (overview(drone)) {
+        if (state.optics.mode !== "drone") state.optics.setMode("drone");
+        if (op.selected !== focusKey || drone.span > 520) {
           op.command("select", focusKey);
           focusBattlefield(drone, focusKey);
         }
@@ -428,7 +439,8 @@ export function createEntry(gl, host) {
       }
       return;
     }
-    if (state.briefing && !["lang", "catalog", "sound"].includes(id)) {
+    if (state.briefing && !["lang", "catalog", "sound", "help"].includes(id)) {
+      if (state.help) return close();
       state.briefing = false;
       const run = id === "start" || id === "startMap" || id === "pause";
       if (host.isPaused() === run) document.getElementById("pauseBtn")?.click();
@@ -744,8 +756,10 @@ export function createEntry(gl, host) {
           (lm && op.time < lm.until && Math.hypot(x - lm.x, z - lm.z) < 38) ||
             (drone.laserActive && Math.hypot(x - drone.x, z - drone.z) < 165),
         );
-        if (op.command(state.weapon === "shell" ? "artillery" : state.weapon, k, { x, z, rounds: state.rounds, laser }))
+        if (op.command(state.weapon === "shell" ? "artillery" : state.weapon, k, { x, z, rounds: state.rounds, laser })) {
+          coachStrike(state, state.target);
           close();
+        }
       }
       return;
     }
@@ -833,7 +847,6 @@ export function createEntry(gl, host) {
     );
     sound.sync(state.briefing || host.isPaused() || op.finished);
     const activeCam = (state.activeCam = perspCam ?? drone);
-    recorder?.tick();
     radio.sync(op, drone, now, (rate) => sound.pingRadio(rate));
     state.radioLines = radio.active(now, lang);
     state.rec = recorder ? { active: recorder.active, elapsed: recorder.elapsed, supported: recorder.supported, saved: now - recorder.savedAt < 2600 } : null;
@@ -876,6 +889,9 @@ export function createEntry(gl, host) {
       signal: activeCam.signal ?? 1,
       persp: !!activeCam.persp,
     });
+    // Copy before returning control to the browser. Both swap chains
+    // may discard their drawing buffers after presentation.
+    recorder?.tick(wgpuOptics?.output ?? gl.canvas);
     sound.airborne(
       activeCam.view,
       frame.engines,
@@ -909,7 +925,7 @@ export function createEntry(gl, host) {
     if (controller) return;
     world = aerial(gl);
     wgpuOptics = createWebGpuOptics(gl.canvas);
-    recorder = new ClipRecorder(gl.canvas, 15);
+    recorder = new ClipRecorder(gl.canvas, host.audio, 15);
     hud = mountHud(host, action);
     if (!document.getElementById("winter-style")) {
       const hudEl = document.getElementById("winter");

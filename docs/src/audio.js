@@ -484,6 +484,19 @@ export function createAudioEngine() {
     isUnlocked: () => unlocked,
     getContext: () => ctx,
     getSfxBus: () => sfxBus,
+    // Tap the same stereo mix as the speakers, including mute and limiter.
+    captureMix() {
+      if (!ensureContext() || !ctx.createMediaStreamDestination) return null;
+      const output = ctx.createMediaStreamDestination();
+      master.connect(output);
+      return {
+        stream: output.stream,
+        disconnect() {
+          master.disconnect(output);
+          for (const track of output.stream.getTracks()) track.stop();
+        },
+      };
+    },
     getSfxOn: () => sfxOn,
     getMusicOn: () => musicOn,
     getSampleStats: () => ({

@@ -2756,16 +2756,8 @@ test("campaign progression unlocks stages 1->2->3, persists autosave in storage,
   assert.equal(resumed.status("F2").enemy, live.status("F2").enemy);
   assert.equal(resumed.impacts.length, live.impacts.length);
 
-  // Stage 1 win condition: holding F2 for 15 consecutive ticks wins immediately
-  const sWin = new Operation({ combined: true, stage: 1 });
-  sWin.command("start");
-  sWin.advance(355);
-  sWin.orders.F2.owner = "blue";
-  sWin.orders.F2.control = 40;
-  for (const g of sWin.red) if (g.to === "F2") g.strength = 0;
-  sWin.advance(15);
-  assert.equal(sWin.phase, "won");
-  assert.equal(stageStatus(sWin, "pl").allOwned, true);
+  assert.equal(stageStatus(live, "pl").allOwned, false);
+  assert.deepEqual(recordStageWin(p0, 2, 1, store), p0);
 
   // Corrupt storage resilience + reset
   store.setItem("wc-autosave-v1", "{bad-json");

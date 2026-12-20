@@ -1,3 +1,4 @@
+import { aimPoint } from "./coach.js";
 import { feedPins, tune } from "./observers.js";
 import { manual } from "./director.js";
 import { onMap } from "./battery.js";
@@ -25,7 +26,7 @@ export function gestures(canvas, state, host, dispatch, signal) {
   }
   function look(x, y) {
     const p = camOf().ground(...ndc(x, y));
-    return p && onMap(p) ? p : null;
+    return p && onMap(p) ? aimPoint(state, p) : null;
   }
   function tap(x, y) {
     const { drone, op, optics } = state;

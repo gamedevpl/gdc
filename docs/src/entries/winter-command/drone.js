@@ -61,6 +61,56 @@ export class Drone {
     this.returnFlight = null;
     this.home(true);
   }
+  // Airframes and observation history depend on player camera movement,
+  // so replaying battlefield orders alone cannot reconstruct them.
+  snapshot() {
+    return {
+      x: this.x, z: this.z, yaw: this.yaw, span: this.span, dist: this.cam.dist,
+      basePitch: this.basePitch, trim: this.trim, thermal: !!this.thermal,
+      altitudeMode: this.altitudeMode, lift: this.lift, escape: this.escape,
+      previousEscape: this.previousEscape, exposure: this.exposure, serial: this.serial,
+      channel: this.channel, offline: this.offline, ewStrength: this.ewStrength,
+      fleet: this.fleet?.map((u) => ({ ...u })), activeDrone: this.activeDrone,
+      laserMark: this.laserMark, returnFlight: this.returnFlight, flight: this.flight,
+      follow: this.follow && { side: this.follow.side, id: this.follow.id },
+      feeds: [...(this.feeds ?? [])], views: [...(this.views ?? [])], reports: [...(this.reports ?? [])],
+    };
+  }
+  restoreCamera(saved, op) {
+    if (!saved || !Number.isFinite(saved.x) || !Number.isFinite(saved.z)) return false;
+    this.cancel();
+    this.x = saved.x;
+    this.z = saved.z;
+    this.constrain();
+    this.span = clamp(Number(saved.span) || 168, 9, this.wide);
+    this.cam.dist = clamp(Number(saved.dist) || this.span, 9, this.wide);
+    this.thermal = !!saved.thermal;
+    this.setAltitudeMode(saved.altitudeMode);
+    for (const key of ["yaw", "basePitch", "trim", "lift", "escape", "previousEscape", "exposure",
+      "serial", "offline", "ewStrength"]) {
+      if (Number.isFinite(saved[key])) this[key] = saved[key];
+    }
+    // Older saves only stored the lens. Preserve those framing values.
+    if (!saved.fleet) return true;
+    if (saved.fleet.length !== this.fleet?.length || !Number.isInteger(saved.activeDrone) ||
+        !this.fleet[saved.activeDrone]) throw new Error("Invalid drone fleet");
+    this.activeDrone = saved.activeDrone;
+    for (const [i, unit] of this.fleet.entries()) {
+      const { battery, cooldown, status } = saved.fleet[i];
+      if (!Number.isFinite(battery) || !Number.isFinite(cooldown) ||
+          !["down", "rtb", "ready", "active"].includes(status)) throw new Error("Invalid drone");
+      Object.assign(unit, { status, battery: clamp(battery, 0, 100), cooldown: max(0, cooldown) });
+    }
+    this.channel = saved.channel;
+    this.feeds = new Map(saved.feeds);
+    this.views = new Map(saved.views);
+    this.reports = new Map(saved.reports);
+    this.laserMark = saved.laserMark?.until > op.time ? saved.laserMark : null;
+    this.returnFlight = saved.returnFlight ?? null;
+    this.flight = saved.flight ?? null;
+    if (saved.follow) this.follow = op.forces.find((g) => g.side === saved.follow.side && g.id === saved.follow.id);
+    return true;
+  }
   get currentUnit() {
     return this.fleet ? this.fleet[this.activeDrone] : null;
   }
@@ -110,6 +160,7 @@ export class Drone {
     return (
       !this.offline &&
       !this.inbound &&
+      (!this.fleet || this.currentUnit.status === "active") &&
       this.span < 420 &&
       this.altitudeMode === "low" &&
       this.altitude < safeAltitude &&
@@ -480,6 +531,10 @@ export class Drone {
           }
         }
       }
+    }
+    if (this.fleet && !this.inbound && this.currentUnit.status !== "active") {
+      if (this.currentUnit.status === "ready") this.currentUnit.status = "active";
+      else this.swapDrone();
     }
     if ((op.combined && this.flight) || this.offline || this.channel === "ISR" || this.channel === "MAP") return;
     if (this.returnFlight) {

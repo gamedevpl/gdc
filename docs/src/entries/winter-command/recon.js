@@ -1,3 +1,4 @@
+import { guidingRockets, lockRadius, trenchMark } from "./coach.js";
 import { confirmedLock } from "./intelligence.js";
 import { convoyPoint, sectors } from "./routes.js";
 import { smoothstep } from "./gl-utils.js";
@@ -483,8 +484,7 @@ function coachPins(c, state, groups, time, lang) {
   const { op, drone: cam, coach, briefing } = state;
   if (briefing || !coach || coach.step > 0 || overview(cam) || op.selected !== "F2" || cam.span > 520) return;
   const pl = lang === "pl";
-  const trenchPt = [sectors.F2.at[0] - 24, sectors.F2.at[1] - 12];
-  const [tx, ty] = cam.screen(...trenchPt);
+  const [tx, ty] = cam.screen(...trenchMark);
   if (tx > 20 && tx < cam.width - 20 && ty > 40 && ty < cam.height - 60) {
     const pulse = 18 + 5 * sin(time * 4.5);
     c.save();
@@ -495,7 +495,12 @@ function coachPins(c, state, groups, time, lang) {
     c.lineWidth = 2;
     c.setLineDash([6, 4]);
     c.beginPath();
-    c.arc(tx, ty, pulse, 0, PI * 2);
+    if (aiming && guidingRockets(state)) {
+      for (let i = 0; i <= 48; i++) {
+        const a = i * PI / 24;
+        c.lineTo(...cam.screen(trenchMark[0] + lockRadius * cos(a), trenchMark[1] + lockRadius * sin(a)));
+      }
+    } else c.arc(tx, ty, pulse, 0, PI * 2);
     c.fill();
     c.stroke();
     c.setLineDash([]);

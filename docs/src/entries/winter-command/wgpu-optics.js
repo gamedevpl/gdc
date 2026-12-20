@@ -421,6 +421,9 @@ export function createWebGpuOptics(glCanvas) {
 
   return {
     composite,
+    get output() {
+      return state.active ? canvas : glCanvas;
+    },
     setEnabled(v) {
       state.enabled = !!v;
       if (!state.enabled && canvas) {

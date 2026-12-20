@@ -27,7 +27,7 @@
 
 [![Winter Command](./docs/thumbs/winter-command.jpg)](https://gamedevpl.github.io/gdc/winter-command/)
 
-Start at the F2 crossroads. Mark the western trench for a rocket salvo and order an assault. Watch the infantry wait for the last rocket, then fight for a foothold in the trench. Press Home to command the rest of the front. Hold five sectors in D–I at 15:00, including at least three in D–G.
+The campaign opens with a fight for the western trench in F2. Mark it for a rocket salvo, order an assault and hold F2 for 15 seconds. In the next battle, defend F2 while taking the village in G5. Hold both for 20 seconds to unlock the full front. In the finale, control five sectors in D–I at 15:00, including at least three in D–G.
 
 [Play Winter Command](https://gamedevpl.github.io/gdc/winter-command/) · [Controls and simulation notes](./docs/src/entries/winter-command/)
 

@@ -70,7 +70,7 @@ export class Operation {
     this.sequence = 0;
     this.fraction = 0;
     this.phase = "planning";
-    this.selected = stage === 1 ? "F2" : "G5";
+    this.selected = stageConfig(stage)?.focus ?? "G5";
     this.rate = 5;
     this.ammo = stage > 0 ? stock + 12 : stock;
     this.cooldown = { air: 0, scout: 0 };
@@ -128,6 +128,8 @@ export class Operation {
       this.assign("F2", "tank");
       for (const k of ["F2", "F2", "E7", "G5", "F6", "G5"]) this.enemy(k);
       this.enemy("F2", "tank");
+      // A fresh platoon follows the assault instead of stacking on the first ramp.
+      this.assign("F2", "line", 44);
     } else if (stage === 2) {
       // Stage 2 (Crossroads G5): blue holds F2 strongly and drives heavy armour & infantry into village G5.
       for (const k of ["F2", "F2", "G5", "G5", "H3", "G8"]) this.assign(k, "line");
@@ -135,10 +137,17 @@ export class Operation {
       this.assign("G5", "support");
       this.assign("G5", "tank");
       this.assign("F2", "tank");
-      for (const k of ["G5", "G5", "E7", "F6", "F2", "G5"]) this.enemy(k);
+      for (const k of ["G5", "G5", "E7", "F6", "F2", "E8"]) this.enemy(k);
       this.enemy("G5", "support");
       this.enemy("G5", "tank");
       this.enemy("F2", "tank");
+      // During pre-roll F2's garrison arrives first. Red digs in at G5
+      // before the assault column reaches the village from the east.
+      for (const g of this.blue) {
+        if (g.to === "F2") g.position = 1200;
+        if (g.to === "G5") g.wait = 98;
+      }
+      this.assign("G5", "line", 128);
     } else if (stage === 3) {
       // Stage 3 (Full Front D-I): maximum combined-arms intensity across the whole 6 km front.
       for (const k of ["F2", "F2", "H3", "G5", "G5", "G8", "F6"]) this.assign(k, "line");
@@ -239,11 +248,12 @@ export class Operation {
     g.boarding = 0;
     if (g.departing) g.drive = { at: 0, to: key, frames: g.departing.map((p) => [p]) };
   }
-  assign(key, role) {
+  assign(key, role, earliestDeparture = 0) {
     if (!this.canArrive(key)) return false;
     const unit = this.available.filter((g) => g.role === role).sort((a, b) => b.strength - a.strength)[0];
     if (!unit) return false;
     this.deploy(unit, key);
+    unit.wait = Math.max(unit.wait, earliestDeparture - this.time);
     if (this.running) dispatch(this, [unit], null, key);
     unit.committed = unit.strength;
     unit.arrived = null;
@@ -736,10 +746,13 @@ export class Operation {
     armourFire(this);
     movement(this);
     if (this.combined) recordTick(this);
-    const sCfg = this.stage > 0 ? stageConfig(this.stage) : null;
-    if (sCfg?.required && this.time >= 355) {
+    this.checkObjectives();
+  }
+  checkObjectives() {
+    const sCfg = stageConfig(this.stage);
+    if (sCfg?.required && this.time > 345) {
       const held = sCfg.required.every((k) => this.orders[k]?.owner === "blue");
-      this.stageHold = held ? this.stageHold + 1 : Math.max(0, this.stageHold - 1);
+      this.stageHold = held ? this.stageHold + 1 : 0;
       if (this.stageHold >= sCfg.holdNeed) {
         this.fraction = 0;
         this.phase = "won";
@@ -748,13 +761,8 @@ export class Operation {
     }
     if (this.time >= duration) {
       this.fraction = 0;
-      this.phase = sCfg?.required
-        ? sCfg.required.every((k) => this.orders[k]?.owner === "blue")
-          ? "won"
-          : "lost"
-        : this.owned >= goal && this.advanced >= 3
-          ? "won"
-          : "lost";
+      // A last-second capture still needs the full, uninterrupted hold.
+      this.phase = !sCfg?.required && this.owned >= goal && this.advanced >= 3 ? "won" : "lost";
     }
   }
   fight(key) {

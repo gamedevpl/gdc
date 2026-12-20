@@ -167,84 +167,101 @@ export class RadioChatter {
   }
 }
 
-// In-browser WebM clip recorder (up to 15 s) capturing the live 3D canvas.
+// A stable video track lets a single clip span changes of optics backend
+// and resolution. Allocate the copy surface only for the duration of REC.
 export class ClipRecorder {
-  constructor(canvas, maxSeconds = 15) {
+  constructor(canvas, audio, maxSeconds = 15) {
     this.canvas = canvas;
+    this.audio = audio;
     this.maxSeconds = maxSeconds;
-    this.recorder = null;
-    this.chunks = [];
-    this.startedAt = 0;
-    this.savedAt = 0;
+    this.session = null;
+    this.savedAt = -Infinity;
     this.supported = typeof MediaRecorder !== "undefined" && typeof canvas?.captureStream === "function";
   }
 
   get active() {
-    return this.recorder?.state === "recording";
+    return this.session?.rec.state === "recording";
   }
 
   get elapsed() {
-    return this.active ? (performance.now() - this.startedAt) / 1000 : 0;
+    return this.active ? (performance.now() - this.session.start) / 1000 : 0;
   }
 
   toggle() {
-    if (this.active) {
-      this.stop();
-      return false;
-    }
-    return this.start();
+    if (this.active) this.stop();
+    else this.start();
   }
 
   start() {
-    if (!this.supported || this.active) return false;
+    if (!this.supported || this.session) return false;
+    const surface = document.createElement("canvas");
+    surface.width = this.canvas.width;
+    surface.height = this.canvas.height;
+    const ctx = surface.getContext("2d", { alpha: false });
+    if (!ctx) return false;
+    let stream, mix, timer;
+    const release = () => {
+      clearTimeout(timer);
+      for (const track of stream?.getVideoTracks() ?? []) track.stop();
+      mix?.disconnect();
+      surface.width = surface.height = 0;
+      this.session = null;
+    };
     try {
-      const stream = this.canvas.captureStream(30);
-      const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"].find((t) =>
-        MediaRecorder.isTypeSupported(t),
-      );
-      this.chunks = [];
-      const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000 } : undefined);
-      rec.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) this.chunks.push(e.data);
+      stream = surface.captureStream(30);
+      mix = this.audio.captureMix();
+      for (const track of mix?.stream.getAudioTracks() ?? []) stream.addTrack(track);
+      const codecs = mix ? ["vp9,opus", "vp8,opus"] : ["vp9", "vp8"];
+      const mimeType = [...codecs.map((c) => "video/webm;codecs=" + c), "video/webm", "video/mp4"]
+        .find((type) => MediaRecorder.isTypeSupported(type));
+      const rec = new MediaRecorder(stream, { ...(mimeType && { mimeType }), videoBitsPerSecond: 6_000_000 });
+      const chunks = [];
+      rec.ondataavailable = (event) => {
+        if (event.data.size) chunks.push(event.data);
       };
       rec.onstop = () => {
-        const tracks = stream.getTracks();
-        for (const t of tracks) t.stop();
-        if (!this.chunks.length) return;
-        const blob = new Blob(this.chunks, { type: mime || "video/webm" });
+        release();
+        if (!chunks.length) return;
+        const blob = new Blob(chunks, { type: chunks[0].type || rec.mimeType });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `winter-command-${new Date().toISOString().slice(11, 19).replace(/:/g, "")}.webm`;
+        const extension = blob.type.startsWith("video/mp4") ? "mp4" : "webm";
+        a.download = "winter-command-" + new Date().toISOString().slice(11, 19).replace(/:/g, "") + "." + extension;
         document.body.append(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
         this.savedAt = performance.now();
-        this.chunks = [];
       };
       rec.start(250);
-      this.recorder = rec;
-      this.startedAt = performance.now();
+      this.session = { rec, ctx, start: performance.now(), nextFrame: 0 };
+      timer = setTimeout(() => this.stop(), this.maxSeconds * 1000);
       return true;
     } catch {
-      this.recorder = null;
+      release();
       return false;
     }
   }
 
-  tick() {
-    if (this.active && this.elapsed >= this.maxSeconds) this.stop();
+  tick(source) {
+    if (!this.active) return;
+    const now = performance.now();
+    const { ctx, nextFrame } = this.session;
+    if (now < nextFrame) return;
+    const { width, height } = ctx.canvas;
+    const scale = Math.min(width / source.width, height / source.height);
+    const w = source.width * scale, h = source.height * scale;
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(source, (width - w) / 2, (height - h) / 2, w, h);
+    this.session.nextFrame = Math.max(now, nextFrame + 1000 / 30);
   }
 
   stop() {
-    try {
-      if (this.recorder && this.recorder.state !== "inactive") this.recorder.stop();
-    } catch {}
+    if (this.active) this.session.rec.stop();
   }
 
   dispose() {
     this.stop();
-    this.recorder = null;
   }
 }

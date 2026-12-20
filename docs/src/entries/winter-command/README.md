@@ -4,11 +4,19 @@
 
 ![Winter Front through the reconnaissance drone](../../../thumbs/winter-command.jpg)
 
-**Hold five sectors in D–I at 15:00, including at least three in D–G.** The 12 × 9 grid covers six by four kilometres. All 108 sectors take orders. The 54 in columns D through I count toward the objective. Occupation requires dismounted infantry. The central **Start** button, Enter, P or Space launches the action at 05:45 on the F2 ramp. Use **Plan while paused** to mark a target and order an assault before anyone moves. Press P or Space to resume. The camera follows the dismount, then an escort helicopter attacking the far side of the road. Move the camera at any time to take over. Reset for the first convoys at 00:00.
+**Three battles, each starting at 05:45.** Press **Start** to watch the opening or **Plan while paused** to issue orders first. P or Space toggles pause. Press Home to see all 108 sectors on the six by four kilometre map.
+
+| Stage | Objective | Opening move |
+| --- | --- | --- |
+| 1 · Trench | Capture F2 and hold it for 15 consecutive seconds. | Aim rockets at the marked western trench, confirm with Enter and press 2 to assault. A third platoon follows the first two. |
+| 2 · Village | Start with F2, take G5 and hold both for 20 consecutive seconds. | Cover the incoming column with a salvo on the west side of G5, then order the assault. |
+| 3 · Full front | Control at least five sectors in D–I at 15:00, including three in D–G. | Check the map and deploy reserves to gaps in the line. |
+
+Each win unlocks the next battle. In the first two stages, losing a required sector resets the hold timer. Complete the hold by 15:00. **Resume battle** restores orders, camera, drone losses, battery levels and replacement flights from this browser. Restarting clears the current battle save and keeps unlocked stages.
 
 ### Przełamanie / Breakthrough
 
-The default battle starts on the F2 ramp. Pause, mark the western trench with rockets, then order an assault. Watch the D–G counter while you move reserves on the map. A tank can suppress defenders but only infantry hold a sector. The red force probes one approach, attacks another and chooses where to commit its reserve as the front changes.
+During the first guided rocket strike, tapping inside the marked 18 m radius locks the salvo to the trench. Outside the circle and after the tutorial strike, the mark stays where you put it. A tank can suppress defenders but only infantry hold a sector. The red force probes one approach, attacks another and chooses where to commit its reserve as the front changes.
 
 Open reserves with **3** or the truck icon. The upper row sends one tank or a repair truck from headquarters, lays a smoke screen, fortifies a position or jams an incoming air attack. The truck carries up to six replacement shells, repairs surviving hulls in its sector and can winch a disabled vehicle over a short clear stretch. A disabled convoy can dismount early. A support platoon can intercept aircraft. Enemy batteries can interrupt FPV and scout missions.
 
@@ -22,7 +30,9 @@ In **G5**, zoom in on the western farmhouse to see the firing positions. The roo
 
 At the end, the graph tracks sectors held in D–I and the subset in D–G. Casualty and wreck counts cover both sides. Replay the orders from the opening or just the final minute. The camera remains free. The replay stays in memory until reset. It records player commands, so camera motion and frame timing can differ.
 
-Use `?battle=storm` for Burza or `?battle=classic` for the original scenario. For headless simulation use `new Operation({ combined: true })`, `new Operation({ storm: true })` or `new Operation()` respectively. The simulation uses one-second decisions and continuous movement and shot times. A module worker predicts dismount routes and reconstructs replays. The live simulation computes missing or invalidated routes itself. Run `node --test tests/winter-command.test.mjs` from the repository root.
+**REC** saves up to 15 seconds of the camera view with the game’s stereo mix on supported browsers. It includes thermal optics on WebGPU and WebGL2 and leaves out the command panel. Unmute the game before recording to hear the action.
+
+Use `?battle=storm` for Burza or `?battle=classic` for the original scenario. For headless campaign tests use `new Operation({ stage: 1 })` with stage 1, 2 or 3. Use `new Operation({ storm: true })` for Burza and `new Operation()` for classic. The simulation uses one-second decisions and continuous movement and shot times. A module worker predicts dismount routes and reconstructs replays. The live simulation computes missing or invalidated routes itself. Run `node --test tests/winter-command.test.mjs tests/winter-campaign.test.mjs` from the repository root.
 
 ### Burza
 
@@ -66,7 +76,7 @@ Both sides can fire three-round mortar missions from deployed pairs. Escorts can
 - Below 135 m the drone automatically climbs away from hostile fire. The camera keeps the same target in frame and looks down from a shallower angle. The amber readout shows the lens magnification. Crossfire can bring it down before it climbs clear. The next drone streams immediately from headquarters and flies back to your last view. You can still issue ground orders and mark targets during the return.
 - P or Space pauses the clock. You can still move the camera and issue orders. Cycle 1×, 5× and 15× beside the clock. R restarts and M toggles sound. The question mark opens the guide.
 
-### Break through at F2
+### Break through at F2 in Burza
 
 Choose **Plan while paused** at 05:45. Press F, let the view settle and choose six shells. Mark the western trench beside the road, confirm with Enter and press 2. Resume. The report counts down to the last impact. Tap it to inspect the action. Tap a second report to jump to a counterattack, a threatened sector or an approaching column spotted by your troops or drone. Use Home to check the rest of the front.
 

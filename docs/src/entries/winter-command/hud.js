@@ -69,7 +69,7 @@ const words = {
     "Bitwa trwa od 05:45 (utrzymujesz 3/5 sektorów). Pierwszy cel: przełamanie okopu w F2.",
     "Battle already underway at 05:45 (you hold 3/5 sectors). First goal: break through Sector F2.",
   ],
-  stepShell: ["Ostrzelaj okop", "Shell trench"],
+  stepShell: ["Wezwij wsparcie", "Fire support"],
   stepAssault: ["Szturm piechoty", "Order assault"],
   stepMap: ["Dowódź frontem", "Command front"],
   director: ["Auto-kamera śledzi akcję · C", "Auto-camera follows action · C"],
@@ -106,6 +106,7 @@ const words = {
   retreat: ["Odwrót", "Falling back"],
   secure: ["Przejmowanie sektora", "Capturing sector"],
   secured: ["Sektor utrzymany", "Sector held"],
+  prepareVillage: ["Ostrzelaj zachodnią część G5 (F) → Szturm (2)", "Hit the west side of G5 (F) → Assault (2)"],
   prepare: ["Ostrzelaj lewy okop (F) → potem kliknij Szturm (2)", "Shell the red trench (F) → then tap Assault (2)"],
   cancel: ["Anuluj ostatni rozkaz · Z", "Cancel last order · Z"],
   "abort-shell": ["Przerwij ostrzał", "Cancel barrage"],
@@ -196,12 +197,12 @@ const words = {
   // Guided 3-step live coach strings
   c1Title: ["Krok 1/3 · Osłab czerwony okop", "Step 1/3 · Soften the red trench"],
   c1Body: [
-    "Kliknij Rakiety lub Artylerię na dole (F), wskaż czerwony okop po lewej i kliknij OGNIA.",
-    "Tap Rockets or Artillery below (F), click the red trench on the left, then tap FIRE.",
+    "Wybierz rakiety, wskaż zaznaczony okop w F2 i kliknij OGNIA.",
+    "Choose rockets, tap the marked trench in F2, then tap FIRE.",
   ],
   c1Aim: [
-    "Kliknij pulsujący czerwony okop po lewej stronie drogi, aby ustawić cel.",
-    "Click the pulsing red trench on the left side of the road to place the target.",
+    "Kliknij w zaznaczony obszar w F2. Rakiety namierzą środek okopu.",
+    "Tap inside the marked area in F2. Rockets lock onto the center of the trench.",
   ],
   c1Fire: [
     "Cel gotowy! Kliknij pomarańczowe OGNIA (Enter), aby odpalić salwę.",
@@ -217,11 +218,14 @@ const words = {
     "Tap Assault (2). Blue infantry waits safely for your shells to land, then storms the trench.",
   ],
   c2Btn: ["Szturm F2", "Assault F2"],
+  c1Manual: ["Wskaż cel w okolicy okopu F2.", "Pick a target near the F2 trench."],
+  restoring: ["Odtwarzam bitwę…", "Restoring battle…"],
+  resumeError: ["Zapis niezgodny z tą wersją", "Save incompatible with this version"],
 
   c3Title: ["Krok 3/3 · Zobacz cały front 6×4 km", "Step 3/3 · Open the full 6×4 km map"],
   c3Body: [
-    "Kliknij MAPA po prawej (Home), aby zobaczyć wszystkie sektory D–I / D–G, wysyłać odwody i flankować.",
-    "Tap MAP on the right (Home) to see all D–I / D–G sectors, send reserves, and flank the enemy.",
+    "Otwórz mapę (Home). Obserwuj, jak trzeci pluton zbliża się do F2.",
+    "Open the map (Home). Watch the third platoon approach F2.",
   ],
   c3Btn: ["Otwórz mapę", "Open Map"],
 
@@ -239,8 +243,8 @@ const words = {
   guideReplay: ["Pokaż 3-krokowy samouczek", "Replay 3-step guide"],
   gSec1H: ["1. Cel i kolory na mapie", "1. Goal & Side Colors"],
   gSec1P: [
-    "Dowodzisz <b class='b'>Niebieskimi (wschód)</b> przeciwko <b class='r'>Czerwonym (zachód)</b>. Kiedy zegar dobije do <b>15:00</b>, musisz utrzymywać piechotą co najmniej <b>5 sektorów w strefie D–I</b> (złote linie), w tym <b>3 głęboko w strefie D–G</b> (miętowa linia). Czołgi i artyleria osłabiają wroga, ale <b>tylko piechota przejmuje sektor</b>.",
-    "You command <b class='b'>Blue forces (east)</b> against <b class='r'>Red (west)</b>. At <b>15:00</b>, your infantry must hold at least <b>5 sectors in the D–I zone</b> (gold lines), including <b>3 in the deep D–G zone</b> (mint line). Tanks and shells soften defenders, but <b>only infantry can capture ground</b>.",
+    "Dowodzisz <b class='b'>Niebieskimi (wschód)</b> przeciwko <b class='r'>Czerwonym (zachód)</b>. Czołgi i artyleria osłabiają wroga, ale <b>tylko piechota przejmuje sektor</b>.",
+    "You command <b class='b'>Blue forces (east)</b> against <b class='r'>Red (west)</b>. Tanks and shells soften defenders, but <b>only infantry can capture ground</b>.",
   ],
   gSec2H: ["2. Jak zdobyć broniony sektor", "2. How to Take a Contested Sector"],
   gSec2P: [
@@ -285,7 +289,7 @@ const words = {
   highlightsFull: ["Skrót bitwy", "Highlights"],
   highlightsTip: ["Auto-montaż 4 ujęć z Twojej bitwy (Kask, FLIR/FPV, OP, Dron)", "Auto-directed 4-cut highlight reel of your battle"],
   recBtn: ["● REC", "● REC"],
-  recTip: ["Nagraj klip wideo WebM (maks. 15 s)", "Record WebM video clip (max 15s)"],
+  recTip: ["Nagraj widok kamery i dźwięk gry (WebM, do 15 s)", "Record camera view and game audio (WebM, up to 15 s)"],
   recSaved: ["✓ KLIP", "✓ SAVED"],
   cleanHudBtn: ["HUD [B]", "HUD [B]"],
   cleanHudTip: ["Ukryj/pokaż interfejs pod ujęcia filmowe (B)", "Toggle clean cinema HUD (B)"],
@@ -470,7 +474,7 @@ export function mountHud(host, dispatch) {
      ? `<div class="field-kit plate" hidden>${["tank", "truck", ...fieldOrders]
          .map((k) => button(k, k, `<b></b><small class="lbl">${word(fieldMicro[k])}</small>`))
          .join("")}</div>
- <div class="debrief plate" hidden><strong></strong><svg viewBox="0 0 320 60" aria-hidden="true"><path stroke="#52787b" stroke-dasharray="3 3" d="M0 22H320"/><polyline fill="none" stroke="#83f4dc" stroke-width="2"/><polyline fill="none" stroke="#ffca72" stroke-width="2"/></svg><span></span><small></small>
+ <div class="debrief plate" role="status" hidden><strong></strong><svg viewBox="0 0 320 60" aria-hidden="true"><path stroke="#52787b" stroke-dasharray="3 3" d="M0 22H320"/><polyline fill="none" stroke="#83f4dc" stroke-width="2"/><polyline fill="none" stroke="#ffca72" stroke-width="2"/></svg><span></span><small></small>
  <div>${button("nextStage", "play", "<strong>" + word("nextStage") + "</strong>", "next-stage") + button("highlights", "play", word("highlightsFull")) + button("replay", "play", word("replay")) + button("lastMinute", "lastMinute", word("lastMinute")) + button("reset", "reset")}</div></div>
  ${button("stopReplay", "close", word("stopReplay"), "leave-replay plate")}`
      : ""
@@ -482,7 +486,7 @@ export function mountHud(host, dispatch) {
        <button type="button" class="guide-x" data-cmd="help" aria-label="${word("guideClose")}">×</button>
      </div>
      <div class="guide-grid">
-       <div><h3>${word("gSec1H")}</h3><p>${word("gSec1P")}</p></div>
+       <div><h3>${word("gSec1H")}</h3><p class="guide-goal"></p><p>${word("gSec1P")}</p></div>
        <div><h3>${word("gSec2H")}</h3><p>${word("gSec2P")}</p></div>
        <div><h3>${word("gSec3H")}</h3><p>${word("gSec3P")}</p></div>
        <div><h3>${word("gSec4H")}</h3><p>${word("gSec4P")}</p></div>
@@ -626,7 +630,8 @@ export function mountHud(host, dispatch) {
   function updateCoach(state) {
     const el = find(".coach");
     const c = state.coach;
-    const showCoach = Boolean(c && !state.briefing && !state.help && !state.op.finished && !state.replay);
+    const showCoach = Boolean(c && !state.briefing && !state.help && !state.op.finished &&
+      !state.replay && state.optics.mode === "drone" && state.mode !== "units");
     el.hidden = !showCoach;
     if (!showCoach) {
       setPulse(null);
@@ -643,7 +648,7 @@ export function mountHud(host, dispatch) {
     if (c.step === 0) {
       text(titleEl, word("c1Title"));
       if (panel === "aim") {
-        text(bodyEl, word(target ? "c1Fire" : "c1Aim"));
+        text(bodyEl, word(target ? "c1Fire" : state.weapon === "rockets" ? "c1Aim" : "c1Manual"));
         goEl.hidden = !target;
         if (target) {
           text(goEl, word("c1BtnFire"));
@@ -732,7 +737,8 @@ export function mountHud(host, dispatch) {
     }
 
     const bar = find(".toc-bar");
-    const hideToc = briefing || help || op.finished || !!state.replay || !!highlights;
+    const hideToc = briefing || help || op.finished || !!state.replay || !!highlights ||
+      (innerWidth <= 760 && (state.mode === "aim" || state.mode === "units"));
     bar.hidden = hideToc;
     const pipEl = find(".wc-pip");
     const pipReopen = find(".pip-reopen");
@@ -873,6 +879,7 @@ export function mountHud(host, dispatch) {
       root.classList.toggle("storm", !!op.storm);
       root.classList.toggle("is-aim", mode === "aim");
     }
+    const sStat = op.stage > 0 ? stageStatus(op, lang) : null;
     root.classList.toggle("before-start", state.briefing);
     root.classList.toggle("watching", !!state.replay);
     root.classList.toggle("has-debrief", !!op.combined && !!op.finished);
@@ -885,7 +892,7 @@ export function mountHud(host, dispatch) {
       if (op.finished) {
         const c = op.combined,
           stats = c.stats;
-        const sCfg = op.stage > 0 ? stageConfig(op.stage) : null;
+        const sCfg = sStat?.cfg;
         const headline = state.pendingReplay
           ? word("waitingReplay")
           : sCfg && op.phase === "won"
@@ -909,7 +916,7 @@ export function mountHud(host, dispatch) {
         text(
           debrief.querySelector("span"),
           sCfg?.required
-            ? `${lang === "pl" ? sCfg.shortPl : sCfg.shortEn}    ·    ${clock(elapsed)}    ·    D–I ${op.owned}/5`
+            ? `${sStat.text} · ${clock(elapsed)}`
             : "D–I  " + op.owned + "/5    ·    D–G  " + op.advanced + "/3",
         );
         text(
@@ -929,7 +936,7 @@ export function mountHud(host, dispatch) {
     briefingEl.hidden = !state.briefing;
     if (state.briefing) {
       const stageBar = find(".stage-bar");
-      const sCfg = op.stage > 0 ? stageConfig(op.stage) : null;
+      const sCfg = sStat?.cfg;
       if (stageBar) stageBar.hidden = !sCfg;
       if (sCfg) {
         const prog = state.progress ?? { unlockedStage: 1, completedStages: [] };
@@ -952,11 +959,13 @@ export function mountHud(host, dispatch) {
         if (resBtn) {
           const sv = state.autosave;
           resBtn.hidden = !sv;
+          resBtn.disabled = state.pendingResume || state.resumeError;
           if (sv) {
             const svLabel = pl
               ? `Wznów bitwę · Etap ${sv.stage} · ${clock(Math.floor(sv.time))}`
               : `Resume battle · Stage ${sv.stage} · ${clock(Math.floor(sv.time))}`;
-            text(resBtn.querySelector("strong"), svLabel);
+            text(resBtn.querySelector("strong"), state.pendingResume ? word("restoring") :
+              state.resumeError ? word("resumeError") : svLabel);
           }
         }
         const resetP = btn("resetProgress");
@@ -966,6 +975,7 @@ export function mountHud(host, dispatch) {
       }
     }
     find(".guide-drawer").hidden = !help;
+    btn("restartCoach").hidden = op.stage > 1 || op.finished || state.briefing;
     document.body.classList.toggle("winter-help", help);
     pressed(btn("help"), help);
     pressed(btn("director"), !!state.director);
@@ -1006,7 +1016,6 @@ export function mountHud(host, dispatch) {
     compass(state, stats);
     const wideHud = innerWidth >= 780;
     const pl = lang === "pl";
-    const sStat = op.stage > 0 ? stageStatus(op, lang) : null;
     const stagePill = find(".stage-pill");
     const beaconsEl = find(".beacons");
     if (stagePill) {
@@ -1021,7 +1030,7 @@ export function mountHud(host, dispatch) {
       savePill.hidden = state.briefing || op.finished || !(performance.now() < (state.savedToastUntil ?? 0));
     }
     if (beaconsEl) {
-      beaconsEl.hidden = !!(sStat && sStat.cfg.required);
+      beaconsEl.hidden = !!sStat;
       if (!beaconsEl.hidden) {
         text(
           beaconsEl,
@@ -1279,8 +1288,9 @@ export function mountHud(host, dispatch) {
       warn = true;
     }
     const coachActive = Boolean(state.coach && !state.briefing && !help && !op.finished && !state.replay);
-    const sCfgBanner = op.stage > 0 ? stageConfig(op.stage) : null;
+    const sCfgBanner = sStat?.cfg;
     const objectiveText = sCfgBanner ? (lang === "pl" ? sCfgBanner.goalPl : sCfgBanner.goalEn) : word("objective");
+    if (help) text(find(".guide-goal"), objectiveText);
     if (
       !message &&
       !coachActive &&
@@ -1295,7 +1305,7 @@ export function mountHud(host, dispatch) {
       !op.air &&
       selected === (sCfgBanner?.focus ?? "F2")
     ) {
-      message = op.time < 352 ? objectiveText : word("prepare");
+      message = op.time < 352 || op.stage === 3 ? objectiveText : word(op.stage === 2 ? "prepareVillage" : "prepare");
     }
     if (state.failedUntil > performance.now() && mode === "normal") {
       message = op.blocked?.time === op.time ? word("blocked") + " " + op.blocked.key : word("failed");
@@ -1314,6 +1324,7 @@ export function mountHud(host, dispatch) {
       overview(drone) &&
       !stats.line &&
       !stats.support &&
+      !sCfgBanner?.required &&
       sectors[selected].front
     ) {
       if (op.advanced < 3) message = word("more");
@@ -1340,6 +1351,7 @@ export function mountHud(host, dispatch) {
         message === objectiveText ||
         message === word("objective") ||
         message === word("prepare") ||
+        message === word("prepareVillage") ||
         message === word("more") ||
         message === word("expand") ||
         message === word("mapCompassHint"),
@@ -1347,25 +1359,12 @@ export function mountHud(host, dispatch) {
     if (drone.inbound && mode === "normal")
       message = word("lost") + " · " + clock(drone.inbound) + (op.combined ? " · Home" : "");
     if (drone.offline && mode === "normal") message = word("radio") + " " + clock(drone.offline);
-    if (op.finished) {
-      const sCfg = op.stage > 0 ? stageConfig(op.stage) : null;
-      message =
-        sCfg && op.phase === "won"
-          ? lang === "pl"
-            ? sCfg.winPl
-            : sCfg.winEn
-          : (op.phase === "won" ? word("won") : word("defeat")) +
-            " · " +
-            op.owned +
-            "/" +
-            goal +
-            " · D–G " +
-            op.advanced +
-            "/3";
+    if (op.finished && !op.combined) {
+      message = word(op.phase === "won" ? "won" : "defeat") + ` · ${op.owned}/${goal} · D–G ${op.advanced}/3`;
       warn = op.phase === "lost";
     }
     if (mode === "ping") message = word("pingHint");
-    banner.hidden = !message || !!state.replay;
+    banner.hidden = !message || !!state.replay || !!(op.combined && op.finished);
     banner.classList.toggle("warn", warn);
     banner.classList.toggle("end", op.finished);
     text(banner, message);
