@@ -96,6 +96,11 @@ export function createWinterAudio(host) {
     stepSide = 1,
     lastEye = null,
     lastClock = -Infinity,
+    lastJetPos = null,
+    lastJetClock = -Infinity,
+    lastHeliPos = null,
+    lastHeliClock = -Infinity,
+    lastJetBoom = -Infinity,
     shotSeq = 0;
   // Deterministic PRNG noise for procedural impulse responses & foley synthesis.
   function pNoise(i, seed) {
@@ -158,11 +163,28 @@ export function createWinterAudio(host) {
     }
     return buf;
   }
-  // Multi-environment procedural ConvolverNode reverb bus (Valley / Trench / Armoured BTR).
+  // Broadcast peak limiter & multi-environment ConvolverNode reverb bus (Valley / Trench / Armoured BTR).
   let reflections,
+    limiter,
     reverbEnv = "valley";
+  function outputBus() {
+    if (limiter) return limiter;
+    if (typeof ctx.createDynamicsCompressor === "function") {
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -5;
+      comp.knee.value = 8;
+      comp.ratio.value = 10;
+      comp.attack.value = 0.002;
+      comp.release.value = 0.14;
+      comp.connect(host.getSfxBus());
+      limiter = comp;
+      return limiter;
+    }
+    return host.getSfxBus();
+  }
   function returns() {
     if (reflections) return reflections.input;
+    const out = outputBus();
     const input = ctx.createBiquadFilter(),
       nodes = [input];
     input.type = "lowpass";
@@ -175,7 +197,7 @@ export function createWinterAudio(host) {
         conv.buffer = makeIR(mode);
         const wet = ctx.createGain();
         wet.gain.value = mode === "valley" ? 0.85 : 0;
-        input.connect(conv).connect(wet).connect(host.getSfxBus());
+        input.connect(conv).connect(wet).connect(out);
         envs[mode] = wet;
         nodes.push(conv, wet);
       }
@@ -189,7 +211,7 @@ export function createWinterAudio(host) {
           side = ctx.createStereoPanner();
         delay.delayTime.value = seconds;
         side.pan.value = pan;
-        input.connect(delay).connect(side).connect(host.getSfxBus());
+        input.connect(delay).connect(side).connect(out);
         nodes.push(delay, side);
       }
       reflections = { input, nodes, envs: null };
@@ -214,10 +236,17 @@ export function createWinterAudio(host) {
     lastIdleFoley = -Infinity;
     lastEye = null;
     lastClock = -Infinity;
+    lastJetPos = null;
+    lastJetClock = -Infinity;
+    lastHeliPos = null;
+    lastHeliClock = -Infinity;
+    lastJetBoom = -Infinity;
     beds.clear();
     for (const voice of active) stop(voice);
     for (const node of reflections?.nodes || []) node.disconnect();
     reflections = null;
+    limiter?.disconnect();
+    limiter = null;
   }
   function stop(voice) {
     const t = ctx.currentTime;
@@ -302,7 +331,7 @@ export function createWinterAudio(host) {
       source.connect(tone).connect(stereo);
       tone.connect(send).connect(returns());
     } else source.connect(stereo);
-    stereo.connect(gain).connect(host.getSfxBus());
+    stereo.connect(gain).connect(outputBus());
     const delay = place(voice, true);
     active.add(voice);
     source.onended = () => {
@@ -334,12 +363,13 @@ export function createWinterAudio(host) {
   function ensureProc(name) {
     if (samples.has(name) || pending.has(name)) return;
     const sr = ctx.sampleRate;
-    if (name === "rotor" || name === "cabin" || name === "ewBuzz" || name === "fpvDive") {
-      const dur = name === "cabin" ? 2 : 1;
+    if (name === "rotor" || name === "cabin" || name === "ewBuzz" || name === "fpvDive" || name === "jetEngine") {
+      const dur = name === "cabin" || name === "jetEngine" ? 2 : 1;
       const buf = ctx.createBuffer(1, sr * dur, sr),
         data = buf.getChannelData(0);
       let lp = 0,
         lp2 = 0,
+        lp3 = 0,
         bp = 0;
       for (let i = 0; i < data.length; i++) {
         const t = i / sr,
@@ -347,7 +377,16 @@ export function createWinterAudio(host) {
         const rnd = pNoise(i, 419);
         lp = lp * 0.88 + rnd * 0.12;
         lp2 = lp2 * 0.96 + lp * 0.04;
-        if (name === "rotor") {
+        lp3 = lp3 * 0.988 + lp2 * 0.012;
+        if (name === "jetEngine") {
+          // Seamless 2s twin-turbofan fighter jet roar + supersonic afterburner shock-cell crackle + intake whine.
+          bp = bp * 0.78 + (rnd - lp) * 0.22;
+          const crackle = 0.72 + 0.28 * Math.sin(w * 19 + 0.8 * Math.sin(w * 7));
+          const roar = lp3 * 2.85 * crackle + (lp - lp2) * 1.15;
+          const jetBlast = bp * 0.72 * (0.82 + 0.18 * Math.cos(w * 13));
+          const turbine = 0.055 * Math.sin(w * 860) + 0.036 * Math.sin(w * 1290 + 0.5) + 0.022 * Math.sin(w * 1720);
+          data[i] = Math.max(-0.92, Math.min(0.92, (roar + jetBlast + turbine) * 0.72));
+        } else if (name === "rotor") {
           // Gentle seamless distant drone air hum (integer Hz cycles over 1 s, soft low-pass).
           const beat = 0.85 + 0.15 * Math.sin(w * 4);
           const hum = 0.14 * Math.sin(w * 114) + 0.11 * Math.sin(w * 118 + 0.7) + 0.05 * Math.sin(w * 232);
@@ -374,7 +413,7 @@ export function createWinterAudio(host) {
       samples.set(name, buf);
       return;
     }
-    if (["servo", "grit", "staticBurst", "bolt", "thump", "tail", "foley", "hullPing"].includes(name)) {
+    if (["servo", "grit", "staticBurst", "bolt", "thump", "tail", "foley", "hullPing", "shellWhistle", "flare", "battery"].includes(name)) {
       const durMap = {
         servo: 0.22,
         grit: 0.68,
@@ -384,13 +423,19 @@ export function createWinterAudio(host) {
         tail: 1.75,
         foley: 0.24,
         hullPing: 0.44,
+        shellWhistle: 1.85,
+        flare: 0.24,
+        battery: 0.95,
       };
       const dur = durMap[name];
       const buf = ctx.createBuffer(1, Math.floor(sr * dur), sr),
         data = buf.getChannelData(0);
       let prev = 0,
         low = 0,
-        hp = 0;
+        hp = 0,
+        bp1 = 0,
+        bp2 = 0,
+        phaseAcc = 0;
       for (let i = 0; i < data.length; i++) {
         const t = i / sr,
           u = i / data.length,
@@ -399,7 +444,31 @@ export function createWinterAudio(host) {
         prev = prev * 0.65 + rnd * 0.35;
         low = low * 0.94 + rnd * 0.06;
         hp = rnd - prev;
-        if (name === "servo") {
+        if (name === "shellWhistle") {
+          // Authentic rifled 155mm incoming shell air-tear: descending resonant air-shear + rifling flutter ramping to impact.
+          const freq = 1120 * Math.pow(0.28, u * u) + 85 * Math.exp(-u * 3);
+          phaseAcc += (2 * Math.PI * freq) / sr;
+          const a = Math.min(0.45, (2 * Math.PI * freq) / sr);
+          bp1 += a * (rnd - bp1);
+          bp2 += a * 0.72 * (bp1 - bp2);
+          const airBand = bp1 - bp2;
+          const flutter = 0.78 + 0.22 * Math.sin(w * 21);
+          const ramp = Math.pow(u, 1.55) * Math.min(1, u * 7) * (1 - smoothstep(0.95, 1, u));
+          const rush = (prev - low) * Math.pow(u, 2.4) * 1.15;
+          const tone = Math.sin(phaseAcc) * (0.28 + 0.22 * Math.sin(w * 37));
+          data[i] = Math.max(-0.92, Math.min(0.92, (airBand * 2.4 * flutter + tone * 0.42 + rush) * ramp * 0.95));
+        } else if (name === "flare") {
+          // Tight pyrotechnic countermeasure ejector pop + brief magnesium hiss.
+          const pop = (Math.sin(w * (420 - 240 * u)) * 0.55 + prev * 0.65) * Math.exp(-t * 48);
+          const hiss = hp * 0.55 * Math.exp(-t * 11) * Math.min(1, t * 80);
+          data[i] = Math.max(-0.9, Math.min(0.9, pop + hiss));
+        } else if (name === "battery") {
+          // Distant 155mm howitzer battery discharge boom rolling across the frozen valley.
+          const freq = 29 + 46 * Math.exp(-t * 9.5);
+          const punch = Math.sin(2 * Math.PI * freq * t) * Math.exp(-t * 4.2) * Math.min(1, t * 90);
+          const rumble = low * 1.55 * Math.exp(-t * 2.4) * Math.min(1, t * 18);
+          data[i] = Math.max(-0.92, Math.min(0.92, punch * 0.72 + rumble));
+        } else if (name === "servo") {
           // Flat mechanical electric turret gear whirr (filtered broadband motor noise + faint 310 Hz hum, no vocal pitch sweep).
           const env = Math.sin(Math.PI * u) ** 1.1;
           const gear = (prev - low) * 0.55 + hp * 0.12;
@@ -444,7 +513,7 @@ export function createWinterAudio(host) {
   function cue(name, point, rate, levelOverride = null, extraDelay = 0) {
     if (pending.has(name)) return;
     if (!samples.has(name)) {
-      if (["servo", "grit", "staticBurst", "bolt", "thump", "tail", "foley", "hullPing"].includes(name)) {
+      if (["servo", "grit", "staticBurst", "bolt", "thump", "tail", "foley", "hullPing", "shellWhistle", "flare", "battery"].includes(name)) {
         ensureProc(name);
       } else {
         const radio = name === "radio";
@@ -644,7 +713,7 @@ export function createWinterAudio(host) {
         (a, b) =>
           Math.hypot(a.x - listener[0], a.z - listener[2]) - Math.hypot(b.x - listener[0], b.z - listener[2]),
       )[0];
-    // Blade pulses and the higher four-motor buzz follow the 3D emitters.
+    // Blade pulses (with 3D Doppler + banking rotor-slap surge) and FPV dive buzz follow the 3D emitters.
     for (const type of ["heli", "fpv"]) {
       const vehicle = aircraft
         .filter((p) => p[type])
@@ -671,20 +740,67 @@ export function createWinterAudio(host) {
         }
         samples.set(type, buf);
       }
-      bed(
-        type,
-        vehicle ? [vehicle.x, vehicle.y ?? height(vehicle.x, vehicle.z) + vehicle.h, vehicle.z] : listener,
-        vehicle ? (fast ? 0.62 : 2.35) : 0,
-        fast ? 1 + 0.07 * Math.sin(clock * 4) : 1 + 0.03 * Math.cos(clock * 2),
-      );
+      let hPos = listener,
+        hRate = fast ? 1 + 0.07 * Math.sin(clock * 4) : 1 + 0.03 * Math.cos(clock * 2),
+        hLvl = vehicle ? (fast ? 0.62 : 2.45) : 0;
+      if (vehicle) {
+        hPos = [vehicle.x, vehicle.y ?? height(vehicle.x, vehicle.z) + vehicle.h, vehicle.z];
+        if (!fast) {
+          const bankBoost = 1 + Math.min(0.65, Math.abs(vehicle.bank ?? 0) * 0.72);
+          hLvl *= bankBoost;
+          const dtH = clock - lastHeliClock;
+          if (lastHeliPos && dtH > 0.01 && dtH < 1.0) {
+            const vx = (hPos[0] - lastHeliPos[0]) / dtH,
+              vy = (hPos[1] - lastHeliPos[1]) / dtH,
+              vz = (hPos[2] - lastHeliPos[2]) / dtH;
+            const dx = listener[0] - hPos[0],
+              dy = listener[1] - hPos[1],
+              dz = listener[2] - hPos[2];
+            const distH = Math.hypot(dx, dy, dz) || 1;
+            const vRad = clamp((vx * dx + vy * dy + vz * dz) / distH, -75, 75);
+            hRate = clamp(343 / (343 - vRad), 0.82, 1.22);
+          }
+          lastHeliPos = hPos;
+          lastHeliClock = clock;
+        }
+      } else if (!fast) {
+        lastHeliPos = null;
+      }
+      bed(type, hPos, hLvl, hRate);
     }
-    bed(
-      "wind",
-      jet ? [jet.x, jet.y ?? height(jet.x, jet.z) + jet.h, jet.z] : listener,
-      jet ? 1.9 : 0,
-      2.3,
-      "flyby",
-    );
+    // Dedicated twin-turbofan fighter jet afterburner roar with real 3D Doppler pitch plunge & overhead pass surge.
+    if (jet) {
+      ensureProc("jetEngine");
+      const jPos = [jet.x, jet.y ?? height(jet.x, jet.z) + jet.h, jet.z];
+      const dx = listener[0] - jPos[0],
+        dy = listener[1] - jPos[1],
+        dz = listener[2] - jPos[2];
+      const distJ = Math.hypot(dx, dy, dz) || 1;
+      let jRate = 1.05;
+      let vRad = 0;
+      const dtJ = clock - lastJetClock;
+      if (lastJetPos && dtJ > 0.01 && dtJ < 1.0) {
+        const vx = (jPos[0] - lastJetPos[0]) / dtJ,
+          vy = (jPos[1] - lastJetPos[1]) / dtJ,
+          vz = (jPos[2] - lastJetPos[2]) / dtJ;
+        // Exaggerate perceived supersonic flyby Doppler slightly over 39-75 m/s game cruise for visceral cinema punch.
+        vRad = clamp(((vx * dx + vy * dy + vz * dz) / distJ) * 1.95, -145, 145);
+        jRate = clamp(343 / (343 - vRad), 0.66, 1.54);
+        // Trigger a thunderous afterburner crackle shock surge right as the jet sweeps past closest approach!
+        if (vRad < -8 && distJ < 420 && clock - lastJetBoom > 4.5) {
+          lastJetBoom = clock;
+          cue("tail", jPos, 1.08, distJ < 180 ? 1.15 : 0.82);
+          cue("thump", jPos, 0.78, distJ < 180 ? 0.95 : 0.62);
+        }
+      }
+      lastJetPos = jPos;
+      lastJetClock = clock;
+      const flybyBoost = distJ < 360 ? 2.6 : distJ < 900 ? 2.1 : 1.6;
+      bed("jetEngine", jPos, flybyBoost, jRate, "flyby");
+    } else {
+      lastJetPos = null;
+      bed("jetEngine", listener, 0, 1, "flyby");
+    }
     const burning = fires[0];
     const flame = burning ? [burning.x, height(burning.x, burning.z) + 2.5, burning.z] : null;
     bed("fire", flame, burning?.at != null ? 0.42 * (1 - smoothstep(39, 77, clock - burning.at)) : 0);
@@ -719,28 +835,42 @@ export function createWinterAudio(host) {
         const rr = 0.92 + 0.16 * ((((++shotSeq) * 13) % 7) / 6);
         const isClose = sDist < 85;
         if (shot.sample) {
-          const isBlastSample = shot.sample === "blast" || shot.sample === "hull" || shot.sample === "shell";
-          const distBoost = isBlastSample ? (sDist > 600 ? 2.4 : sDist > 220 ? 1.55 : 1.15) : 1;
-          const baseLvl =
-            shot.sample === "incoming"
-              ? 0.32
-              : shot.sample === "rocket"
-                ? 1.45
+          if (shot.sample === "incoming") {
+            const isRocket = shot.kind === "rockets" || shot.kind === "heli";
+            const inBoost = sDist > 500 ? 2.4 : sDist > 180 ? 1.8 : 1.45;
+            if (isRocket) {
+              start("incoming", shot.pos, 1.35 * inBoost, 1.08 * rr, false, 0, true);
+              cue("shellWhistle", shot.pos, 1.24 * rr, 0.72 * inBoost);
+            } else {
+              cue("shellWhistle", shot.pos, (shot.kind === "mortar" ? 1.18 : 0.96) * rr, 1.25 * inBoost);
+              start("incoming", shot.pos, 0.92 * inBoost, 0.94 * rr, false, 0.45, true);
+            }
+          } else if (shot.sample === "flare") {
+            cue("flare", shot.pos, 0.92 + 0.2 * (shotSeq % 3) * 0.5, sDist > 300 ? 1.2 : 0.82);
+          } else if (shot.sample === "battery") {
+            cue("battery", shot.pos, 0.88 + 0.08 * (shotSeq % 4), 4.2);
+          } else {
+            const isBlastSample = shot.sample === "blast" || shot.sample === "hull" || shot.sample === "shell";
+            const distBoost = isBlastSample ? (sDist > 600 ? 2.4 : sDist > 220 ? 1.55 : 1.15) : 1;
+            const baseLvl =
+              shot.sample === "rocket"
+                ? 1.75
                 : isBlastSample
                   ? 1.05 * distBoost
                   : 0.85;
-          start(
-            shot.sample,
-            shot.pos,
-            baseLvl,
-            (shot.sample === "metal" ? 1.22 : 1) * rr,
-            false,
-            0,
-            isClose || shot.sample === "rocket",
-          );
-          if (isBlastSample) {
-            if (sDist < 175) cue("thump", shot.pos, 0.94 * rr, 0.86);
-            if (sDist < 1600) cue("tail", shot.pos, 0.88 * rr, sDist > 500 ? 0.95 : 0.56, 0.08);
+            start(
+              shot.sample,
+              shot.pos,
+              baseLvl,
+              (shot.sample === "metal" ? 1.22 : 1) * rr,
+              false,
+              0,
+              isClose || shot.sample === "rocket",
+            );
+            if (isBlastSample) {
+              if (sDist < 175) cue("thump", shot.pos, 0.94 * rr, 0.86);
+              if (sDist < 1600) cue("tail", shot.pos, 0.88 * rr, sDist > 500 ? 0.95 : 0.56, 0.08);
+            }
           }
         } else if (shot.vehicle) {
           const vBoost = sDist > 500 ? 2.2 : sDist > 200 ? 1.45 : 1.2;

@@ -207,7 +207,7 @@ export function forces(op, cam, groups) {
   const engines = [];
   for (const column of groups) {
     const { g, cars, age, moving } = column;
-    if (cars.length && !column.members && hypot(cars[0].x - cam.x, cars[0].z - cam.z) > range + 750) continue;
+    if (cars.length && !column.members && dist(cars[0]) > range + 750) continue;
     for (const p of cars) {
       if (p.absent) continue;
       const d = dist(p);
@@ -273,29 +273,31 @@ export function forces(op, cam, groups) {
         }
       }
     }
-    if (age <= 0 || cam.span > 1100) continue;
+    if (age <= 0 || (!cam.persp && cam.span > 1250)) continue;
     for (let i = 0; i < g.seats; i++) {
       if (column.members && !column.members.has(i)) continue;
       const a = soldier(column, i);
       if (!a) continue;
       if (cam.excludeTrooperId != null && a.id === cam.excludeTrooperId) continue;
       const { x, base: y, z, dir, id } = a;
-      if (hypot(x - cam.x, z - cam.z) > range || !onScreen(a, y, 5)) continue;
+      const dTroop = dist(a);
+      if (dTroop > range || !onScreen(a, y, 5)) continue;
       const m = g.members[i];
       const at = m.launch;
       if (at != null && time - at < 2.1 && !g.back) {
-        const y0 = y + 1.48 - 0.39 * a.kneel;
+        const y0 = y + 1.38 - 0.38 * a.kneel;
+        const sx = -sin(dir) * 0.18,
+          sz = -cos(dir) * 0.18;
         mesh.beam(
-          [x - 0.52 * cos(dir), y0, z + 0.52 * sin(dir)],
-          [x + 0.78 * cos(dir), y0, z - 0.78 * sin(dir)],
-          0.16,
-          0.16,
-          0x626137,
+          [x + sx - 0.44 * cos(dir), y0, z + sz + 0.44 * sin(dir)],
+          [x + sx + 0.68 * cos(dir), y0, z + sz - 0.68 * sin(dir)],
+          0.096,
+          0.096,
+          0x525638,
           2,
           "round",
         );
       }
-      const dTroop = eye ? hypot(x - eye[0], z - eye[2]) : hypot(x - cam.x, z - cam.z);
       if (
         (cam.persp && dTroop < 110) ||
         (near &&
@@ -508,7 +510,7 @@ export function forces(op, cam, groups) {
       if (site.destroyed != null && time - site.destroyed < 77)
         fires.push({ ...site, at: site.destroyed, wreck: true });
     }
-    airCombat(op, mesh, aircraft, height, time, shots, trails, onScreen);
+    airCombat(op, mesh, aircraft, height, time, shots, trails, onScreen, lights);
     for (const e of op.blasts) {
       const p = e.points[0];
       flashes.push(e);
@@ -533,16 +535,56 @@ export function forces(op, cam, groups) {
     for (const side of [-1, 1]) part(0, side * 1.94, 0.2, 0.4, 0.32, 0x33b6e4);
     mesh.add("ball", x + cos(yaw) * 0.69, y - 0.21, z - sin(yaw) * 0.69, 0.44, 0.38, 0.42, 0x152023, yaw, 0, 0, 11);
   }
-  for (const job of jobs) if (job.kind === "air") drawStrike(mesh, job, time, height, onScreen, trails);
+  for (const job of jobs) if (job.kind === "air") drawStrike(mesh, job, time, height, onScreen, trails, lights, shots);
   for (const job of [op.incoming, op.shell, op.air]) {
     if (!job || job.kind === "heli" || job.kind === "rockets") continue;
+    const isShell = job.kind === "shell";
+    const sign = job.red ? -1 : 1;
+    // Distant howitzer battery firing thump from the rear line right when the salvo is launched.
+    if (isShell) {
+      const batPos = [job.red ? 180 : 5820, 35, job.z];
+      for (let i = 0; i < job.points.length; i++) {
+        const fireAge = time - (job.at + i - 20.5);
+        if (fireAge >= 0 && fireAge < 0.14) {
+          shots.push({ pos: batPos, age: fireAge, id: "battery" + job.key + job.at + i, at: job.at + i - 20.5, sample: "battery" });
+        }
+      }
+    }
     for (const [i, p] of job.points.entries()) {
       const dt = job.at + i - time;
-      if (dt <= 0 || dt > 1.3 || dist(p) > range) continue;
-      const sign = job.red ? -1 : 1;
-      const point = (t) => [p.x + sign * 21 * t, height(p.x, p.z) + 77 * t, p.z - 14 * t];
-      if (job.kind !== "air" && dt < 0.74) mesh.beam(point(dt), point(dt + 0.053), 0.092, 0.092, 0xffd084, 7);
-      shots.push({ pos: point(0), age: 1.26 - dt, id: "incoming" + job.key + i, at: job.at + i, sample: "incoming" });
+      if (dt <= 0 || dt > 3.2) continue;
+      const dTo = dist(p);
+      if (dTo > Math.max(range, 1450)) continue;
+      const gY = height(p.x, p.z);
+      const point = (t) => [
+        p.x + sign * (105 * t + 14 * t * t),
+        gY + 178 * t + 26 * t * t,
+        p.z - 22 * t,
+      ];
+      if (isShell) {
+        const head = point(dt);
+        if (onScreen(p, gY, 160) || onScreen({ x: head[0], z: head[2] }, head[1], 80)) {
+          const wBeam = cam.persp ? 0.18 : Math.min(0.72, Math.max(0.16, cam.span * 0.0014));
+          mesh.beam(head, point(dt + 0.11), wBeam, wBeam, 0xffc668, 7);
+          mesh.add("ball", ...head, wBeam * 1.9, wBeam * 1.9, wBeam * 1.9, 0xfff6d0, 0, 0, 0, 7);
+          if (lights.length < 16 && dt < 0.55) lights.push(head[0], head[1], head[2], 2.4 * (1 - dt / 0.55));
+          // High-altitude ballistic vapor condensation wake trailing behind the falling 155mm shell.
+          for (let j = 1; j <= 6; j++) {
+            const tp = point(dt + j * 0.075);
+            trails.push([tp[0], tp[1], tp[2], 0.24 + j * 0.12, 0.34 * (1 - j / 7), i * 97 + j, 0.94]);
+          }
+        }
+      }
+      if (dt <= 2.2) {
+        shots.push({
+          pos: [p.x, gY + 6, p.z],
+          age: 2.2 - dt,
+          id: "incoming" + job.key + job.at + i,
+          at: job.at + i,
+          sample: "incoming",
+          kind: job.kind,
+        });
+      }
     }
   }
   if (op.combined) drawCrossroads(mesh, op.terrainImpacts ? groundFor(op.terrainImpacts) : field, cam, op, onScreen);
@@ -559,29 +601,33 @@ export function forces(op, cam, groups) {
     op.combined?.snow ?? 0,
   );
   const shadows = [];
-  // The fragment shader can shade sixteen scars. Preserve the ones
-  // nearest the lens even after another sector takes a rolling barrage.
+  // The fragment shader can shade sixteen scars. Sort smoothly by distance with a gentle
+  // viewport bias so rotating the camera never teleports visible craters in and out.
   const scars = (op.terrainImpacts ?? op.impacts)
     .flatMap((e) => e.points)
-    .filter((p) => dist(p) < 425 || (dist(p) < range && onScreen(p, height(p.x, p.z), 22)));
-  const score = (p) => dist(p) + (onScreen(p, height(p.x, p.z), 22) ? 0 : range + 425);
+    .filter((p) => dist(p) < 520 || (dist(p) < range && onScreen(p, height(p.x, p.z), 36)));
+  const score = (p) => dist(p) + (onScreen(p, height(p.x, p.z), 36) ? 0 : 160);
   scars.sort((a, b) => score(a) - score(b));
   for (const p of scars.slice(0, 16)) marks.push(p.x, p.z, 3.42 + 0.45 * sin(p.x * 17));
   for (let k = op.impacts.length - 1; k >= 0; k--) {
     const e = op.impacts[k];
+    if (time - e.time > 14) break;
     for (const [i, p] of e.points.entries()) {
-      if (dist(p) > Math.max(range, 425)) continue;
+      const dImp = dist(p);
+      if (dImp > Math.max(range, 425)) continue;
       const { x, z } = p,
         y = height(x, z),
         age = time - e.time - i * 0.28;
-      if (age < 0) continue;
-      if (age > 0.15 && age < 9 && dist(p) < range && shadows.length < 24 && onScreen(p, y, 56)) {
+      if (age < 0 || age > 9.2) continue;
+      if (age > 0.15 && age < 9 && dImp < range && shadows.length < 24 && onScreen(p, y, 56)) {
         const opacity = 0.55 * smoothstep(0.15, 1.1, age) * (1 - smoothstep(2, 9, age));
         shadows.push(x + age * 2.85, z + age * 1.35, 5 + age * 1.72, opacity);
       }
 
-      if (dist(p) < range && onScreen(p, y, 22)) {
-        for (let j = 0; j < (scale < 0.9 ? 10 : scale < 5 ? 28 : 82); j++) {
+      // Dynamic ballistic dirt clods fly outward on detonation and settle into the cached crater rim.
+      if (age < 2.2 && dImp < range && onScreen(p, y, 24)) {
+        const chunks = scale < 0.9 ? 14 : scale < 4 ? 26 : 44;
+        for (let j = 0; j < chunks; j++) {
           const a = j * 2.39 + x,
             size = 0.045 + 0.38 * ((1 + cos(a * 233)) * 0.5) ** 4;
           const radius = 2.86 + sin(a * 128) * 1.28 + ((1 + cos(a * 13.7281)) * 0.5) ** 1.68 * 10.56;

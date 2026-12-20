@@ -310,7 +310,23 @@ export function bursts(cam, mesh, events, time, lights, fires = [], heightAt = h
     }
   }
   sprites.sort((a, b) => a[10] - b[10]);
-  return new Float32Array(sprites.flat());
+  const cap = sprites.length > 2200 ? sprites.slice(sprites.length - 2200) : sprites;
+  const out = new Float32Array(cap.length * 11);
+  for (let i = 0, o = 0; i < cap.length; i++) {
+    const s = cap[i];
+    out[o++] = s[0];
+    out[o++] = s[1];
+    out[o++] = s[2];
+    out[o++] = s[3];
+    out[o++] = s[4];
+    out[o++] = s[5];
+    out[o++] = s[6];
+    out[o++] = s[7];
+    out[o++] = s[8];
+    out[o++] = s[9];
+    out[o++] = s[10];
+  }
+  return out;
 }
 
 export function plumePass(gl, keep, program, bind, noise, volume) {

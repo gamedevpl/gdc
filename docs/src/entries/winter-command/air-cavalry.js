@@ -5,7 +5,7 @@ const { sin, cos, PI, max, min } = Math;
 const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
 
 // Local X points forward. The tail, stores and rotors bank with the cabin.
-function helicopter(mesh, h, ground, time, smoke) {
+function helicopter(mesh, h, ground, time, smoke, lights, shots) {
   const { x, y, z, yaw, bank, pitch, t } = h,
     local = hardpoint(h);
   const paint = h.red ? 0x655548 : 0x455448,
@@ -40,6 +40,7 @@ function helicopter(mesh, h, ground, time, smoke) {
   part("box", -8, 1.22, 0, 1.08, 0.14, 3.9);
   part("box", -6.11, 0.7, 0, 0.53, 0.78, 0.85, band, -0.13);
   part("ball", -9.37, 3.4, 0, 0.18, 0.18, 0.18, 0xff4841, 0, 7);
+  // Subtle swept rotor motion blur arcs complement the four spinning blades.
   for (let i = 0; i < 4; i++) {
     const r = time * 30 + i * PI * 0.5,
       q = time * 68 + i * PI * 0.5;
@@ -48,6 +49,7 @@ function helicopter(mesh, h, ground, time, smoke) {
     mesh.beam(blade(0.27), blade(1.48), 0.17, 0.14, 0x797769);
     mesh.beam(blade(1.25), blade(7.3), 0.25, 0.069, dark);
     mesh.beam(blade(7.3), blade(7.85, r - 0.014), 0.19, 0.058, 0xbba16d);
+    mesh.beam(blade(2.8, r - 0.17), blade(7.6, r - 0.17), 0.16, 0.025, 0x2d3435);
     strut([-9.04, 2.26, 0.42], [-9.04 + 1.29 * cos(q), 2.26 + 1.29 * sin(q), 0.42], 0.105, dark, "box");
   }
   for (const d of [-1, 1]) {
@@ -96,6 +98,9 @@ function helicopter(mesh, h, ground, time, smoke) {
         ? departure(h.job, h.job.at + release)
         : gunship(h.job, release);
     const at = airbornePose(h.job, flight);
+    if (shots && age < 0.12) {
+      shots.push({ pos: [at.x, at.y, at.z], age, at: h.job.at + release, id: "heliflare" + h.job.key + release, sample: "flare" });
+    }
     for (const side of [-1, 1]) {
       const origin = hardpoint(at)(-2.22, 0.35, side);
       const pos = (u) => {
@@ -106,11 +111,13 @@ function helicopter(mesh, h, ground, time, smoke) {
           origin[2] + (-sin(at.yaw) * 12 + side * cos(at.yaw) * 19) * drift,
         ];
       };
-      mesh.beam(pos(max(0, age - 0.12)), pos(age), 0.17, 0.17, 0xffba66, 7);
-      mesh.add("ball", ...pos(age), 0.37, 0.37, 0.37, 0xfff4b0, 0, 0, 0, 7);
-      for (let i = 1; i < 13; i++) {
-        const dt = i * 0.078;
-        if (age > dt) smoke.push([...pos(age - dt), 0.19 + 0.45 * dt, 0.58 * (1 - dt), i]);
+      const cur = pos(age);
+      mesh.beam(pos(max(0, age - 0.12)), cur, 0.2, 0.2, 0xffba66, 7);
+      mesh.add("ball", ...cur, 0.42, 0.42, 0.42, 0xfff4b0, 0, 0, 0, 7);
+      if (lights && lights.length < 16 && side === 1 && age < 1.1) lights.push(cur[0], cur[1], cur[2], 1.8 * (1 - age / 1.1));
+      for (let i = 1; i < 10; i++) {
+        const dt = i * 0.095;
+        if (age > dt) smoke.push([...pos(age - dt), 0.2 + 0.48 * dt, 0.58 * (1 - dt), i, 0.94]);
       }
     }
   }
@@ -136,9 +143,9 @@ function quad(mesh, job, t, ground) {
   return { x, z, h, fpv: true, yaw };
 }
 
-export function airCombat(op, mesh, aircraft, height, time, shots, smoke, onScreen) {
+export function airCombat(op, mesh, aircraft, height, time, shots, smoke, onScreen, lights = null) {
   for (const plane of aircraft)
-    if (plane.heli && onScreen(plane, plane.y, 135)) helicopter(mesh, plane, height, time, smoke);
+    if (plane.heli && onScreen(plane, plane.y, 185)) helicopter(mesh, plane, height, time, smoke, lights, shots);
   if (op.fpv) aircraft.push(quad(mesh, op.fpv, time - op.fpv.at, height));
   // Exhaust continues to drift after the last round, including on the return pass.
   const wake = op.storm.exits.filter((j) => time - j.exit < 1.2 && j.exit >= j.at);
@@ -165,57 +172,74 @@ export function airCombat(op, mesh, aircraft, height, time, shots, smoke, onScre
     }
     job.points.forEach((p, i) => {
       const end = arrival(job, i);
-      const duration = mortar ? 4.65 : heli ? 0.89 : 3 + end - job.at - Math.floor(i / 3);
+      const duration = mortar ? 4.65 : heli ? 0.89 : 3.2 + end - job.at - Math.floor(i / 3);
       const elapsed = time - end + duration,
         u = elapsed / duration;
-      if (u < 0 || time - end > 1.1 || (job.exit != null && end > job.exit)) return;
+      if (u < 0 || time - end > 1.2 || (job.exit != null && end > job.exit)) return;
       const to = [p.x, height(p.x, p.z) + 0.42, p.z];
       let from;
       if (mortar) from = [job.crew.x + 0.54 * dir, height(job.crew.x, job.crew.z) + 1.13, job.crew.z];
       else if (heli) {
         const h = gunship(job, end - job.at - duration);
         from = hardpoint(airbornePose(job, h))(1.04, -0.48, (i % 2 ? 1 : -1) * (i % 3 === 1 ? 1.73 : 2.72));
-      } else from = [job.x - dir * 248, to[1] + 126, job.z + 78 + (i % 3) * 4];
+      } else from = [job.x - dir * 480, to[1] + 225, job.z + 115 + (i % 3) * 6];
       const at = (f) => {
         const v = mix(from, to, f);
-        v[1] += (mortar ? 47 : heli ? 2 : 24) * f * (1 - f) * 4;
+        v[1] += (mortar ? 52 : heli ? 2.4 : 38) * f * (1 - f) * 4;
         return v;
       };
-      if (elapsed < 0.24) {
-        mesh.add("ball", ...from, 0.67, 0.67, 0.67, 0xffcd6a, 0, 0, 0, 7);
+      const head = at(min(1, u));
+      const inView = onScreen(p, to[1], 190) || onScreen({ x: head[0], z: head[2] }, head[1], 120);
+      if (elapsed < 0.28) {
+        mesh.add("ball", ...from, mortar ? 0.62 : 0.85, mortar ? 0.62 : 0.85, mortar ? 0.62 : 0.85, 0xffd272, 0, 0, 0, 7);
+        if (lights && lights.length < 16 && (heli || mortar)) lights.push(from[0], from[1], from[2], 3.2 * (1 - elapsed / 0.28));
+        if (mortar && inView) {
+          smoke.push([from[0], from[1] + elapsed * 1.4, from[2], 0.45 + elapsed * 2.1, 0.55 * (1 - elapsed / 0.28), i * 19, 0.88]);
+        }
         if (mortar || i % 3 === 0)
           shots.push({ id: "launch" + job.key + i, at: end, age: elapsed, pos: from, sample: mortar ? "cannon" : "rocket" });
       }
-      if (u < 1) {
-        mesh.beam(
-          at(max(0, u - (mortar ? 0.02 : 0.047))),
-          at(u),
-          mortar ? 0.08 : 0.18,
-          mortar ? 0.08 : 0.18,
-          0xffca65,
-          7,
-        );
-        mesh.add("ball", ...at(u), 0.28, 0.28, 0.28, 0xfff3b2, 0, 0, 0, 7);
+      if (u < 1 && inView) {
+        const tailU = max(0, u - (mortar ? 0.032 : heli ? 0.09 : 0.068));
+        mesh.beam(at(tailU), head, mortar ? 0.14 : 0.26, mortar ? 0.14 : 0.26, mortar ? 0xffe29c : 0xffb84d, 7);
+        mesh.add("ball", ...head, mortar ? 0.24 : 0.42, mortar ? 0.24 : 0.42, mortar ? 0.24 : 0.42, 0xfff6c4, 0, 0, 0, 7);
+        if (!mortar && lights && lights.length < 16 && i % 3 === 0) lights.push(head[0], head[1], head[2], 2.6);
       }
-      if (!mortar && onScreen(p, to[1], 170)) {
-        // Anchor samples to the flight path so the wind moves old exhaust
-        // independently of the rocket. Coarser spacing as the plume widens.
-        const count = heli ? 80 : 320;
-        for (let l = Math.floor(min(1, u) * count); l >= 0; ) {
-          const v = l / count,
-            dt = (u - v) * duration;
-          if (dt > 1.1) break;
-          const pos = at(v),
-            seed = i * 317 + l;
-          pos[0] += dt * (0.9 + 0.43 * sin(seed * 0.34));
-          pos[1] += dt * (0.64 + 0.47 * sin(seed * 0.21));
-          pos[2] += dt * 0.54 * cos(seed * 0.33);
-          const radius = (0.58 + dt * 1.12) * (0.96 + 0.17 * sin(seed * 3.1));
-          smoke.push([...pos, radius, 0.82 * (1 - smoothstep(0.04, 1.1, dt)), seed, 0.91]);
-          l -= dt > 0.48 ? 2 : 1;
+      if (inView) {
+        if (mortar) {
+          if (u < 1) {
+            for (let l = 1; l <= 7; l++) {
+              const v = max(0, u - l * 0.018);
+              const pos = at(v);
+              smoke.push([...pos, 0.16 + l * 0.055, 0.28 * (1 - l / 8), i * 131 + l, 0.92]);
+            }
+          }
+        } else {
+          // Adaptive tapered plume (52 samples for MLRS, 28 for heli) cuts GPU overdraw 6x while looking denser.
+          const count = heli ? 28 : 52;
+          const startL = Math.floor(min(1, u) * count);
+          for (let l = startL; l >= 0; l--) {
+            const v = l / count,
+              dt = (u - v) * duration;
+            if (dt > 1.2) break;
+            const pos = at(v),
+              seed = i * 317 + l;
+            pos[0] += dt * (1.1 + 0.48 * sin(seed * 0.34));
+            pos[1] += dt * (0.72 + 0.45 * sin(seed * 0.21));
+            pos[2] += dt * 0.58 * cos(seed * 0.33);
+            const radius = (0.74 + dt * 1.48) * (0.94 + 0.18 * sin(seed * 3.1));
+            smoke.push([...pos, radius, 0.78 * (1 - smoothstep(0.05, 1.2, dt)), seed, 0.92]);
+          }
         }
       }
-      shots.push({ id: "incoming" + job.key + i, age: time - end + 1, at: end, pos: to, sample: "incoming" });
+      shots.push({
+        id: "incoming" + job.key + i,
+        age: time - end + (mortar ? 1.65 : heli ? 0.85 : 1.85),
+        at: end,
+        pos: to,
+        sample: "incoming",
+        kind: job.kind,
+      });
     });
   }
 }

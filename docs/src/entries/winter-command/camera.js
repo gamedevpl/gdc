@@ -74,7 +74,7 @@ export function project(view, [x, y, z]) {
 // A ground circle enclosing the projected viewport in every azimuth.
 // Extra vertical separation includes relief, elevated objects and smoke.
 export function footprint(cam, rise = 185, pad = 0) {
-  if (cam.persp) return Math.min(720, (cam.view?.clip?.[1] ?? 950) * 0.52) + pad;
+  if (cam.persp) return Math.min(1150, (cam.view?.clip?.[1] ?? 1400) * 0.72) + pad;
   return Math.hypot(
     cam.span * cam.ratio * 0.5 + pad,
     (cam.span * 0.5 + rise * Math.cos(cam.pitch) + pad) / Math.sin(cam.pitch),

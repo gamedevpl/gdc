@@ -2783,4 +2783,31 @@ test("Helmet Cam spatial audio balances near-field presence with long-range batt
   assert.ok(bNear.cutoff <= 1850, `expected heavy enclosed BTR hull cutoff, got ${bNear.cutoff}`);
 });
 
+test("Strike jets emit afterburner lights, flares & wingtip trails; incoming 155mm shells whistle from extended range", async () => {
+  const { footprint } = await import("../docs/src/entries/winter-command/camera.js");
+  assert.ok(footprint({ persp: true, view: { clip: [0.24, 2200] } }) >= 1000);
+
+  const op = new Operation({ combined: true });
+  op.command("start");
+  assert.ok(op.command("air", "F2", { x: 2600, z: 778 }));
+  const mesh = batch(),
+    smoke = [],
+    lights = [],
+    shots = [];
+  drawStrike(mesh, op.air, op.air.at + 0.34, height, () => true, smoke, lights, shots);
+  assert.ok(lights.length >= 4, "jet afterburner and flares should emit dynamic lights");
+  assert.ok(smoke.length > 24, "jet exhaust, wingtip condensation, and flares should emit trails");
+  assert.ok(shots.some((s) => s.sample === "flare"), "jet egress should emit countermeasure flare audio cues");
+
+  assert.ok(op.command("artillery", "F2", { x: 2600, z: 778, rounds: 3 }));
+  const cam = new Drone({});
+  cam.fly([2950, 900], 110);
+  cam.step(2, 0);
+  op.time = op.shell.at - 1.8;
+  op.fraction = 0;
+  const f = forces(op, cam, columns(op));
+  assert.ok(f.shots.some((s) => s.sample === "incoming" && s.kind === "shell"), "incoming 155mm whistle should fire at extended range");
+});
+
+
 

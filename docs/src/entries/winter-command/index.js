@@ -880,7 +880,7 @@ export function createEntry(gl, host) {
       const ctx2d = pipCanvas.getContext("2d");
       if (pMode === "minimap") {
         if (modeChanged || pipTick % 2 === 1) drawTacticalMinimap(ctx2d, pipCam, scene, groups, field, time);
-      } else if (modeChanged || pipTick % 3 === 1) {
+      } else if (modeChanged || pipTick % 4 === 1) {
         const pipFrame = forces(scene, pipCam, lensColumns(groups, pipCam, drone.sight));
         world.renderPiP(pipCanvas, pipCam, pipFrame, time);
         if (pMode === "overwatch") drawOverwatchOverlay(ctx2d, pipCam, scene, groups, field, time);
