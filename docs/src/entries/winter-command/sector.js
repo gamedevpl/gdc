@@ -394,6 +394,7 @@ export function forces(op, cam, groups) {
       age,
       at: at + "-" + e.id,
       mg: e.mg,
+      suppressive: e.suppressive,
       id: e.id,
     });
     if (age < (e.close ? 0.081 : 0.059)) {
@@ -514,7 +515,8 @@ export function forces(op, cam, groups) {
         at: e.time,
         pos: [p.x, height(p.x, p.z) + 0.68, p.z],
         age: time - e.time,
-        sample: e.source === "mortar" ? "cannon" : "hull",
+        sample: e.source === "mortar" ? "blast" : "hull",
+        heavy: true,
       });
     }
   }

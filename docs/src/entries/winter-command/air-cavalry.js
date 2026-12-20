@@ -183,7 +183,8 @@ export function airCombat(op, mesh, aircraft, height, time, shots, smoke, onScre
       };
       if (elapsed < 0.24) {
         mesh.add("ball", ...from, 0.67, 0.67, 0.67, 0xffcd6a, 0, 0, 0, 7);
-        shots.push({ id: "launch" + job.key + i, at: end, age: elapsed, pos: from, sample: "cannon" });
+        if (mortar || i % 3 === 0)
+          shots.push({ id: "launch" + job.key + i, at: end, age: elapsed, pos: from, sample: mortar ? "cannon" : "rocket" });
       }
       if (u < 1) {
         mesh.beam(

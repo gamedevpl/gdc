@@ -876,26 +876,12 @@ export function createEntry(gl, host) {
       signal: activeCam.signal ?? 1,
       persp: !!activeCam.persp,
     });
-    let impactEvent = null;
-    if (op.impacts.length > lastBlast) {
-      const listener = activeCam.view?.persp && activeCam.view?.eye ? activeCam.view.eye : activeCam.view?.center ?? [drone.x, 0, drone.z];
-      let bestDist = Infinity;
-      for (let i = lastBlast; i < op.impacts.length; i++) {
-        const pt = op.impacts[i]?.points?.[0];
-        if (!pt) continue;
-        const d = Math.hypot(pt.x - listener[0], pt.z - listener[2]);
-        if (d < bestDist) {
-          bestDist = d;
-          impactEvent = { point: [pt.x, height(pt.x, pt.z), pt.z], serial: i + 1 };
-        }
-      }
-    }
     sound.airborne(
       activeCam.view,
       frame.engines,
       height,
       frame.shots,
-      impactEvent,
+      op.impacts,
       field,
       op.trails,
       frame.clock,
@@ -908,6 +894,7 @@ export function createEntry(gl, host) {
         speed: parseFloat(activeCam.meta?.speed) || 0,
         lookYaw: state.optics?.lookYaw ?? 0,
         eta: parseFloat(activeCam.meta?.eta) || 0,
+        warActive: op.time >= 345,
       },
     );
 

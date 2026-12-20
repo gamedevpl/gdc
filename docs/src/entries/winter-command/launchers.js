@@ -114,7 +114,7 @@ export function drawBattery(p, job, mesh, height, time, smoke, shots) {
     const age = time - job.at + 3 - offset("rockets", i);
     if (age < 0 || age > 1.3) continue;
     const origin = tube(2.4, v, w);
-    if (age < 0.15) shots.push({ pos: origin, id: "salvo" + i, age, at: job.at, sample: "shell" });
+    if (age < 0.15 && i % 3 === 0) shots.push({ pos: origin, id: "salvo" + i, age, at: job.at, sample: "rocket" });
     for (let j = 0; j < 14; j++) {
       const u = age - j * 0.026;
       if (u > 0 && u < 0.52) smoke.push([...tube(2.4 + u * (97 + i), v, w), 0.61 + j * 0.14, 1 - j * 0.07, i + j]);
