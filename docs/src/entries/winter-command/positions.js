@@ -182,7 +182,7 @@ function pathTangent(path, j, idle, back) {
 }
 export function planned(g, i, time) {
   const m = g.members?.[i];
-  if (!m || g.dead.includes(i)) return null;
+  if (!m || (g.dead.length && g.dead.includes(i))) return null;
   const t = pathTime(g, m, time);
   if (t < 0) return null;
   const path = g.back && m.returnPath ? m.returnPath : m.path;
@@ -191,14 +191,22 @@ export function planned(g, i, time) {
   if (t >= m.walk && !g.back && path[len - 2].end < t) {
     k = len - 1;
   } else {
-    let lo = 1,
-      hi = len - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (path[mid].end < t) lo = mid + 1;
-      else hi = mid;
+    const h = m._pk;
+    if (h >= 1 && h < len && path[h - 1].end < t && path[h].end >= t) {
+      k = h;
+    } else if (h + 1 < len && path[h].end < t && path[h + 1].end >= t) {
+      k = h + 1;
+    } else {
+      let lo = 1,
+        hi = len - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (path[mid].end < t) lo = mid + 1;
+        else hi = mid;
+      }
+      k = lo;
     }
-    k = lo;
+    m._pk = k;
   }
   const prevNode = path[k - 1],
     currNode = path[k];

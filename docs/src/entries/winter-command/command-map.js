@@ -1,5 +1,6 @@
-import { feedPins } from "./observers.js";
+import { feedPins, sectorDroneStatus } from "./observers.js";
 import { keys, sectors, cellAt, cols, rows, cellWidth, cellHeight, hq, west, routeOf, perimeter } from "./routes.js";
+import { patrolRadius } from "./support.js";
 import { liftAt } from "./assault.js";
 import { intel, reportLifetime } from "./intelligence.js";
 import { destination, clock } from "./operation.js";
@@ -207,21 +208,91 @@ function paint(c, state, cam, lang) {
       c.fillRect(a - 13, b + 13, (26 * Math.abs(control)) / 40, 3);
     }
   }
-  for (const { x, y, wait } of feedPins(cam, op)) {
+  if (op.combined) {
+    // Highlight the drone surveillance reach (or blind status) of the focused sector on the command map.
+    const focusKey = hovered || op.selected;
+    if (focusKey && sectors[focusKey]) {
+      const fStatus = sectorDroneStatus(cam, op, focusKey);
+      const [fx, fz] = sectors[focusKey].at;
+      if (fStatus.state === "live" || fStatus.state === "climbing" || fStatus.state === "underFire") {
+        c.save();
+        path(
+          c,
+          Array.from({ length: 40 }, (_, n) => {
+            const angle = (n * PI) / 20;
+            return cam.screen(fx + patrolRadius * Math.cos(angle), fz + patrolRadius * Math.sin(angle));
+          }),
+        );
+        c.closePath();
+        c.setLineDash([5, 5]);
+        c.lineWidth = 1.4;
+        c.strokeStyle = fStatus.state === "underFire" ? "#ff9175aa" : fStatus.state === "climbing" ? "#ffd07199" : "#87ffe488";
+        c.stroke();
+        c.restore();
+      } else if (fStatus.state === "blind" && !compact) {
+        const [u, v] = sectors[focusKey].center;
+        const [bx, by] = cam.screen(u + 157, v - 148);
+        c.save();
+        c.translate(bx, by);
+        c.fillStyle = "#11232cd8";
+        c.strokeStyle = "#8aa5b099";
+        c.lineWidth = 1.3;
+        c.setLineDash([3, 3]);
+        c.beginPath();
+        c.arc(0, 0, 10.5, 0, 2 * PI);
+        c.fill();
+        c.stroke();
+        c.setLineDash([]);
+        c.beginPath();
+        c.moveTo(-4.5, -4.5);
+        c.lineTo(4.5, 4.5);
+        c.moveTo(4.5, -4.5);
+        c.lineTo(-4.5, 4.5);
+        c.strokeStyle = "#9bb4be";
+        c.lineWidth = 1.5;
+        c.stroke();
+        c.restore();
+      }
+    }
+  }
+  for (const { x, y, wait, state: pinState, selected: pinSel } of feedPins(cam, op)) {
     c.save();
     c.translate(x, y);
+    const col = wait || pinState === "offline"
+      ? gold
+      : pinState === "underFire"
+        ? red
+        : pinState === "climbing"
+          ? gold
+          : mint;
+    if (pinState === "underFire") {
+      const pulse = 13 + 3.2 * Math.sin(time * 8);
+      c.strokeStyle = "#ff917599";
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.arc(0, 0, pulse, 0, 2 * PI);
+      c.stroke();
+    } else if (pinSel) {
+      c.strokeStyle = col + "66";
+      c.lineWidth = 1.4;
+      c.beginPath();
+      c.arc(0, 0, 14, 0, 2 * PI);
+      c.stroke();
+    }
     c.fillStyle = ink;
-    c.strokeStyle = wait ? gold : mint;
-    c.lineWidth = 1.5;
+    c.strokeStyle = col;
+    c.lineWidth = pinSel ? 1.9 : 1.5;
+    if (wait) c.setLineDash([3, 2.5]);
     c.beginPath();
-    c.arc(0, 0, 10.5, 0, 2 * PI);
+    c.arc(0, 0, 11, 0, 2 * PI);
     c.fill();
     c.stroke();
+    c.setLineDash([]);
     if (wait) {
-      c.font = "bold 10px monospace";
+      c.font = "bold 9.5px ui-monospace,monospace";
       c.textAlign = "center";
       c.fillStyle = gold;
-      c.fillText(wait, 0, 3);
+      c.fillText(Math.ceil(wait) + "s", 0, 3.2);
     } else {
       c.beginPath();
       for (const i of [-1, 1]) {
@@ -233,6 +304,21 @@ function paint(c, state, cam, lang) {
         }
       }
       c.stroke();
+      // Tiny state indicator pip: live mint dot, climbing chevron, or alert dot.
+      if (pinState === "climbing") {
+        c.fillStyle = gold;
+        c.beginPath();
+        c.moveTo(0, -14.5);
+        c.lineTo(-3.8, -10.2);
+        c.lineTo(3.8, -10.2);
+        c.closePath();
+        c.fill();
+      } else {
+        c.fillStyle = pinState === "underFire" ? red : mint;
+        c.beginPath();
+        c.arc(7.8, -7.8, 2.6, 0, 2 * PI);
+        c.fill();
+      }
     }
     c.restore();
   }

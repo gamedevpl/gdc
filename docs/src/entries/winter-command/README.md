@@ -137,7 +137,11 @@ At 1×, aim three shells at F2 and keep the drone close to the impact area. The 
 
 [Small arms](infantry-audio.js) follow individual shots. At the edge of a forest, the sound blends short reflections between trunks with a longer return from the open valley. The mix samples tree cover at the shooter and the listener and accounts for fallen trees. At longer distances rifle fire loses its high end and shifts to a separate distant recording.
 
-At 1×, nearby impacts use the obstruction grid and the resolved hit. Listen for snow, exposed earth, splintering wood, masonry, steel and a muted thud against clothing and equipment. Wounds and lethal hits share a sound. Unobserved hits give no audio confirmation. The terrain and reflection model is approximate, particularly around mixed cover.
+At 1×, nearby impacts use the obstruction grid and the resolved hit. Listen for snow, exposed earth, splintering wood, masonry, steel and a muted thud against clothing and equipment. Wounds and lethal hits share a muted impact. A nearby wounded squadmate can call for help. Unobserved hits give no audio confirmation. The terrain and reflection model is approximate, particularly around mixed cover.
+
+Try Helmet Cam with headphones at 1×. Blue carbines have a sharp crack and red rifles a lower, hollow report. Machine guns, vehicle autocannons and distant reports also have separate sets for each side. The [player](sound-bank.js) cycles through shuffled variations and avoids repeating the previous take across cycles. Artillery mixes a passing shell, a local impact, debris and a stereo return from the ridge.
+
+The [soundscape](soundscape.js) layers gusts and scattered distant fire over the valley ambience. Snowfall and a shifting crosswind affect the brightness of distant sounds. In close view, listen for spent brass and the action cycling. After sustained fire a pause can trigger a magazine change. This is audio timing only and does not change firing rules. Nearby friendlies call out contact, incoming shells, wounds and reloads in the selected UI language. New calls are suppressed in fast-forward and inside armour.
 
 ### Run locally
 
@@ -148,4 +152,4 @@ node --test tests/winter-*.test.mjs
 node scripts/sync-catalog.mjs --check
 ```
 
-The battlefield, articulated figures and spatial sound system build on [Winter in FX Lab](https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/winter) by Grzegorz Tańczyk (MIT). The rotors and FPV motors use local Web Audio synthesis. The game ships with the original winter sound pack and 22 locally edited cues made with ElevenLabs Sound Effects v2. Eight cover artillery and the battlefield ambience, including a 22-second stereo loop. Fourteen cover rifle and vehicle fire, passing bullets, outdoor reflections and individual strikes. No runtime requests to FX Lab or ElevenLabs are required.
+The battlefield, articulated figures and spatial sound system build on [Winter in FX Lab](https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/winter) by Grzegorz Tańczyk (MIT). The rotors and FPV motors use local Web Audio synthesis. The original winter sound pack and the 22 individual ElevenLabs cues provide ambience and fallback sounds. Six [MP3 banks](audio-banks.js) add 184 edited variations (3.7 MB). The effects use ElevenLabs Sound Effects v2, and the 25 Polish and English voice lines use Eleven v3 stock voices. Playback makes no requests to FX Lab or ElevenLabs.

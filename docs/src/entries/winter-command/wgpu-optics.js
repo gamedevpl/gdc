@@ -366,7 +366,10 @@ export function createWebGpuOptics(glCanvas) {
   init();
 
   function composite(w, h, opts) {
-    if (!state.ready || !state.enabled || !ctx || !device || w < 16 || h < 16) {
+    // Only pay the WebGL2->WebGPU copy cost on first-person optics or thermal FLIR feeds;
+    // standard drone/map views present directly from WebGL2 at full 60 FPS with zero sync stall.
+    const needed = !!opts?.persp || (opts?.thermal ?? 0) > 0.5;
+    if (!state.ready || !state.enabled || !needed || !ctx || !device || w < 16 || h < 16) {
       if (canvas && canvas.style.display !== "none") canvas.style.display = "none";
       state.active = false;
       return false;

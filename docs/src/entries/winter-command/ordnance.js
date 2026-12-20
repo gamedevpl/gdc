@@ -72,22 +72,37 @@ export function fixedWing(job, time) {
   const t = time - job.at;
   if (job.kind === "air") {
     const sign = job.red ? 1 : -1;
-    const climb = Math.max(0, t - Math.min(0, job.exit == null ? 0 : job.exit - job.at));
-    // The four impact points are centred around t=1.5. After release
-    // climb into a bank, blending continuously into the departure leg.
-    const u = 1 - Math.exp(-climb * 0.63);
-    const leg = t - 1.5 + climb * climb * 0.059;
-    const turn = 18 * (climb - u / 0.63);
-    const speed = 1 + 0.118 * climb;
-    const vx = (39 * speed - (11 / 40.52) * 18 * u) * sign;
-    const vz = (11 * speed + (39 / 40.52) * 18 * u) * sign;
+    const ux = 0.9625,
+      uz = 0.2715;
+    const rx = -uz,
+      rz = ux;
+    const pullStart = job.exit == null ? -0.2 : Math.min(-0.2, job.exit - job.at);
+    const climb = Math.max(0, t - pullStart);
+    const u = 1 - Math.exp(-climb * 0.72);
+    // High-speed fast-mover strike run (~142 m/s ingress -> ~190 m/s afterburner break-turn).
+    // Shallow tactical dive from ~220 m to ~110 m release window, then steep high-G egress climb.
+    const baseSpeed = 142;
+    const accel = 18;
+    const s = baseSpeed * (t - 0.75) + 0.5 * accel * climb * climb * 0.45;
+    const vs = baseSpeed + accel * climb * 0.45;
+    const turnRate = 46;
+    const lat = turnRate * (climb - u / 0.72);
+    const vlat = turnRate * u;
+    const pre = Math.max(0, -t);
+    const diveH = 72 * (1 - Math.exp(-pre * 0.28)) + 8.5 * pre;
+    const dDiveDt = t < 0 ? -(72 * 0.28 * Math.exp(-pre * 0.28) + 8.5) : 0;
+    const pullRate = 56;
+    const h = 108 + diveH + pullRate * (climb - u / 0.72);
+    const vh = dDiveDt + pullRate * u;
+    const vx = (ux * vs + rx * vlat) * sign;
+    const vz = (uz * vs + rz * vlat) * sign;
     return {
-      x: job.x + sign * (39 * leg - (11 / 40.52) * turn),
-      z: job.z + sign * (11 * leg + (39 / 40.52) * turn),
-      h: 43 + 11 * (climb - u / 0.63),
+      x: job.x + (ux * s + rx * lat) * sign,
+      z: job.z + (uz * s + rz * lat) * sign,
+      h,
       yaw: Math.atan2(-vz, vx),
-      pitch: Math.atan2(11 * u, Math.hypot(vx, vz)),
-      bank: 1.04 * u * Math.exp(-climb * 0.23),
+      pitch: Math.atan2(vh, Math.hypot(vx, vz)),
+      bank: 1.12 * u * Math.exp(-climb * 0.22),
       red: job.red,
     };
   }

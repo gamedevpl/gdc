@@ -1,5 +1,5 @@
 import { cellAt, sectors, keys, convoyPoint, hq } from "./routes.js";
-import { scanned, patrolRadius } from "./support.js";
+import { scanned, patrolRadius, patrolTime } from "./support.js";
 
 // The observer network belongs to the player. Switching cameras must never
 // consume a simulation action or change a replay's outcome.
@@ -79,6 +79,38 @@ export function downlink(cam, op) {
   cam.offline = 0;
 }
 
+export function sectorDroneStatus(cam, op, key) {
+  if (!key || !sectors[key]) {
+    return { state: "blind", wait: 0, isrLeft: 0, hasFeed: false, active: false };
+  }
+  const hasLocal = localFeed(op, key);
+  const wait = Math.max(0, (cam?.feeds?.get(key)?.until ?? 0) - op.time);
+  const isrActive = scanned(op, sectors[key].center) || scanned(op, sectors[key].at);
+  const isrLeft = isrActive && op.scout ? Math.max(0, Math.ceil(op.scout.at + patrolTime - op.time)) : 0;
+  const active = !!cam && cam.span < 650 && cam.channel === key && !cam.inbound && !cam.offline;
+  if (hasLocal && wait > 0) {
+    return { state: "offline", wait: Math.ceil(wait), isrLeft, hasFeed: true, active: false };
+  }
+  if (hasLocal) {
+    if (active && cam.attacker) {
+      return { state: "underFire", wait: 0, isrLeft, hasFeed: true, active: true };
+    }
+    const savedLift = cam?.views?.get(key)?.lift ?? 0;
+    const savedExp = cam?.feeds?.get(key)?.exposure ?? 0;
+    if (
+      (active && (cam.riskState === "climbing" || cam.riskState === "standoff" || cam.lift > 0.16)) ||
+      (!active && (savedLift > 0.35 || savedExp > 2))
+    ) {
+      return { state: "climbing", wait: 0, isrLeft, hasFeed: true, active };
+    }
+    return { state: "live", wait: 0, isrLeft, hasFeed: true, active };
+  }
+  if (isrActive) {
+    return { state: "isr", wait: 0, isrLeft, hasFeed: true, active: cam?.channel === "ISR" };
+  }
+  return { state: "blind", wait: 0, isrLeft: 0, hasFeed: false, active: false };
+}
+
 // Draw and hit-test the exact same projected locations at all map rotations.
 export function feedPins(cam, op) {
   if (!op.combined || cam.span < 650) return [];
@@ -89,7 +121,8 @@ export function feedPins(cam, op) {
     const [u, v] = sectors[key].center;
     const [x, y] = cam.screen(u + 157, v - 148);
     const wait = Math.max(0, (cam.feeds?.get(key)?.until ?? 0) - op.time);
-    pins.push({ key, x, y, wait });
+    const status = sectorDroneStatus(cam, op, key);
+    pins.push({ key, x, y, wait, state: status.state, selected: key === op.selected });
   }
   return pins;
 }

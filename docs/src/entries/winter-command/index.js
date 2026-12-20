@@ -49,7 +49,8 @@ export function createEntry(gl, host) {
     lastPipMode = "",
     lastSavedAt = 0,
     lastSavedActions = 0,
-    stageRecorded = false;
+    stageRecorded = false,
+    obsCache = null;
   function parseUrlStage() {
     const raw = Number(new URLSearchParams(location.search).get("stage"));
     return raw === 1 || raw === 2 || raw === 3 ? raw : null;
@@ -281,9 +282,11 @@ export function createEntry(gl, host) {
     }
   }
   function resumeBattle(save, op) {
-    const drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "low" });
+    const drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "auto" });
     drone.resize(state.drone.width, state.drone.height);
     const restored = drone.restoreCamera(save.camera, op);
+    // Keep live flight automatic on the risk boundary even when resuming older saves.
+    if (drone.altitudeMode !== "auto") drone.setAltitudeMode("auto");
     state.drone = drone;
     radio.reset();
     sound.reset();
@@ -345,7 +348,7 @@ export function createEntry(gl, host) {
         combined: !classicOrStorm,
         stage,
       })),
-      drone = (state.drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "low" }));
+      drone = (state.drone = new Drone({}, { orbitGround: true, tactical: true, altitudeMode: "auto" }));
     state.optics ??= new OpticsController();
     state.optics.reset();
     state.activeCam = drone;
@@ -799,21 +802,22 @@ export function createEntry(gl, host) {
   function update(dt) {
     const { drone, op } = state;
     if (state.briefing || !op.running) return;
-    time += dt;
+    const stepDt = Math.min(0.05, dt);
+    time += stepDt;
     if (!state.replay) planner.prepare(op, groundFor(op.impacts));
     const serial = drone.serial;
     if (state.replay) {
       const r = state.replay;
-      r.cursor = playTo(op, r.actions, r.cursor, op.time + op.fraction + dt * op.rate, () => drone.tick(op));
+      r.cursor = playTo(op, r.actions, r.cursor, op.time + op.fraction + stepDt * op.rate, () => drone.tick(op));
       if (state.highlights) {
         const hl = state.highlights;
-        hl.cutElapsed += dt;
+        hl.cutElapsed += stepDt;
         if (hl.cutElapsed >= (hl.cut?.duration ?? 5) || op.finished) {
           loadHighlightCut(hl, hl.idx + 1);
           return;
         }
       } else if (op.finished) return endReplay();
-    } else op.advance(dt * op.rate, () => drone.tick(op));
+    } else op.advance(stepDt * op.rate, () => drone.tick(op));
     if (!state.replay && !state.highlights && op.combined && op.stage > 0) {
       if (op.finished) {
         if (!stageRecorded) {
@@ -859,7 +863,55 @@ export function createEntry(gl, host) {
     const pipCam = !state.briefing && !op.finished && pipCanvas && width >= 680
       ? optics?.resolvePiP(op, drone, groupsAll, field, time, lang)
       : null;
-    const groups = observe(drone, op, perspCam, pipCam, groupsAll);
+    // Refresh sight network at ~15 Hz (and immediately on every sim tick, camera move, or optics/effect change)
+    // while keeping smooth 60 FPS interpolated vehicle/troop positions on intermediate sub-frames.
+    const obsKey =
+      op.time +
+      "|" +
+      (optics?.mode ?? "drone") +
+      "|" +
+      (drone.thermal ? 1 : 0) +
+      "|" +
+      (optics?.thermalPalette ?? 0) +
+      "|" +
+      (op.impacts.length) +
+      "|" +
+      (op.combined?.smoke?.length ?? 0) +
+      "|" +
+      (op.scout ? 1 : 0) +
+      "|" +
+      (op.heli || op.air ? Math.floor(op.fraction * 8) : 0) +
+      "|" +
+      Math.round(drone.x / 6) +
+      "|" +
+      Math.round(drone.z / 6) +
+      "|" +
+      Math.round(drone.yaw * 24) +
+      "|" +
+      Math.round(drone.span / 12) +
+      "|" +
+      (perspCam ? Math.round(perspCam.yaw * 20) + ":" + Math.round(perspCam.view.eye[0] / 2) : "");
+    let groups;
+    if (obsCache && obsCache.op === op && obsCache.drone === drone && obsCache.key === obsKey && obsCache.skip < 3 && drone.sight) {
+      obsCache.skip++;
+      const byId = new Map();
+      for (const c of obsCache.groups) if (c.g.side === "red") byId.set(c.g.id, c);
+      groups = [];
+      const motors = drone.sight.motors;
+      for (const col of groupsAll) {
+        if (col.g.side === "blue") {
+          groups.push(col);
+        } else {
+          const prev = byId.get(col.g.id);
+          if (!prev) continue;
+          const cars = col.cars.filter((car) => !car.absent && motors?.has(car.motor));
+          if (prev.members?.size || cars.length) groups.push({ ...col, cars, members: prev.members, fix: prev.fix, key: prev.key });
+        }
+      }
+    } else {
+      groups = observe(drone, op, perspCam, pipCam, groupsAll);
+      obsCache = { op, drone, key: obsKey, groups, skip: 0 };
+    }
     const scene = (drone.picture = battleView(op, drone));
     for (const feed of [perspCam, pipCam]) {
       if (feed?.meta?.mode === "fpv" && !scene.fpv?.lock) {
@@ -867,7 +919,8 @@ export function createEntry(gl, host) {
         feed.meta.callsign = "FPV STRIKE";
       }
     }
-    sound.sync(state.briefing || host.isPaused() || op.finished);
+    // Prepare the first exchange while orders are being placed in planning mode.
+    sound.sync(state.briefing || host.isPaused() || op.finished, !state.briefing && !op.finished);
     const activeCam = (state.activeCam = perspCam ?? drone);
     radio.sync(scene, drone, now, (rate) => sound.pingRadio(rate));
     state.radioLines = radio.active(now, lang);
@@ -882,8 +935,8 @@ export function createEntry(gl, host) {
       lastPipMode = pMode;
       const ctx2d = pipCanvas.getContext("2d");
       if (pMode === "minimap") {
-        if (modeChanged || pipTick % 2 === 1) drawTacticalMinimap(ctx2d, pipCam, scene, groups, field, time);
-      } else if (modeChanged || pipTick % 4 === 1) {
+        if (modeChanged || pipTick % 3 === 1) drawTacticalMinimap(ctx2d, pipCam, scene, groups, field, time);
+      } else if (modeChanged || pipTick % 6 === 1) {
         const pipFrame = forces(scene, pipCam, lensColumns(groups, pipCam, drone.sight));
         world.renderPiP(pipCanvas, pipCam, pipFrame, time);
         if (pMode === "overwatch") drawOverwatchOverlay(ctx2d, pipCam, scene, groups, field, time);
@@ -923,12 +976,19 @@ export function createEntry(gl, host) {
       {
         ewStrength: activeCam.ewStrength ?? drone.ewStrength ?? 0,
         altitudeMode: drone.altitudeMode,
+        altitude: drone.altitude,
+        flightSpeed: drone.flightSpeed ?? 0,
+        climbRate: drone.climbRate ?? 0,
+        yawRate: drone.yawRate ?? 0,
+        underFire: !!drone.attacker,
         lost: !!activeCam.meta?.lost,
         speed: parseFloat(activeCam.meta?.speed) || 0,
         lookYaw: state.optics?.lookYaw ?? 0,
         eta: parseFloat(activeCam.meta?.eta) || 0,
         sight: scene.sight,
         warActive: op.time >= 345,
+        lang,
+        allies: frame.allies,
         rate: op.rate,
       },
     );
@@ -1098,7 +1158,6 @@ export function createEntry(gl, host) {
     KeyC: "director",
     KeyF: "gun",
     KeyV: "quick-scout",
-    KeyH: "altMode",
     KeyU: "swapDrone",
     KeyG: "pingMode",
     KeyO: "togglePip",
@@ -1138,7 +1197,6 @@ export function createEntry(gl, host) {
       "KeyT",
       "KeyC",
       "KeyZ",
-      "KeyH",
       "KeyU",
       "KeyG",
       "KeyO",

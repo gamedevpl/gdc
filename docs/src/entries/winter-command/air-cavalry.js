@@ -200,18 +200,29 @@ export function airCombat(op, mesh, aircraft, height, time, shots, smoke, onScre
           shots.push({ id: "launch" + job.key + i, at: end, age: elapsed, pos: from, sample: mortar ? "cannon" : "rocket" });
       }
       if (u < 1 && inView) {
-        const tailU = max(0, u - (mortar ? 0.032 : heli ? 0.09 : 0.068));
-        mesh.beam(at(tailU), head, mortar ? 0.14 : 0.26, mortar ? 0.14 : 0.26, mortar ? 0xffe29c : 0xffb84d, 7);
-        mesh.add("ball", ...head, mortar ? 0.24 : 0.42, mortar ? 0.24 : 0.42, mortar ? 0.24 : 0.42, 0xfff6c4, 0, 0, 0, 7);
-        if (!mortar && lights && lights.length < 16 && i % 3 === 0) lights.push(head[0], head[1], head[2], 2.6);
+        if (mortar) {
+          // Dark finned mortar bomb without an artificial neon streak.
+          const tail = at(max(0, u - 0.005));
+          mesh.beam(tail, head, 0.13, 0.13, 0x2c3230, 2, "round");
+        } else {
+          const burning = heli || u < 0.72;
+          const bodyTail = at(max(0, u - (heli ? 0.02 : 0.012)));
+          mesh.beam(bodyTail, head, 0.18, 0.18, 0x3b403c, 2, "round");
+          if (burning) {
+            const flameTail = at(max(0, u - (heli ? 0.055 : 0.032)));
+            mesh.beam(flameTail, bodyTail, 0.24, 0.24, 0xff8b2e, 7);
+            mesh.add("ball", ...bodyTail, 0.34, 0.34, 0.34, 0xffdf96, 0, 0, 0, 7);
+            if (lights && lights.length < 16 && i % 3 === 0) lights.push(head[0], head[1], head[2], 2.4);
+          }
+        }
       }
       if (inView) {
         if (mortar) {
-          if (u < 1) {
-            for (let l = 1; l <= 7; l++) {
-              const v = max(0, u - l * 0.018);
+          if (u < 1 && u < 0.35) {
+            for (let l = 1; l <= 4; l++) {
+              const v = max(0, u - l * 0.014);
               const pos = at(v);
-              smoke.push([...pos, 0.16 + l * 0.055, 0.28 * (1 - l / 8), i * 131 + l, 0.92]);
+              smoke.push([...pos, 0.14 + l * 0.05, 0.16 * (1 - l / 5), i * 131 + l, 0.76]);
             }
           }
         } else {

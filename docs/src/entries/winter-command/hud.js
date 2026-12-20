@@ -2,6 +2,7 @@ import { canOrder, fieldOrders } from "./theatre.js";
 import { missions, heavy, symbols, remaining, fallTime } from "./ordnance.js";
 import { report, spottedColumn } from "./dispatch-view.js";
 import { intel, confirmedLock } from "./intelligence.js";
+import { sectorDroneStatus } from "./observers.js";
 import { headings, neighbor, sectors } from "./routes.js";
 import { overview } from "./command-map.js";
 import { icon } from "./symbols.js";
@@ -277,18 +278,24 @@ const words = {
   ],
   gSec4H: ["4. Kamery, drony i sterowanie", "4. Feeds, Drones & Controls"],
   gSec4P: [
-    "<b>Przeciągnij</b> przesuwanie · <b>Dwuklik</b> zbliżenie · <b>PPM / ŚPM / Shift+przeciągnij / Q,E</b> orbita · <b>H</b> pułap <b>LOW/HIGH</b> · <b>U</b> zmiana drona · <b>G</b> Laser Ping · <b>4–8</b> Dron / Kask żołnierza / Kamera wozu / Maszt OP / FPV · <b>M</b> dym z kasku · <b>[ / ]</b> zmiana źródła · <b>T</b> termowizja (przebija dym i zawieję) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> czysty kadr · <b>REEL / REC</b> montaż i nagranie WebM.",
-    "<b>Drag</b> pan · <b>Double-click</b> zoom · <b>Right/Middle/Shift-drag or Q/E</b> orbit · <b>H</b> <b>LOW/HIGH</b> altitude · <b>U</b> swap drone · <b>G</b> Laser Ping · <b>4–8</b> Drone / Helmet Cam / Vehicle FLIR / OP Mast / FPV · <b>M</b> squad smoke · <b>[ / ]</b> cycle source · <b>T</b> FLIR thermal (cuts through smoke & squall) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> clean HUD · <b>REEL / REC</b> highlight director & WebM clip.",
+    "<b>Przeciągnij</b> przesuwanie · <b>Dwuklik / kółko</b> zbliżenie · <b>PPM / ŚPM / Shift+przeciągnij / Q,E</b> orbita · Dron sam lata na <b>granicy ryzyka</b>: gdy wróg otwiera ogień, automatycznie wznosi się na bezpieczny pułap, a przybliżenie przechodzi z <b>optycznego (1–4×)</b> w <b>cyfrowy (&gt;4×)</b> · <b>U</b> zmiana drona · <b>G</b> Laser Ping · <b>4–8</b> Dron / Kask / Wóz IR / OP / FPV · <b>M</b> dym z kasku · <b>[ / ]</b> źródło · <b>T</b> termowizja · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> czysty kadr · <b>REEL / REC</b>.",
+    "<b>Drag</b> pan · <b>Double-click / wheel</b> zoom · <b>Right/Middle/Shift-drag or Q/E</b> orbit · Your drone rides the <b>risk boundary</b> automatically: under fire it climbs to standoff altitude and zooms via <b>optical (1–4×)</b> then <b>digital (&gt;4×)</b> · <b>U</b> swap drone · <b>G</b> Laser Ping · <b>4–8</b> Drone / Helmet / Vehicle FLIR / OP / FPV · <b>M</b> squad smoke · <b>[ / ]</b> cycle source · <b>T</b> FLIR thermal · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> clean HUD · <b>REEL / REC</b>.",
   ],
   feedDrone: ["DRON", "DRONE"],
   feedHelmet: ["KASK", "HELMET"],
   feedVehicle: ["WÓZ IR", "VEH IR"],
   feedOp: ["OP", "OP"],
   feedFpv: ["FPV", "FPV"],
-  altLow: ["LOW ✦", "LOW ✦"],
-  altHigh: ["HIGH", "HIGH"],
-  altLowTip: ["Pułap niski (H): laser koryguje artylerię (−2s, ciaśniejszy rozrzut), ryzyko ostrzału", "Low altitude (H): laser tightens artillery (−2s, tight spread), draws rifle fire"],
-  altHighTip: ["Pułap wysoki (H): bezpieczny od karabinów, wolniejsze zużycie baterii", "High altitude (H): safe from rifles, lower battery drain"],
+  uavLive: ["DRON OK", "UAV LIVE"],
+  uavFire: ["POD OGNIEM ▲", "UNDER FIRE ▲"],
+  uavClimb: ["PUŁAP ▲", "STANDOFF ▲"],
+  uavDown: ["DRON ZESTRZ.", "UAV DOWN"],
+  uavIsr: ["ZWIAD ISR", "ISR PATROL"],
+  uavBlind: ["BRAK DRONA", "NO UAV"],
+  uavTip: [
+    "Status udronowienia wybranego sektora: własne sektory i oddziały dają lokalnego drona; poza nimi użyj zwiadu (V)",
+    "Drone coverage in selected sector: held sectors and troops provide local drones; send Scout (V) for blind ground",
+  ],
   swapTip: ["Zmień na świeżego drona z puli (U)", "Swap to fresh drone in fleet (U)"],
   pingBtn: ["✦ PING", "✦ PING"],
   pingTip: ["Laser Ping (G): kliknij cel, by zwiększyć celność artylerii/rakiet przez 18s", "Laser Ping (G): click target to guide artillery/rockets for 18s"],
@@ -422,7 +429,7 @@ export function mountHud(host, dispatch) {
       );
     return (
       plate(
-        button("inspect", "inspect", "<span></span>", "sector") +
+        button("inspect", "inspect", `<span><i class="uav-dot"></i><b></b></span>`, "sector") +
           `<div class="strength"><b class="you"><em>${word("lblYou")}</em> <span></span></b><small class="foe"><em>${word("lblFoe")}</em> <span></span></small></div><i class="control" role="meter" aria-valuemin="-40" aria-valuemax="40"></i>`,
       ) +
       plate(
@@ -558,7 +565,7 @@ export function mountHud(host, dispatch) {
      <button type="button" data-cmd="feed-fpv" class="toc-btn fpv-feed"><span>${word("feedFpv")}</span><kbd>8</kbd></button>
    </div>
    <div class="toc-sub">
-     <button type="button" data-cmd="altMode" class="toc-chip alt-mode" aria-label="${word("altLowTip")}"><b></b></button>
+     <span class="toc-uav" title="${word("uavTip")}"></span>
      <button type="button" data-cmd="swapDrone" class="toc-chip fleet-btn" aria-label="${word("swapTip")}"><b></b><i></i></button>
      <button type="button" data-cmd="feedPrev" class="toc-chip src-nav" hidden>◀</button>
      <span class="toc-src" hidden></span>
@@ -805,13 +812,35 @@ export function mountHud(host, dispatch) {
       }
     }
     const isMap = !inOptic && overview(drone);
-    const altBtn = find(".alt-mode");
-    altBtn.hidden = inOptic || isMap;
-    if (!altBtn.hidden) {
-      const isLow = drone.altitudeMode === "low";
-      text(altBtn.querySelector("b"), word(isLow ? "altLow" : "altHigh"));
-      altBtn.classList.toggle("is-low", isLow);
-      label(altBtn, word(isLow ? "altLowTip" : "altHighTip"));
+    const uavBadge = find(".toc-uav");
+    if (uavBadge) {
+      uavBadge.hidden = inOptic;
+      if (!uavBadge.hidden) {
+        const st = sectorDroneStatus(drone, op, op.selected);
+        let badgeTxt;
+        if (st.state === "offline") badgeTxt = `${op.selected} · ${word("uavDown")} ${st.wait}s`;
+        else if (st.state === "underFire") badgeTxt = `${op.selected} · ${word("uavFire")}`;
+        else if (st.state === "climbing") {
+          const z = !isMap && drone.zoomStage === "digital"
+            ? (lang === "pl" ? "CYF" : "DIG") + " " + drone.magnification.toFixed(1) + "×"
+            : !isMap && drone.zoomStage === "optical"
+              ? "OPT " + drone.magnification.toFixed(1) + "×"
+              : word("uavClimb");
+          badgeTxt = `${op.selected} · ${z}`;
+        } else if (st.state === "live") {
+          const z = !isMap && drone.zoomStage === "digital"
+            ? (lang === "pl" ? "CYF" : "DIG") + " " + drone.magnification.toFixed(1) + "×"
+            : !isMap && drone.zoomStage === "optical"
+              ? "OPT " + drone.magnification.toFixed(1) + "×"
+              : drone.laserActive && !isMap
+                ? `${word("uavLive")} ✦`
+                : word("uavLive");
+          badgeTxt = `${op.selected} · ${z}`;
+        } else if (st.state === "isr") badgeTxt = `${op.selected} · ${word("uavIsr")} ${st.isrLeft}s`;
+        else badgeTxt = `${op.selected} · ${word("uavBlind")}`;
+        text(uavBadge, badgeTxt);
+        uavBadge.dataset.state = !isMap && drone.zoomStage === "digital" ? "digital" : st.state;
+      }
     }
     const fleetBtn = find(".fleet-btn");
     const curUnit = drone.currentUnit;
@@ -1049,14 +1078,23 @@ export function mountHud(host, dispatch) {
     text(alt.querySelector("strong"), map ? word("lblMap") : blind ? word("fog") : channel === "IN" ? "↗" : (channel ?? "HQ"));
     alt.querySelector("svg").style.transform = "rotate(" + -drone.yaw + "rad)";
     const lens = alt.querySelector("b");
+    const zStage = drone.zoomStage ?? "native";
+    alt.classList.toggle("is-optical", !map && zStage === "optical");
+    alt.classList.toggle("is-digital", !map && zStage === "digital");
     lens.hidden = map || (drone.magnification < 1.1 && !drone.inbound && !drone.offline);
     text(
       lens,
-      drone.offline ? drone.offline + "s" : drone.inbound ? "#" + drone.serial : drone.magnification.toFixed(1) + "×",
+      drone.offline
+        ? drone.offline + "s"
+        : drone.inbound
+          ? "#" + drone.serial
+          : (zStage === "digital" ? (lang === "pl" ? "CYF " : "DIG ") : zStage === "optical" ? "OPT " : "") +
+            drone.magnification.toFixed(1) + "×",
     );
     for (const id of ["map", "plus", "minus"]) btn(id).disabled = !!drone.inbound && (id === "plus" || !op.combined);
     alt.style.setProperty("--charge", 100 * drone.signal + "%");
-    text(find(".alt span"), map ? "Q/E" : blind ? "V" : Math.round(drone.altitude) + "m");
+    const climbMark = !map && !blind && (drone.riskState === "climbing" || drone.riskState === "underFire") ? "▲" : "";
+    text(find(".alt span"), map ? "Q/E" : blind ? "V" : climbMark + Math.round(drone.altitude) + "m");
     label(btn("map"), word("map") + " · " + (map ? word("strategic") : word("link")));
     const selected = op.selected,
       order = op.orders[selected];
@@ -1196,7 +1234,24 @@ export function mountHud(host, dispatch) {
     find(".recalls").hidden = recallsHidden;
     root.classList.toggle("has-recalls", !recallsHidden);
     if (mode === "normal" || mode === "ping") {
-      text(btn("inspect").querySelector("span"), selected);
+      const inspectBtn = btn("inspect");
+      text(inspectBtn.querySelector("span b"), selected);
+      const secUav = sectorDroneStatus(drone, op, selected);
+      const uavDot = inspectBtn.querySelector(".uav-dot");
+      if (uavDot) uavDot.dataset.state = secUav.state;
+      const uavWord =
+        secUav.state === "offline"
+          ? `${word("uavDown")} ${secUav.wait}s`
+          : secUav.state === "underFire"
+            ? word("uavFire")
+            : secUav.state === "climbing"
+              ? word("uavClimb")
+              : secUav.state === "live"
+                ? word("uavLive")
+                : secUav.state === "isr"
+                  ? `${word("uavIsr")} ${secUav.isrLeft}s`
+                  : word("uavBlind");
+      label(inspectBtn, `${word("inspect")} · ${selected} · ${uavWord}`);
       const rep = intel(drone, selected);
       text(
         find(".strength .you span"),

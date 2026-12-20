@@ -55,19 +55,19 @@ function airframe(mesh, p, local, time, job, smoke, lights, shots) {
         if (time < arrival(job, i) - fallTime || (job.exit ?? Infinity) < arrival(job, i) - fallTime)
           store(mesh, local(...rack(i)), p.yaw, p.pitch, p.bank);
       }
-    // Warm jet exhaust wake + crisp high-G wingtip condensation vortex ribbons.
-    const tipStrength = Math.min(0.46, 0.16 + Math.abs(p.bank ?? 0) * 0.38);
-    for (let i = 1; i <= 14; i++) {
-      const dt = i * 0.042,
+    // Tight high-speed jet exhaust wake + crisp high-G wingtip condensation vortex ribbons.
+    const tipStrength = Math.min(0.56, 0.2 + Math.abs(p.bank ?? 0) * 0.42);
+    for (let i = 1; i <= 18; i++) {
+      const dt = i * 0.018,
         prior = job.loss && time - dt >= job.loss.at
           ? lossPose(job.loss, time - dt)
           : airbornePose(job, fixedWing(job, time - dt));
       const pLocal = hardpoint(prior);
-      const origin = pLocal(-6.85 - 4.4 * dt, 0, s * 0.97);
-      smoke.push([...origin, 0.46 + dt * 1.95, 0.25 * (1 - dt / 0.62), 13 * i, 0.42]);
-      if (i <= 12) {
+      const origin = pLocal(-6.85 - 2.6 * dt, 0, s * 0.97);
+      smoke.push([...origin, 0.52 + dt * 2.8, 0.28 * (1 - dt / 0.36), 13 * i, 0.48]);
+      if (i <= 16) {
         const tip = pLocal(-4.35, 0.12, s * 6.49);
-        smoke.push([...tip, 0.17 + dt * 0.52, tipStrength * (1 - dt / 0.54), 59 * i + s, 0.94]);
+        smoke.push([...tip, 0.19 + dt * 0.85, tipStrength * (1 - dt / 0.32), 59 * i + s, 0.95]);
       }
     }
   }
@@ -112,17 +112,17 @@ function airframe(mesh, p, local, time, job, smoke, lights, shots) {
 export function drawStrike(mesh, job, time, height, onScreen, smoke, lights = null, shots = null) {
   if (job.loss && time >= job.loss.end) return;
   const p = job.loss ? lossPose(job.loss, time) : airbornePose(job, fixedWing(job, time));
-  if (onScreen(p, p.y, 135)) airframe(mesh, p, hardpoint(p), time, job, smoke, lights, shots);
+  if (onScreen(p, p.y, 190)) airframe(mesh, p, hardpoint(p), time, job, smoke, lights, shots);
   job.points.forEach((point, i) => {
     const bomb = fallingBomb(job, i, time, height);
     if (!bomb) return;
     const { pos, yaw, pitch, u, at } = bomb;
-    if (!onScreen({ x: pos[0], z: pos[2] }, pos[1], 32)) return;
+    if (!onScreen({ x: pos[0], z: pos[2] }, pos[1], 45)) return;
     store(mesh, pos, yaw, pitch, 0);
-    if (u > 0.05) {
-      mesh.beam(at(Math.max(0, u - 0.055)), pos, 0.095, 0.095, 0xffe4aa, 7);
-      for (let j = 1; j <= 8; j++)
-        smoke.push([...at(Math.max(0, u - 0.008 * j)), 0.22 + j * 0.062, (9 - j) * 0.052, 13 * i + j, 0.92]);
+    if (u > 0.06) {
+      // Subtle translucent slipstream vapor off falling iron bombs (no glowing neon beams).
+      for (let j = 1; j <= 6; j++)
+        smoke.push([...at(Math.max(0, u - 0.006 * j)), 0.18 + j * 0.055, (7 - j) * 0.036, 13 * i + j, 0.86]);
     }
   });
 }

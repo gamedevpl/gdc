@@ -12,6 +12,7 @@ export const exposureLimit = 12;
 const climbTime = 6,
   cruiseHeight = 172;
 export const safeAltitude = 135;
+export const opticalZoomLimit = 4;
 const keysHeld = [
   "KeyW",
   "KeyS",
@@ -60,6 +61,14 @@ export class Drone {
     this.serial = 1;
     this.exposure = 0;
     this.returnFlight = null;
+    this.riskDanger = false;
+    this.flightSpeed = 0;
+    this.climbRate = 0;
+    this.yawRate = 0;
+    this.bankVisual = 0;
+    this.pitchVisual = 0;
+    this.flightClock = 0;
+    this._kinPrev = null;
     this.home(true);
   }
   // Airframes and observation history depend on player camera movement,
@@ -167,7 +176,7 @@ export class Drone {
       (!this.sight || this.sight.linked) &&
       (!this.fleet || this.currentUnit.status === "active") &&
       this.span < 420 &&
-      this.altitudeMode === "low" &&
+      this.altitudeMode !== "high" &&
       this.altitude < safeAltitude &&
       this.ewStrength < 0.72
     );
@@ -201,6 +210,30 @@ export class Drone {
   }
   get magnification() {
     return this.range / (0.82 * this.span);
+  }
+  get opticalZoom() {
+    return clamp(this.magnification, 1, opticalZoomLimit);
+  }
+  get digitalZoom() {
+    return this.magnification > opticalZoomLimit ? this.magnification / opticalZoomLimit : 1;
+  }
+  get opticalFactor() {
+    return clamp((this.opticalZoom - 1) / (opticalZoomLimit - 1), 0, 1);
+  }
+  get digitalFactor() {
+    return this.digitalZoom > 1 ? clamp(Math.log2(this.digitalZoom) / 2.2, 0, 1) : 0;
+  }
+  get zoomStage() {
+    if (this.magnification <= 1.08) return "native";
+    if (this.magnification <= opticalZoomLimit + 0.05) return "optical";
+    return "digital";
+  }
+  get riskState() {
+    if (this.inbound || this.offline) return "lost";
+    if (this.attacker) return "underFire";
+    if (this.riskDanger && this.escape > (this.previousEscape ?? this.escape) + 0.005) return "climbing";
+    if (this.riskDanger || (this.altitude >= safeAltitude && this.magnification > 1.08)) return "standoff";
+    return "low";
   }
   get ratio() {
     return this.width / this.height;
@@ -409,8 +442,11 @@ export class Drone {
     return true;
   }
   step(dt, fraction) {
+    const dtKin = dt > 0.001 && dt <= 0.25 ? dt : 0;
+    const prevAir = this._kinPrev ? this._kinPrev : { air: this.aircraft, yaw: this.yaw, alt: this.altitude };
     if (this.inbound) {
       this.approach(fraction);
+      this._updateKinematics(dtKin, prevAir);
       return;
     }
     const lift = lerp(this.previousEscape ?? this.escape, this.escape, fraction);
@@ -464,6 +500,39 @@ export class Drone {
       }
     }
     this.constrain();
+    this._updateKinematics(dtKin, prevAir);
+  }
+  _updateKinematics(dt, prev) {
+    const air = this.aircraft;
+    const alt = this.altitude;
+    if (dt > 0 && this.span < 650) {
+      this.flightClock += dt;
+      const vx = (air[0] - prev.air[0]) / dt;
+      const vz = (air[1] - prev.air[1]) / dt;
+      const dYaw = Math.atan2(sin(this.yaw - prev.yaw), cos(this.yaw - prev.yaw));
+      const yr = dYaw / dt;
+      const climb = (alt - prev.alt) / dt;
+      const spd = min(90, Math.hypot(vx, vz));
+      // Project airframe velocity into camera-local right/forward for authentic quadcopter bank/pitch telemetry.
+      const lat = vx * cos(this.yaw) - vz * sin(this.yaw);
+      const fwd = vx * sin(this.yaw) + vz * cos(this.yaw);
+      const blend = 1 - exp(-7.5 * dt);
+      this.flightSpeed = lerp(this.flightSpeed, spd, blend);
+      this.climbRate = lerp(this.climbRate, clamp(climb, -40, 40), blend);
+      this.yawRate = lerp(this.yawRate, clamp(yr, -3.5, 3.5), blend);
+      const targetBank = clamp(-lat * 0.0042 - yr * 0.24, -0.34, 0.34);
+      const targetPitch = clamp(fwd * 0.0026 + climb * 0.014, -0.24, 0.24);
+      this.bankVisual = lerp(this.bankVisual, targetBank, 1 - exp(-6.2 * dt));
+      this.pitchVisual = lerp(this.pitchVisual, targetPitch, 1 - exp(-6.2 * dt));
+    } else if (dt > 0) {
+      const decay = exp(-8 * dt);
+      this.flightSpeed *= decay;
+      this.climbRate *= decay;
+      this.yawRate *= decay;
+      this.bankVisual *= decay;
+      this.pitchVisual *= decay;
+    }
+    this._kinPrev = { air, yaw: this.yaw, alt };
   }
 
   replace() {
@@ -539,7 +608,9 @@ export class Drone {
         } else if (u.status === "ready") {
           u.battery = min(100, u.battery + 2.2);
         } else if (u.status === "active" && watching && this.span < 650 && this.channel !== "ISR" && !this.offline && !this.inbound) {
-          const drain = (this.altitudeMode === "low" ? 0.85 : 0.28) + this.ewStrength * 0.65;
+          const lowFlight = this.altitudeMode === "low" || (this.altitudeMode === "auto" && this.altitude < safeAltitude);
+          const climbStrain = this.escape > (this.previousEscape ?? this.escape) + 0.005 ? 0.24 : 0;
+          const drain = (lowFlight ? 0.78 : 0.3) + climbStrain + this.ewStrength * 0.65;
           u.battery = max(0, u.battery - drain);
           if (u.battery <= 0) {
             u.status = "rtb";
@@ -556,7 +627,10 @@ export class Drone {
       if (this.currentUnit.status === "ready") this.currentUnit.status = "active";
       else this.swapDrone();
     }
-    if ((op.combined && this.flight) || this.offline || this.channel === "ISR" || this.channel === "MAP") return;
+    if ((op.combined && this.flight) || this.offline || this.channel === "ISR" || this.channel === "MAP") {
+      this.riskDanger = false;
+      return;
+    }
     if (this.returnFlight) {
       const f = this.returnFlight;
       if (op.finished) f.remaining = 1;
@@ -571,6 +645,7 @@ export class Drone {
     if (op.finished || !watching) {
       this.attacker = null;
       this.exposure = 0;
+      this.riskDanger = false;
       return;
     }
     const eye = this.aircraft;
@@ -607,6 +682,7 @@ export class Drone {
           this.attacker = g;
         }
       }
+    this.riskDanger = danger;
     this.previousEscape = this.escape;
     if (forcedHigh) this.escape = clamp(this.escape + 1 / 3, 0, 1);
     else if (forcedLow) this.escape = clamp(this.escape - 1 / 3, 0, 1);
@@ -627,7 +703,27 @@ export class Drone {
     }
   }
   debug() {
-    const { x, z, altitude, span, signal, inbound, serial, yaw, pitch, magnification, aircraft } = this;
+    const {
+      x,
+      z,
+      altitude,
+      span,
+      signal,
+      inbound,
+      serial,
+      yaw,
+      pitch,
+      magnification,
+      opticalZoom,
+      digitalZoom,
+      opticalFactor,
+      digitalFactor,
+      zoomStage,
+      riskState,
+      flightSpeed,
+      climbRate,
+      aircraft,
+    } = this;
     return {
       x,
       z,
@@ -639,6 +735,14 @@ export class Drone {
       yaw,
       pitch,
       magnification,
+      opticalZoom,
+      digitalZoom,
+      opticalFactor,
+      digitalFactor,
+      zoomStage,
+      riskState,
+      flightSpeed,
+      climbRate,
       aircraft,
       channel: this.channel,
       offline: this.offline,

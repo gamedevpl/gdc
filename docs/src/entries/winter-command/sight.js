@@ -113,16 +113,23 @@ export function obstruction(from, to, field, step = 0.19) {
     dz = to[2] - from[2],
     dy = to[1] - from[1];
   const n = Math.ceil(hypot(dx, dz) / step);
+  if (n <= 1) return null;
+  const invN = 1 / n,
+    sx = dx * invN,
+    sz = dz * invN,
+    sy = dy * invN;
   const checkEvery = step < 0.3;
   const hasRaster = typeof field.raster === "function";
   let lastTileX = NaN,
     lastTileZ = NaN,
     tileData = null;
+  let x = from[0],
+    z = from[2],
+    y = from[1];
   for (let i = 1; i < n; i++) {
-    const u = i / n,
-      x = from[0] + u * dx,
-      z = from[2] + u * dz,
-      y = from[1] + u * dy;
+    x += sx;
+    z += sz;
+    y += sy;
     let top = 0;
     if (hasRaster) {
       const tx = Math.floor(x * 0.0625),
