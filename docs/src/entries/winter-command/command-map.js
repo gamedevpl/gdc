@@ -351,7 +351,26 @@ export function tactical(c, state, groups, time, lang) {
       route(c, shorten(points.map(project), small ? 13 : 19), mint, selected ? 3 : 1.6, time);
       c.globalAlpha = 1;
     }
-    if (!p || !moving || g.wait || p.absent) continue;
+    if (!p || g.wait || p.absent) continue;
+    if (g.role === "tank" && op.stage) {
+      // The visible car, never a sector centre or a hidden enemy roster.
+      c.save();
+      c.translate(...cam.screen(p.x, p.z));
+      c.rotate(cam.yaw - p.yaw);
+      const scale = small ? 0.72 : 1;
+      c.scale(scale, scale);
+      c.fillStyle = ink;
+      c.fillRect(-10, -7, 20, 14);
+      c.fillStyle = p.damage?.disabled ? gold : g.side === "blue" ? mint : red;
+      c.fillRect(-9, -6, 18, 3);
+      c.fillRect(-9, 3, 18, 3);
+      c.rotate(-p.bearing);
+      c.fillRect(-4, -3, 8, 6);
+      c.fillRect(3, -1.2, 12, 2.4);
+      c.restore();
+      continue;
+    }
+    if (!moving) continue;
     c.save();
     c.translate(...cam.screen(p.x, p.z));
     c.rotate(cam.yaw - p.yaw);

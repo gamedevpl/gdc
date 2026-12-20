@@ -107,6 +107,7 @@ export function fixedWing(job, time) {
   };
 }
 export function airborne(job, time) {
+  if (job.loss) return time < job.loss.end;
   if (job.kind === "rockets") return time - job.exit < 1.2;
   const { x, z } = job.kind === "heli" ? departure(job, time) : fixedWing(job, time);
   return x > -1250 && x < 7250 && z > -1250 && z < 5250;

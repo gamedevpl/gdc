@@ -1,3 +1,4 @@
+import { redSoldier } from "./actor-id.js";
 import { cross3, lerp, smoothstep } from "./gl-utils.js";
 import { sub, plus, unit, length, midpoint } from "./simulation.js";
 
@@ -11,7 +12,7 @@ const cloth = 0x938360,
 const web = 0x4f4b39,
   flap = 0x857a55,
   hardware = 0x464c48;
-const winterCover = (id) => (id >= 512 ? 0xb9ad96 : 0x637466);
+const winterCover = (id) => (redSoldier(id) ? 0xb9ad96 : 0x637466);
 const camouflage = (id) => 6 + ((id * 0.618) % 1);
 
 export function looseKit(add, joint, pos, id) {

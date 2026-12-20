@@ -135,9 +135,27 @@ export function truck(mesh, state, pixels) {
   // Heavy front bumper with bumperettes & tow shackles.
   box(3.26, 0.78, 0, 0.24, 0.3, 2.38, steel, 0, 0, 0, 10);
   box(-1.04, 1.51, 0, 4.16, 1.37, 2.36, paint);
-  // Rounded arched cargo canvas canopy instead of flat box.
-  part("pad", -1.06, 2.38, 0, 4.2, 0.66, 2.28, 0x867f63, 0, 0, 0, 5);
-  box(-1.06, 2.69, 0, 4.18, 0.11, 1.98, snow);
+  if (state.radar != null) {
+    // Separate the rotating array, mast and twin elevated launcher banks.
+    const a = state.radar;
+    box(-1.04, 2.19, 0, 4.17, 0.14, 2.38, dark);
+    part("round", 0.33, 3.12, 0, 0.22, 1.89, 0.22, steel);
+    box(0.33, 4.03, 0, 0.24, 0.95, 2.34, paint, a);
+    box(0.33 + 0.13 * cos(a), 4.03, -0.13 * sin(a), 0.05, 0.76, 2.12, 0x263e48, a);
+    box(0.33, 4.54, 0, 0.24, 0.06, 2.34, snow, a);
+    for (const s of [-1, 1]) {
+      box(-1.74, 2.54, 0.72 * s, 0.95, 0.65, 0.57, steel);
+      for (let k = 0; k < 2; k++) {
+        const z = (0.48 + k * 0.43) * s;
+        part("round", -1.58, 2.99, z, 0.4, 2.76, 0.4, 0x77815c, 0, -1.09);
+        part("round", -0.36, 3.63, z, 0.41, 0.12, 0.41, dark, 0, -1.09);
+        part("round", -2.72, 2.40, z, 0.41, 0.14, 0.41, steel, 0, -1.09);
+      }
+    }
+  } else {
+    part("pad", -1.06, 2.38, 0, 4.2, 0.66, 2.28, 0x867f63, 0, 0, 0, 5);
+    box(-1.06, 2.69, 0, 4.18, 0.11, 1.98, snow);
+  }
   box(2.08, 1.63, 0, 2.01, 1.87, 2.33, 0x6d7457);
   // Rubber surrounds sit just behind the glass and retain a dark edge in sunlight.
   // Keep exact 3 kind=16 glazing boxes (1 windscreen + 2 side cab windows).

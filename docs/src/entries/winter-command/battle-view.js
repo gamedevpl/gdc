@@ -1,3 +1,4 @@
+import { redSoldier } from "./actor-id.js";
 import { crossing } from "./crossroads.js";
 import { flights, sorties } from "./support.js";
 import { intel, knownTarget } from "./intelligence.js";
@@ -35,7 +36,7 @@ export function battleView(op, cam) {
   view.falls = op.falls.filter((p) => friendly(p) || net.sees(p.actor, 0.43));
   view.grenades = op.grenades.filter((b) => friendly(b) || net.detect(b.from));
   view.fire = op.fire.filter((e) => {
-    if (e.vehicle ? friendly(e) : e.id < 512) return true;
+    if (e.vehicle ? friendly(e) : !redSoldier(e.id)) return true;
     return e.vehicle ? net.detect(e.from) : net.people.has(e.id);
   });
   const visibleImpact = (e) => e.points.some(seen);
@@ -89,6 +90,7 @@ export function battleView(op, cam) {
       ...op.combined,
       bridgeUntil: terrain.bridgeUntil ?? 0,
       burns: op.combined.burns.filter(seen),
+      airWrecks: op.combined.airWrecks.filter((e) => now >= e.at && (friendly(e) || seen(e))),
       intercepts: op.combined.intercepts.filter((e) => friendly(e) || seen(e)),
       log: op.combined.log.filter((e) => e.type !== "bridge" || bridgeSeen),
     };

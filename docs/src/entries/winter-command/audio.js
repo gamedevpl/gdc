@@ -874,7 +874,9 @@ export function createWinterAudio(host) {
           }
         } else if (shot.vehicle) {
           const vBoost = sDist > 500 ? 2.2 : sDist > 200 ? 1.45 : 1.2;
-          start(shot.rocket ? "shell" : "cannon", shot.pos, vBoost, (shot.rocket ? 1.05 : 1.18) * rr, false, 0, isClose);
+          const sample = shot.rocket ? (samples.has("rocket") ? "rocket" : "shell") : "cannon";
+          const pitch = shot.cannon ? 0.78 : shot.rocket ? 1.05 : 1.18;
+          start(sample, shot.pos, vBoost, pitch * rr, false, 0, isClose);
           if (sDist < 180) cue("thump", shot.pos, 0.94 * rr, 0.78);
         } else if (shot.mg && samples.has("mg")) {
           start("mg", shot.pos, 1.55, (0.94 + 0.12 * (shotSeq % 3) * 0.5) * rr, false, 0, isClose);

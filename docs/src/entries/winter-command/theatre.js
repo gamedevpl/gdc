@@ -1,3 +1,4 @@
+import { defendAirspace, transmitter } from "./air-defence.js";
 import { crossing } from "./crossroads.js";
 import { sectors, convoyPoint, distance, front, routes, speed, duration } from "./routes.js";
 import { stock } from "./battery.js";
@@ -5,7 +6,7 @@ import { locate } from "./positions.js";
 import { worldGeometry } from "./landscape.js";
 import { exitFlight } from "./storm.js";
 const { hypot, min, max } = Math;
-export const vehicleOnly = (g) => g.role === "tank" || g.role === "truck";
+export const vehicleOnly = (g) => g.role === "tank" || g.role === "truck" || g.role === "flak";
 export const fieldOrders = ["screen", "dig", "jam"];
 export function theatre() {
   return {
@@ -18,6 +19,8 @@ export function theatre() {
     log: [],
     tracks: [],
     intercepts: [],
+    airTracks: [],
+    airWrecks: [],
     pendingWorks: [],
     next: { screen: 0, dig: 0, jam: 0 },
     cursor: 0,
@@ -54,6 +57,7 @@ export function canOrder(op, type, key) {
   const c = op.combined;
   if (!c || !op.running || !op.orders[key] || !fieldOrders.includes(type) || c.next[type] > op.time) return false;
   if (type === "dig") return op.orders[key].stance === "hold" && !!post(op, key) && op.time + 12 < duration;
+  if (type === "jam" && op.stage) return !!transmitter(op, key);
   if (type === "jam") return op.blue.some((g) => g.to === key && g.strength && g.members && !g.back);
   return true;
 }
@@ -67,7 +71,7 @@ export function fieldOrder(op, type, key) {
     for (let i = -2; i <= 2; i++) c.smoke.push({ key, x: x - 18, z: z + i * 14, at, until: at + 32 });
   } else if (type === "dig") {
     c.pendingWorks.push({ key, at: at + 12 });
-  } else c.jammer = { key, x, z, at, until: at + 42 };
+  } else c.jammer = { key, x, z, at, until: at + 42, source: transmitter(op, key)?.id };
   c.next[type] = at + { screen: 65, dig: 74, jam: 90 }[type];
   op.event(type, key);
   return true;
@@ -192,6 +196,7 @@ function airDefence(op) {
   const c = op.combined,
     now = op.time;
   c.intercepts = c.intercepts.filter((b) => now - b.at < 4);
+  if (op.stage) return defendAirspace(op);
   const jobs = [op.incoming, ...op.storm.strikes, op.fpv, op.heli, op.scout].filter(
     (j) => j && ["air", "heli", "fpv", "scout"].includes(j.kind),
   );
@@ -329,6 +334,9 @@ export function recordTick(op) {
         "repaired",
         "intercepted",
         "denied",
+        "disrupted",
+        "shotDown",
+        "airLoss",
       ].includes(event.type)
     ) {
       c.log.push({ ...event });

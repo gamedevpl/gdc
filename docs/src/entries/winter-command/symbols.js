@@ -29,6 +29,8 @@ const shell = (x, y, s) =>
   '<path fill="#13252b" d="M-5 10H5V12H-5Z"/></g>';
 const symbols = {
   thermal: line("M3 24Q24 -2 45 24Q24 50 3 24Z") + disc(24, 24, 9, 2) + fill("M24 15A9 9 0 0 1 24 33Z"),
+  flak: line("M8 11Q10 30 31 25L8 11ZM17 18L31 5M24 7Q36 11 36 21M30 2Q42 6 43 18M20 26L14 34M21 27L27 34", 3)
+    + fill("M3 34H45V39H3Z") + wheel(10, 40) + wheel(38, 40),
   tank: fill("M4 23H39L45 31H4ZM14 13H29L35 22H10Z") + line("M28 17H46M8 35H41L37 41H12ZM19 11V5", 3),
   jam: disc(24, 21, 4) + line("M18 42L24 25 30 42M15 12Q7 21 15 30M33 12Q41 21 33 30M9 6Q-3 21 9 36M39 6Q51 21 39 36"),
   screen: fill("M5 31Q-3 15 14 15C13 2 32 2 32 15Q49 12 44 29L33 33H10Z", 0.85) + line("M3 39H30M35 39H41"),

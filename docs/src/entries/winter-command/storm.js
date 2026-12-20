@@ -147,9 +147,9 @@ export function raid(op, red, kind, delay, opening = false) {
   const [ours, theirs] = sideOf(op, red);
   const choices = [];
   for (const g of theirs) {
-    if (!deployed(g) || (opening && g.to !== "F2")) continue;
+    if (!deployed(g) || (opening && g.to !== (op.stage === 2 ? "G5" : "F2"))) continue;
     // Keep background friendly air/rocket raids on the flanking fronts during Stage 2 until the player assaults G5.
-    if (!red && op.stage === 2 && g.to === "G5" && op.orders.G5.stance !== "push") continue;
+    if (!opening && !red && op.stage === 2 && g.to === "G5" && op.orders.G5.stance !== "push") continue;
     const active = hostile(g, ours);
     const vehicles = cars(g);
     if (!vehicles.length) continue;

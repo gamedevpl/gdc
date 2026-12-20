@@ -1,4 +1,4 @@
-import { airbornePose } from "./flight-path.js";
+import { airbornePose, lossPose } from "./flight-path.js";
 import { cellAt, duration, convoyPoint } from "./routes.js";
 import { exitFlight, lock, raid, resolveMission, stormTick } from "./storm.js";
 import {
@@ -166,6 +166,10 @@ export function sorties(op) {
 export function flights(op, time, jobs = sorties(op)) {
   const list = [];
   for (const job of jobs) {
+    if (job?.loss) {
+      if (time < job.loss.end) list.push({ ...lossPose(job.loss, time), job });
+      continue;
+    }
     if (job?.kind === "heli") {
       const t = time - job.at;
       const pose = job.exit == null ? gunship(job, t) : departure(job, time);

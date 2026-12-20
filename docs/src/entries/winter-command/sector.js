@@ -15,6 +15,7 @@ import { drawCrossroads } from "./crossroads.js";
 import { fieldEffects } from "./battlefield-fx.js";
 import { drawStrike } from "./strike-aircraft.js";
 import { flights, sorties } from "./support.js";
+import { liveRadar } from "./air-defence.js";
 import { mountAngle, hullPitch } from "./armour.js";
 import { carrier, patrolCarrier, APC } from "./carrier.js";
 import { batch } from "./primitives.js";
@@ -44,6 +45,8 @@ export function columns(op) {
           cars.push({
             ...convoyPoint(g, op.fraction, i),
             role: g.role,
+            radar: liveRadar(g) ? (op.time + op.fraction) * 1.75 : 0,
+            rampClose: g.bounds?.[i]?.at,
             ...(op.combined ? runningGear(g.drive?.frames[i], op.fraction) : {}),
             bearing: mountAngle(g.mounts?.[i], op.fraction),
             damage: g.driveDamage?.[i],
@@ -68,10 +71,11 @@ function vehicle(mesh, p, pixels, side, ramp, travel, height, detailed) {
   const local = batch();
   const wreck = p.at != null;
   const detail = detailed ?? pixels > 54 + 5 * sin((p.serial ?? 0) * 17);
-  const model = p.role === "tank" ? tank : p.role === "truck" ? truck : detail ? carrier : patrolCarrier;
+  const model = p.role === "tank" ? tank : p.role === "truck" || p.role === "flak" ? truck : detail ? carrier : patrolCarrier;
   model(
     local,
     {
+      radar: p.role === "flak" ? p.radar ?? 0 : null,
       bearing: p.bearing || 0,
       band: wreck ? 0x3f3530 : tape(side),
       x: 0,
@@ -91,7 +95,7 @@ function vehicle(mesh, p, pixels, side, ramp, travel, height, detailed) {
     },
     pixels,
   );
-  if (detail && !wreck && p.role !== "tank" && p.role !== "truck")
+  if (detail && !wreck && model !== tank && model !== truck)
     local.add("box", -1.72, 2.057, APC[2], 0.54, 0.08, 2.39, tape(side));
   const a = cos(pitch),
     b = sin(pitch);
@@ -200,7 +204,7 @@ export function forces(op, cam, groups) {
   for (const p of op.wrecks)
     if (dist(p) < range && onScreen(p, height(p.x, p.z), 26)) {
       vehicle(mesh, p, pixels, p.side, 0, 0, height);
-      if (pixels > 16 && p.role !== "tank" && p.role !== "truck")
+      if (pixels > 16 && p.role !== "tank" && p.role !== "truck" && p.role !== "flak")
         flyingParts(mesh, p, time - p.at, height, op.combined ? field : null);
       if (time - p.at < 77) fires.push({ ...p, wreck: true });
     }
@@ -211,7 +215,7 @@ export function forces(op, cam, groups) {
     for (const p of cars) {
       if (p.absent) continue;
       const d = dist(p);
-      if (moving && p.speed > 0.2 && d < 850) engines.push(p);
+      if (p.speed > 0.2 && d < 850) engines.push(p);
       if (moving && d < nearest) {
         closest = p;
         nearest = d;
@@ -219,7 +223,7 @@ export function forces(op, cam, groups) {
       if (d > range || !onScreen(p, height(p.x, p.z), 12)) continue;
       if (cam.excludeVehicleMotor && p.motor === cam.excludeVehicleMotor) continue;
       if (p.damage?.disabled && time - p.damage.burnAt < 77) fires.push({ ...p, at: p.damage.burnAt });
-      if (!moving && age >= 0 && age < 0.7)
+      if (!moving && g.members?.length && age >= 0 && age < 0.7)
         shots.push({
           pos: [p.x, height(p.x, p.z) + 1, p.z],
           age: age - 0.5,
@@ -232,7 +236,8 @@ export function forces(op, cam, groups) {
         p,
         cam.persp && d < 165 ? Math.max(pixels, 96) : pixels,
         g.side,
-        smoothstep(0, 0.92, age) * (g.back ? smoothstep(0, 1, g.boarding - op.fraction) : 1),
+        smoothstep(0, 0.92, age) * (g.back ? smoothstep(0, 1, g.boarding - op.fraction)
+          : p.rampClose != null ? 1 - smoothstep(0, 0.74, time - p.rampClose) : 1),
         p.travel ?? 0,
         height,
         cam.persp && d < 165 ? true : op.combined ? level(cam, p.motor, pixels, 47 + sin(p.serial * 17) * 4) : undefined,
@@ -284,7 +289,12 @@ export function forces(op, cam, groups) {
       if (dTroop > range || !onScreen(a, y, 5)) continue;
       const m = g.members[i];
       const at = m.launch;
-      if (at != null && time - at < 2.1 && !g.back) {
+      if (m.aaLaunch && time - m.aaLaunch.at < 1.6 && !g.back) {
+        const { x: tx, z: tz, y: ty } = m.aaLaunch;
+        const u = 0.72 / hypot(tx - x, ty - y, tz - z);
+        const tube = (k) => [x + k * (tx - x) * u, y + 1.35 + k * (ty - y + 50) * u, z + k * (tz - z) * u];
+        mesh.beam(tube(-1), tube(1), 0.17, 0.17, 0x514f37, 2, "round");
+      } else if (at != null && time - at < 2.1 && !g.back) {
         const y0 = y + 1.38 - 0.38 * a.kneel;
         const sx = -sin(dir) * 0.18,
           sz = -cos(dir) * 0.18;
@@ -297,6 +307,11 @@ export function forces(op, cam, groups) {
           2,
           "round",
         );
+      } else if (op.stage && i % 8 === 0 && m.atRounds !== 0 && !a.prone && !a.ramp) {
+        const u = cos(dir), v = sin(dir), h = y + 1.06 - 0.36 * a.kneel;
+        const tube = (k) => [x - 0.21 * u + k * v, h + 0.86 * k, z + 0.21 * v + k * u];
+        mesh.beam(tube(-0.49), tube(0.49), 0.14, 0.14, 0x6e7446, 2, "round");
+        mesh.beam(tube(0.43), tube(0.51), 0.17, 0.17, 0x242722, 2, "round");
       }
       if (
         (cam.persp && dTroop < 110) ||
@@ -392,6 +407,7 @@ export function forces(op, cam, groups) {
       to: e.to,
       flight: e.flight,
       vehicle: e.vehicle,
+      cannon: e.cannon,
       rocket: e.rocket,
       pos: from,
       age,
@@ -457,6 +473,15 @@ export function forces(op, cam, groups) {
     }
     const u = age / e.flight,
       thick = e.vehicle ? min(0.28, 0.071 + cam.span * 0.0008) : min(0.14, 0.021 + cam.span * 0.00055);
+    if (e.he && u >= 1) {
+      flashes.push({ time: at + e.flight, size: 1.15, y: to[1], points: [{ x: to[0], z: to[2] }] });
+      shots.push({ pos: to, age: age - e.flight, at, id: "he" + e.id, sample: "hull" });
+    }
+    if (e.rocket && u < 1.8)
+      for (let k = 0; k < 22; k++) {
+        const t = age - e.flight * k / 22;
+        if (t >= 0 && t < 0.74) trails.push([...point(k / 22), 0.26 + 0.81 * t, 0.62 - 0.8 * t, k, 0.76]);
+      }
     if (e.vehicle && e.hit && u >= 1) {
       const [x, y, z] = to;
       if (e.rocket || e.breach)
@@ -588,7 +613,7 @@ export function forces(op, cam, groups) {
     }
   }
   if (op.combined) drawCrossroads(mesh, op.terrainImpacts ? groundFor(op.terrainImpacts) : field, cam, op, onScreen);
-  if (op.combined) fieldEffects(op, cam, mesh, time, height, onScreen, trails, fires, flashes);
+  if (op.combined) fieldEffects(op, cam, mesh, time, height, onScreen, trails, fires, flashes, shots);
   const sprites = bursts(
     cam,
     mesh,

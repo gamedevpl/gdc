@@ -1,8 +1,9 @@
 import { convoyPoint } from "./routes.js";
+import { lossPose } from "./flight-path.js";
 import { cloud } from "./sight.js";
 
 // World-space effects share sight radii, event clocks and obstacle positions with the simulation.
-export function fieldEffects(op, cam, mesh, time, height, onScreen, trails, fires, flashes) {
+export function fieldEffects(op, cam, mesh, time, height, onScreen, trails, fires, flashes, shots) {
   const c = op.combined;
   if (c.cable) {
     const { truck, id, i } = c.cable;
@@ -80,12 +81,46 @@ export function fieldEffects(op, cam, mesh, time, height, onScreen, trails, fire
       if (!p.spent && onScreen(p, height(p.x, p.z), 2)) {
         mesh.add("pad", p.x, height(p.x, p.z) + 0.03, p.z, 0.38, 0.09, 0.38, 0x646642, 0.41, 0, 0, 4);
       }
+  for (const { loss } of op.storm.exits) {
+    if (!loss) continue;
+    for (let i = 0; i < 36; i++) {
+      const t = time - i / 24;
+      if (t < loss.at || t >= loss.end) continue;
+      const p = lossPose(loss, t);
+      trails.push([p.x, p.y + i * 0.09, p.z, 1.2 + i * 0.11, 1 - i / 36, i, 0.06]);
+      if (i < 5) mesh.add("ball", p.x, p.y, p.z, 1.7, 1.45, 1.7, 0xff8630, 0, 0, 0, 7);
+    }
+  }
+  for (const w of c.airWrecks) {
+    const { x, z, yaw, at } = w;
+    const y = height(x, z), age = time - at;
+    if (age < 0 || !onScreen(w, y, 35)) continue;
+    const heli = w.kind === "heli";
+    mesh.add("pad", x, y + 0.6, z, heli ? 6 : 11, 1.65, 2.45, 0x393430, yaw, -0.08, 0.27);
+    mesh.add("box", x, y + 0.45, z, heli ? 0.34 : 2.8, 0.34, 11.4, 0x292621, yaw, 0, 0.09);
+    mesh.add("box", x - 4 * Math.cos(yaw), y + 0.9, z + 4 * Math.sin(yaw), 4.1, 0.57, 0.72, 0x403930, yaw, -0.21);
+    if (age < 68) fires.push({ ...w, wreck: true });
+    if (age < 4) {
+      flashes.push({ time: at, size: 3.8, y: y + 1, points: [{ x, z }] });
+      shots?.push({ pos: [x, y + 1, z], age, at, id: "crash" + x, sample: "blast" });
+    }
+  }
   for (const e of c.intercepts) {
+    if (e.ew) continue;
     const age = time - e.at;
-    const floor = height(e.x, e.z),
-      y = height(e.tx, e.tz) + 26;
-    const pos = (u) => [e.x + (e.tx - e.x) * u, floor + 1 + (y - floor - 1) * u, e.z + (e.tz - e.z) * u];
-    if (age < 1) mesh.beam(pos(Math.max(0, age - 0.11)), pos(age), 0.14, 0.14, 0xffcb71, 7);
-    else flashes.push({ time: e.at + 1, size: 1.75, y, points: [{ x: e.tx, z: e.tz }] });
+    const floor = height(e.x, e.z) + (e.h ?? 1), y = e.ty ?? height(e.tx, e.tz) + 26;
+    const pos = (u) => [e.x + (e.tx - e.x) * u, floor + (y - floor) * u + 50 * u * (1 - u), e.z + (e.tz - e.z) * u];
+    shots?.push({ pos: pos(0), at: e.at, age, id: "sam" + e.x, sample: "rocket" });
+    for (let k = 0; k < 64; k++) {
+      const t = age - k / 64;
+      if (t >= 0 && t < 1.45) trails.push([...pos(k / 64), 0.65 + t * 1.8, (1 - t / 1.45) * 0.54, k, 0.82]);
+    }
+    if (age < 1) {
+      mesh.beam(pos(Math.max(0, age - 0.035)), pos(age), 0.25, 0.25, 0xffcb71, 7);
+      mesh.add("ball", ...pos(age), 1.2, 1.2, 1.2, 0xffea9d, 0, 0, 0, 7);
+    } else {
+      flashes.push({ time: e.at + 1, size: 2.8, y, points: [{ x: e.tx, z: e.tz }] });
+      shots?.push({ pos: pos(1), at: e.at + 1, age: age - 1, id: "burst" + e.x, sample: "hull" });
+    }
   }
 }

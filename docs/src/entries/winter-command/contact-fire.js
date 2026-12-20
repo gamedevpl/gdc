@@ -1,3 +1,4 @@
+import { platoonIndex, redSoldier } from "./actor-id.js";
 import { wound } from "./cohesion.js";
 import { rally } from "./posts.js";
 import { onTrenchFloor } from "./trench.js";
@@ -252,8 +253,8 @@ function gunfire(op, side, other, key, field, covering) {
   }
 }
 function findActor(op, id, at) {
-  const red = id >= 512;
-  const g = op[red ? "red" : "blue"][floor((id % 512) / 32)],
+  const red = redSoldier(id);
+  const g = op[red ? "red" : "blue"][platoonIndex(id)],
     i = id % 32;
   if (!g?.to || !g.members || (g.back && !g.boarding)) return;
   const a = locate(g, i, at);
@@ -351,17 +352,22 @@ function land(op, job, field) {
   }
   // Suppressive tracer rounds kick up snow/cover scuffs without altering deterministic suppression timelines.
   if (e.suppressive) return;
-  const red = e.vehicle ? e.side === "red" : e.id >= 512;
+  const red = e.vehicle ? e.side === "red" : redSoldier(e.id);
   for (const g of op[red ? "blue" : "red"]) {
     if (!g.to || !g.members || (g.back && !g.boarding) || distance(sectors[g.to].at, [x, z]) > 650) continue;
     for (const [i, m] of g.members.entries()) {
       const point = positionAt(g, i, at);
       if (!point) continue;
       const r = hypot(x - point.x, z - point.z);
-      if (r > (e.mg ? 6 : 3.75)) continue;
+      if (r > (e.he ? 8 : e.mg ? 6 : 3.75)) continue;
       const a = locate(g, i, at);
       if (!a?.ready || blastShield(a, x, z, field)) continue;
-      const hold = 0.78 + roll(seed + i) * 1.76;
+      if (e.he && r < 2.7 && roll(seed + i * 7) < 0.55 * (1 - r / 2.7)) {
+        const angle = atan2(a.z - z, a.x - x);
+        down(op, g, i, a, [cos(angle), sin(angle)], true, at);
+        continue;
+      }
+      const hold = (e.he ? 2 : 0.78) + roll(seed + i) * 1.76;
       const halted = m.halt;
       if (op.storm) m.threat = { at, id: e.vehicle ? null : e.id, x: e.from[0], z: e.from[2] };
       react(m, at, a, x, z, min(0.94, 1.08 - 0.13 * r), hold);
@@ -390,7 +396,7 @@ export function resolveFire(op, until) {
         e.red = !!salvo.red;
       }
     } else if (job.grenade) detonate(op, job.grenade, job.at, field);
-    else if (job.armour) hitArmour(op, job);
+    else if (job.armour) hitArmour(op, job, down);
     else if (job.launch) launch(op, job, field);
     else if (job.impact) land(op, job, field);
     else shoot(op, job, field);

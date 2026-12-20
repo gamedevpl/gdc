@@ -1,5 +1,5 @@
 import { arrival, fallTime, fixedWing } from "./ordnance.js";
-import { airbornePose, hardpoint, rack, fallingBomb } from "./flight-path.js";
+import { lossPose, airbornePose, hardpoint, rack, fallingBomb } from "./flight-path.js";
 
 function store(mesh, pos, yaw, pitch, bank) {
   const local = hardpoint({ x: pos[0], y: pos[1], z: pos[2], yaw, pitch, bank });
@@ -59,7 +59,9 @@ function airframe(mesh, p, local, time, job, smoke, lights, shots) {
     const tipStrength = Math.min(0.46, 0.16 + Math.abs(p.bank ?? 0) * 0.38);
     for (let i = 1; i <= 14; i++) {
       const dt = i * 0.042,
-        prior = airbornePose(job, fixedWing(job, time - dt));
+        prior = job.loss && time - dt >= job.loss.at
+          ? lossPose(job.loss, time - dt)
+          : airbornePose(job, fixedWing(job, time - dt));
       const pLocal = hardpoint(prior);
       const origin = pLocal(-6.85 - 4.4 * dt, 0, s * 0.97);
       smoke.push([...origin, 0.46 + dt * 1.95, 0.25 * (1 - dt / 0.62), 13 * i, 0.42]);
@@ -73,6 +75,7 @@ function airframe(mesh, p, local, time, job, smoke, lights, shots) {
     const glow = local(-7.4, 0, 0);
     lights.push(glow[0], glow[1], glow[2], 3.4 * burner * flicker);
   }
+  if (job.loss) return;
   // Defensive countermeasure flare salvo popped during egress pull-out.
   for (let idx = 0; idx < 6; idx++) {
     const release = 0.28 + idx * 0.36;
@@ -107,7 +110,8 @@ function airframe(mesh, p, local, time, job, smoke, lights, shots) {
 }
 
 export function drawStrike(mesh, job, time, height, onScreen, smoke, lights = null, shots = null) {
-  const p = airbornePose(job, fixedWing(job, time));
+  if (job.loss && time >= job.loss.end) return;
+  const p = job.loss ? lossPose(job.loss, time) : airbornePose(job, fixedWing(job, time));
   if (onScreen(p, p.y, 135)) airframe(mesh, p, hardpoint(p), time, job, smoke, lights, shots);
   job.points.forEach((point, i) => {
     const bomb = fallingBomb(job, i, time, height);

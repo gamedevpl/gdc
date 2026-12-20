@@ -1,3 +1,4 @@
+import { redSoldier } from "./actor-id.js";
 import { coachStrike } from "./coach.js";
 import { arrivalPlanner } from "./arrival-planner.js";
 import { playTo, restore, simulate } from "./replay.js";
@@ -691,7 +692,7 @@ export function createEntry(gl, host) {
       return action(state.mode === "aim" ? "load" + loads[n] : ["hold", "push", "units"][n]);
     }
     if (op.finished) return;
-    if (op.combined && ["truck", "tank", ...fieldOrders].includes(id)) {
+    if (op.combined && ["truck", "tank", "flak", ...fieldOrders].includes(id)) {
       const ok = fieldOrders.includes(id) ? op.command(id, k) : op.command("add", k, id);
       if (ok) close();
       else state.failedUntil = performance.now() + 2400;
@@ -913,7 +914,7 @@ export function createEntry(gl, host) {
       frame.shots,
       scene.impacts,
       field,
-      op.trails.slice(-220).filter((t) => t[5] < 512 || drone.sight.people.has(t[5])),
+      op.trails.slice(-220).filter((t) => !redSoldier(t[5]) || drone.sight.people.has(t[5])),
       frame.clock,
       frame.aircraft,
       frame.fires,
@@ -1026,6 +1027,11 @@ export function createEntry(gl, host) {
         smoke: op.combined.smoke.length,
         mines: op.combined.mines.filter((m) => !m.spent).length,
         orders: op.combined.actions.length,
+        airTracks: op.combined.airTracks,
+        ewUntil: op.combined.jammer?.until ?? 0,
+        armour: op.blue.filter((g) => g.to && g.strength && ["tank", "flak"].includes(g.role))
+          .map((g) => ({ role: g.role, to: g.to, deployed: !!g.members && !g.back,
+            disabled: !!g.driveDamage[0]?.disabled, reload: Math.max(0, (g.aaReady ?? 0) - op.time) })),
       },
       director: !!state.director,
       storm: !!op.storm,

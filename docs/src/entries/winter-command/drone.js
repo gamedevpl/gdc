@@ -1,3 +1,4 @@
+import { jammed } from "./air-defence.js";
 import { linkCamera, downlink } from "./observers.js";
 import { clamp, lerp, smoothstep } from "./gl-utils.js";
 import { basis, project } from "./camera.js";
@@ -510,7 +511,7 @@ export class Drone {
         if (d < 460) ew = max(ew, 1 - smoothstep(120, 460, d));
       }
       if (this.x < 1750) ew = max(ew, (1 - smoothstep(900, 1750, this.x)) * 0.55);
-      this.ewStrength = ew;
+      this.ewStrength = op.stage && jammed(op, this) ? ew * 0.18 : ew;
     } else {
       this.ewStrength = 0;
     }

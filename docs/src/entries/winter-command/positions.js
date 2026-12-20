@@ -1,3 +1,4 @@
+import { soldierId } from "./actor-id.js";
 import { farmPoint } from "./crossroads.js";
 import { trenchSlot, trenchPath, nearTrench } from "./trench.js";
 import { groundFor, walkTo } from "./navigation.js";
@@ -69,7 +70,7 @@ function route(g, i, field, claimed) {
     to(farmPoint(site.sign * (0.7 + 1.2 * (j % 2)), j < 2 ? -2.8 : 2.8), pace);
   } else to([gx, gz], pace);
   claimed.push(path.at(-1).p);
-  const id = g.id * 32 + i + (g.side === "red" ? 512 : 0);
+  const id = soldierId(g, i);
   return {
     id,
     path,
@@ -97,9 +98,17 @@ export function boardingPlan(g, now, fraction, impacts) {
     const current = locate(g, i, now + fraction);
     const leg = { turnFrom: current?.dir, returnFrom: progress(m, now - g.arrived, fraction), returnPath: null };
     if (current && leg.returnFrom > 2.65) {
-      const ramp = m.path[1],
-        end = [current.x, current.z];
-      const path = m.path.slice(0, 2);
+      const end = [current.x, current.z];
+      const car = floor(i / 8);
+      let path = m.path.slice(0, 2);
+      if (g.bounds?.[car]) {
+        const p = convoyPoint(g, fraction, car);
+        path = path.map((node, j) => {
+          const u = j ? 5.28 : 2.44;
+          return { ...node, p: [p.x - u * cos(p.yaw), p.z + u * sin(p.yaw)] };
+        });
+      }
+      const ramp = path[1];
       for (const q of g.to === "F2" ? trenchPath(ramp.p, end) : [end]) {
         for (const p of walkTo(field, path.at(-1).p, q)) {
           const last = path.at(-1);
@@ -118,6 +127,13 @@ export function boardingPlan(g, now, fraction, impacts) {
   return { boarding, members };
 }
 export function recall(g, now, fraction = 0, impacts = [], returnTrip = boardingPlan(g, now, fraction, impacts)) {
+  if (g.bounding) {
+    g.drive.frames = g.drive.frames.map((_, i) => [convoyPoint(g, fraction, i)]);
+    g.bounding = false;
+    const field = groundFor(impacts);
+    field.leave(g);
+    field.park(g);
+  }
   g.boarding = returnTrip.boarding;
   for (const [i, m] of g.members.entries()) {
     if (!returnTrip.members[i]) continue;

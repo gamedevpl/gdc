@@ -33,6 +33,10 @@ const words = {
   bailout: ["Awaryjne opuszczenie pojazdów", "Emergency dismount"],
   breakthrough: ["Taktyczna gra wojenna · Dowodzenie z drona", "Real-time tactical wargame · Drone command"],
   thermal: ["Termowizja drona · T · zbliż widok", "Thermal camera · T · zoom in"],
+  flak: ["Mobilna OPL z radarem i zagłuszarką", "Mobile air defence with radar and jammer"],
+  shotDown: ["OPL · zestrzelenie", "Air defence · shootdown"],
+  airLoss: ["Utracono maszynę", "Aircraft lost"],
+  disrupted: ["WRE · zakłócono celowanie", "EW · enemy aim disrupted"],
   tank: ["Wyślij czołg ze sztabu", "Send a tank from HQ"],
   truck: ["Ciężarówka naprawcza i +6 pocisków", "Supply & repair truck · +6 shells"],
   screen: ["Zasłona dymna · 32 s", "Smoke screen · 32 s"],
@@ -40,7 +44,7 @@ const words = {
     "Umocnij pozycję i rozstaw miny · wymaga piechoty w obronie",
     "Fortify and lay mines · requires infantry holding ground",
   ],
-  jam: ["Zakłócanie · osłoń obecny oddział przed lotnictwem (42 s)", "Jamming · shield deployed troops from air (42 s)"],
+  jam: ["WRE · zakłóć naprowadzanie i osłoń własne drony przez 42 s", "EW · disrupt targeting and protect friendly drones for 42 s"],
   lastMinute: ["Ostatnia minuta", "Last minute"],
   replay: ["Powtórka", "Replay"],
   stopReplay: ["Wróć do wyniku", "Return to results"],
@@ -157,7 +161,7 @@ const words = {
   resume: ["▶ Wznów · P", "▶ Resume · P"],
   hold: ["Broń pozycji · 1", "Defend sector · 1"],
   gun: ["Artyleria, rakiety, nalot i zwiad · F", "Artillery, rockets, airstrike & scout · F"],
-  units: ["Odwody, czołg, zaopatrzenie i rozkazy · 3", "Reserves, tank, supplies & field orders · 3"],
+  units: ["Odwody, czołgi, OPL i WRE · 3", "Reserves, armour, SAM & EW · 3"],
   line: ["Wyślij pluton piechoty", "Send infantry platoon"],
   support: ["Wyślij drużynę KM", "Send machine-gun team"],
   offLine: ["Wycofaj pluton piechoty", "Recall infantry platoon"],
@@ -169,7 +173,7 @@ const words = {
   send: ["Potwierdź ostrzał · Enter", "Confirm & fire · Enter"],
   aim: ["Kliknij teren, aby wskazać cel — potem kliknij OGNIA", "Click ground to mark target — then tap FIRE"],
   aimReady: ["Cel wyznaczony · kliknij OGNIA (Enter), aby odpalić", "Target marked · tap FIRE (Enter) to launch"],
-  unitsHint: ["Kliknij + aby wysłać posiłki · u góry czołg, naprawa, dym, miny", "Tap + to send reinforcements · top bar: tank, supply, smoke, mines"],
+  unitsHint: ["Wyślij posiłki przyciskiem +", "Tap + for reinforcements"],
   mapCompassHint: ["Kliknij strzałki wokół sektora, by ruszyć oddziały na sąsiednie pola", "Tap arrows around sector to advance, flank, or fall back"],
   danger: ["Uwaga: swoi żołnierze w strefie rażenia!", "Warning: friendly troops in blast zone!"],
   lost: ["Dolot nowego drona", "New drone en route"],
@@ -195,7 +199,8 @@ const words = {
   lblTruck: ["Naprawa", "Supply"],
   lblSmoke: ["Dym", "Smoke"],
   lblFortify: ["Miny", "Mines"],
-  lblJam: ["Zakłóć", "Jam"],
+  lblJam: ["WRE", "Jam"],
+  lblFlak: ["OPL", "SAM"],
   lblInf: ["Piechota", "Infantry"],
   lblMg: ["KM", "MG Team"],
   lblUntil: ["Do godz.", "Hold til"],
@@ -261,17 +266,21 @@ const words = {
   ],
   gSec3H: ["3. Mapa frontu, ruch i odwody", "3. Command Map, Moving & Reserves"],
   gSec3P: [
-    "Kliknij <b>MAPA (Home)</b> po prawej, aby oddalić widok na cały front. Kliknij <b>niebieski sektor</b>, aby wyświetlić strzałki ruchu (naprzód / flanka / odwrót). Kliknij <b>pusty sektor</b> i wybierz <b>Obrona</b> lub <b>Szturm</b>, aby wysłać tam nowy pluton. Panel <b>Odwody (3)</b> daje dodatkową piechotę, KM, czołg, ciężarówkę naprawczą (+6 pocisków), dym, miny i zakłócanie.",
-    "Tap <b>MAP (Home)</b> on the right to zoom out to the full front. Tap any <b>blue sector</b> to reveal move/flank/retreat arrows. Tap an <b>empty sector</b> and choose <b>Defend</b> or <b>Assault</b> to deploy a platoon there. Open <b>Reserves (3)</b> for extra infantry, MG teams, a tank, supply/repair truck (+6 shells), smoke, mines, and air jamming.",
+    "Kliknij <b>MAPA (Home)</b> po prawej, aby oddalić widok na cały front. Kliknij <b>niebieski sektor</b>, aby wyświetlić strzałki ruchu (naprzód / flanka / odwrót). Kliknij <b>pusty sektor</b> i wybierz <b>Obrona</b> lub <b>Szturm</b>, aby wysłać tam nowy pluton. Panel <b>Odwody (3)</b> daje dodatkową piechotę, KM, czołgi, OPL, ciężarówkę naprawczą (+6 pocisków), dym, miny i zakłócanie.",
+    "Tap <b>MAP (Home)</b> on the right to zoom out to the full front. Tap any <b>blue sector</b> to reveal move/flank/retreat arrows. Tap an <b>empty sector</b> and choose <b>Defend</b> or <b>Assault</b> to deploy a platoon there. Open <b>Reserves (3)</b> for extra infantry, MG teams, tanks, air defence, a supply/repair truck (+6 shells), smoke, mines, and electronic warfare.",
+  ],
+  combinedGuide: [
+    "<b>Czołgi</b> polują na pancerz. Po desancie transportery osłaniają piechotę. Każda drużyna ma dwie rakiety ppanc. <b>OPL</b> wykrywa lotnictwo w zewnętrznym kręgu. W wewnętrznym zmusza je do odwrotu lub zestrzeliwuje. Po strzale ładuje 32 s. Zespoły KM zwalczają też śmigłowce z bliska. <b>WRE</b> przez 42 s zakłóca celowanie wroga i osłania własne drony oraz lotnictwo. Wybierz sektor z piechotą lub w zasięgu radaru.",
+    "<b>Tanks</b> hunt armour. Carriers cover infantry after unloading. Each squad carries two AT rockets. <b>SAM</b> tracks aircraft in the outer ring. Inside the inner ring it can force a retreat or shoot them down. Reload takes 32s. MG teams also engage nearby helicopters. <b>Jam</b> disrupts enemy aim and shields friendly drones and aircraft for 42s. Select a sector with infantry or within radar range.",
   ],
   gSec4H: ["4. Kamery, drony i sterowanie", "4. Feeds, Drones & Controls"],
   gSec4P: [
-    "<b>Przeciągnij</b> przesuwanie · <b>Dwuklik</b> zbliżenie · <b>PPM / ŚPM / Shift+przeciągnij / Q,E</b> orbita · <b>H</b> pułap <b>LOW/HIGH</b> · <b>U</b> zmiana drona · <b>G</b> Laser Ping · <b>4–8</b> Dron / Kask żołnierza / BTR FLIR / Maszt OP / FPV · <b>M</b> dym z kasku · <b>[ / ]</b> zmiana źródła · <b>T</b> termowizja (przebija dym i zawieję) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> czysty kadr · <b>REEL / REC</b> montaż i nagranie WebM.",
-    "<b>Drag</b> pan · <b>Double-click</b> zoom · <b>Right/Middle/Shift-drag or Q/E</b> orbit · <b>H</b> <b>LOW/HIGH</b> altitude · <b>U</b> swap drone · <b>G</b> Laser Ping · <b>4–8</b> Drone / Helmet Cam / BTR FLIR / OP Mast / FPV · <b>M</b> squad smoke · <b>[ / ]</b> cycle source · <b>T</b> FLIR thermal (cuts through smoke & squall) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> clean HUD · <b>REEL / REC</b> highlight director & WebM clip.",
+    "<b>Przeciągnij</b> przesuwanie · <b>Dwuklik</b> zbliżenie · <b>PPM / ŚPM / Shift+przeciągnij / Q,E</b> orbita · <b>H</b> pułap <b>LOW/HIGH</b> · <b>U</b> zmiana drona · <b>G</b> Laser Ping · <b>4–8</b> Dron / Kask żołnierza / Kamera wozu / Maszt OP / FPV · <b>M</b> dym z kasku · <b>[ / ]</b> zmiana źródła · <b>T</b> termowizja (przebija dym i zawieję) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> czysty kadr · <b>REEL / REC</b> montaż i nagranie WebM.",
+    "<b>Drag</b> pan · <b>Double-click</b> zoom · <b>Right/Middle/Shift-drag or Q/E</b> orbit · <b>H</b> <b>LOW/HIGH</b> altitude · <b>U</b> swap drone · <b>G</b> Laser Ping · <b>4–8</b> Drone / Helmet Cam / Vehicle FLIR / OP Mast / FPV · <b>M</b> squad smoke · <b>[ / ]</b> cycle source · <b>T</b> FLIR thermal (cuts through smoke & squall) · <b>O</b> PiP · <b>X</b> WebGPU · <b>B</b> clean HUD · <b>REEL / REC</b> highlight director & WebM clip.",
   ],
   feedDrone: ["DRON", "DRONE"],
   feedHelmet: ["KASK", "HELMET"],
-  feedVehicle: ["BTR IR", "BTR IR"],
+  feedVehicle: ["WÓZ IR", "VEH IR"],
   feedOp: ["OP", "OP"],
   feedFpv: ["FPV", "FPV"],
   altLow: ["LOW ✦", "LOW ✦"],
@@ -351,11 +360,13 @@ export function mountHud(host, dispatch) {
   };
   const fieldMicro = {
     tank: "lblTank",
+    flak: "lblFlak",
     truck: "lblTruck",
     screen: "lblSmoke",
     dig: "lblFortify",
     jam: "lblJam",
   };
+  const vehicles = ["tank", "flak", "truck"];
   function rail(mode, op) {
     const plate = (html) => `<div class="plate">${html}</div>`;
     const close = button("close", "close", `<small class="lbl">${word("lblCancel")}</small>`);
@@ -479,7 +490,7 @@ export function mountHud(host, dispatch) {
  }</div>
  ${
    op.combined
-     ? `<div class="field-kit plate" hidden>${["tank", "truck", ...fieldOrders]
+     ? `<div class="field-kit plate" hidden>${[...vehicles, ...fieldOrders]
          .map((k) => button(k, k, `<b></b><small class="lbl">${word(fieldMicro[k])}</small>`))
          .join("")}</div>
  <div class="debrief plate" role="status" hidden><strong></strong><svg viewBox="0 0 320 60" aria-hidden="true"><path stroke="#52787b" stroke-dasharray="3 3" d="M0 22H320"/><polyline fill="none" stroke="#83f4dc" stroke-width="2"/><polyline fill="none" stroke="#ffca72" stroke-width="2"/></svg><span></span><small></small>
@@ -496,7 +507,7 @@ export function mountHud(host, dispatch) {
      <div class="guide-grid">
        <div><h3>${word("gSec1H")}</h3><p class="guide-goal"></p><p>${word("gSec1P")}</p><p>${word("reconHelp")}</p></div>
        <div><h3>${word("gSec2H")}</h3><p>${word("gSec2P")}</p></div>
-       <div><h3>${word("gSec3H")}</h3><p>${word("gSec3P")}</p></div>
+       <div><h3>${word("gSec3H")}</h3><p>${word("gSec3P")}</p>${op.stage ? "<p>" + word("combinedGuide") + "</p>" : ""}</div>
        <div><h3>${word("gSec4H")}</h3><p>${word("gSec4P")}</p></div>
      </div>
      <div class="guide-foot">
@@ -1257,13 +1268,22 @@ export function mountHud(host, dispatch) {
       }
       btn("withdraw").disabled = !(stats.line || stats.support || stats.vehicles);
       message = selected + " · +" + clock(stats.travel) + " · " + word("unitsHint");
+      if (op.stage) {
+        const here = op.blue.filter((g) => g.to === selected && g.members && !g.back && g.strength);
+        const tubes = here.reduce((n, g) => n + g.members.reduce((k, m, i) =>
+          k + (i % 8 === 0 && !g.dead.includes(i) && !m.injury ? m.atRounds ?? 2 : 0), 0), 0);
+        const count = (role) => here.filter((g) => g.role === role && !g.driveDamage[0]?.disabled).length;
+        message = selected + " · +" + clock(stats.travel) + " · " + word("lblTank") + " ×" + count("tank") + " · " +
+          (lang === "pl" ? "Ppanc." : "AT") + " ×" + tubes + " · " + word("lblFlak") + " ×" + count("flak");
+      }
     }
     if (op.combined) {
       const kit = find(".field-kit");
       kit.hidden = mode !== "units" || op.finished || help;
       if (!kit.hidden) {
-        for (const role of ["tank", "truck"]) {
+        for (const role of vehicles) {
           const b = btn(role);
+          b.hidden = role === "flak" && !op.stage;
           b.disabled = !total(role) || !op.canArrive(selected);
           text(b.querySelector("b"), total(role));
         }

@@ -29,14 +29,15 @@ export function barrel(p, yaw, height, muzzleHeight = 2.56) {
 function unobstructed(a, b, field) {
   return !smokeBetween(a, b, field) && !obstruction(a, b, field, 0.54);
 }
-function pick(origin, enemies, field, range) {
+function pick(origin, enemies, field, range, priority = false) {
   let nearest = range,
     best;
   for (const v of enemies) {
     const d = hypot(origin[0] - v.p.x, origin[2] - v.p.z);
-    if (d < 9 || d >= nearest || v.g.driveDamage[v.i]?.disabled) continue;
+    const weight = priority && v.g.role === "tank" ? 0.52 : 1;
+    if (d < 9 || d >= range || d * weight >= nearest || v.g.driveDamage[v.i]?.disabled) continue;
     if (unobstructed(origin, v.top, field)) {
-      nearest = d;
+      nearest = d * weight;
       best = v;
     }
   }
@@ -57,7 +58,9 @@ function footTarget(op, g, top, field) {
 }
 function fire(op, field, g, id, from, target, at, rocket) {
   const { g: foe, i } = target;
-  const p = target.foot ? target.p : convoyPoint(foe, at - op.time, i);
+  const live = op.stage > 0 && op.time >= 345;
+  const lead = live && !target.foot ? hypot(from[0] - target.p.x, from[2] - target.p.z) / (rocket ? 170 : 590) : 0;
+  const p = target.foot ? target.p : convoyPoint(foe, at + lead - op.time, i);
   const to = target.foot ? eye(p, field) : [p.x, field.height(p.x, p.z) + 2.32, p.z];
   if (!unobstructed(from, to, field)) return;
   const flight = hypot(...from.map((x, i) => to[i] - x)) / (rocket ? 170 : 590);
@@ -76,10 +79,30 @@ function fire(op, field, g, id, from, target, at, rocket) {
     hit: false,
   };
   op.fire.push(shot);
-  if (target.foot) op.pending.push({ at: at + flight, impact: shot, seed: id + op.time, aim: false });
-  else op.pending.push({ at: at + flight, armour: shot, group: foe.id, car: i });
+  if (target.foot) {
+    const seed = op.stage ? id * 73 + Math.floor(at * 100) : id + op.time;
+    shot.he = live && shot.cannon;
+    const aim = live && sin(seed * 19.17) > (shot.he ? 0.68 : 0.987);
+    if (live && !aim) {
+      const spread = shot.he ? 2.4 : 1.35;
+      to[0] += spread * cos(seed);
+      to[2] += spread * sin(seed);
+      to[1] = field.height(to[0], to[2]) + 0.12;
+    }
+    op.pending.push({ at: at + flight, impact: shot, seed, aim });
+  } else op.pending.push({ at: at + flight, armour: shot, group: foe.id, car: i });
+  return true;
 }
-export function hitArmour(op, { at, armour: e, group, car }) {
+// Game damage bands: frontal plate, exposed flank and rear engine.
+export function penetration(p, heavy, e) {
+  const dx = e.from[0] - p.x, dz = e.from[2] - p.z;
+  const aspect = (dx * cos(p.yaw) - dz * sin(p.yaw)) / max(1, hypot(dx, dz));
+  if (e.cannon) return heavy ? (aspect > 0.6 ? 5 : 8) : 9;
+  if (e.rocket) return heavy ? (aspect > 0.6 ? 4 : 8) : 7;
+  if (heavy && aspect > -0.3) return 0;
+  return sin(e.at * 71 + e.id * 11 + e.target * 67) > (heavy ? 0.91 : 0.76) ? 1 : 0;
+}
+export function hitArmour(op, { at, armour: e, group, car }, down) {
   const g = op[e.side === "blue" ? "red" : "blue"][group];
   if (!g?.to || g.lostCars.includes(car) || car * 8 >= g.seats) return;
   const p = convoyPoint(g, at - op.time, car);
@@ -87,7 +110,21 @@ export function hitArmour(op, { at, armour: e, group, car }) {
     dz = p.z - e.to[2];
   if (abs(dx * cos(p.yaw) - dz * sin(p.yaw)) > 3.25 || abs(dx * sin(p.yaw) + dz * cos(p.yaw)) > 1.5) return;
   e.hit = true;
-  // Most glancing rounds spark off the hull. A rocket always penetrates.
+  if (op.stage && at >= 345) {
+    const amount = penetration(p, g.role === "tank", e);
+    if (!amount) return;
+    e.breach = damageHull(op, g, car, at, e.key, amount);
+    if (g.driveDamage[car].hits >= 14) {
+      const field = groundFor(op.impacts);
+      wreckHull(op, g, car, p, at, field, e.from[0], e.from[2]);
+      // Passengers still inside share the vehicle's fate, dismounts fight on.
+      for (let i = car * 8; i < min(g.seats, car * 8 + 8); i++)
+        if (!locate(g, i, at)) down(op, g, i, null, null, true, at);
+      e.breach = true;
+    }
+    return;
+  }
+  // Original skirmish damage table.
   if (!e.cannon && !e.rocket && sin(e.at * 71 + e.id * 11 + e.target * 67) < 0.7) return;
   e.breach = damageHull(op, g, car, at, e.key, e.cannon ? 8 : e.rocket ? 5 : 1);
 }
@@ -106,7 +143,7 @@ function damageHull(op, g, car, at, key, amount) {
     state.burnAt = at;
     // A turret may have scheduled a burst for later in this tick.
     const id = identifier(g, car);
-    const cancelled = new Set(op.fire.filter((e) => e.vehicle && e.id === id && e.at > at));
+    const cancelled = new Set(op.fire.filter((e) => e.vehicle && !e.rocket && e.id === id && e.at > at));
     if (cancelled.size) {
       op.fire = op.fire.filter((e) => !cancelled.has(e));
       op.pending = op.pending.filter((j) => !cancelled.has(j.armour ?? j.impact));
@@ -134,7 +171,14 @@ export function blastHull(op, g, car, at, key, { x, z }, power, field) {
   if (range < 5 && u < 0) state.ramp = true;
   if (state.wheels) g.maxSpeed = min(g.maxSpeed ?? 10, state.engine ? 5.5 : 7.5);
   if (state.hits < 14) return state.disabled ? "disabled" : "damaged";
+  return wreckHull(op, g, car, p, at, field, x, z);
+}
+function wreckHull(op, g, car, p, at, field, x, z) {
   (g.lostCars ??= []).push(car);
+  if (op.stage && g.members && field.parked?.has(g)) {
+    field.leave(g);
+    field.park(g);
+  }
   const wreck = {
     ...p,
     role: g.role,
@@ -151,13 +195,15 @@ export function blastHull(op, g, car, at, key, { x, z }, power, field) {
 }
 function launcher(op, field, g, enemies) {
   if (!g.members?.length || g.back || op.time < (g.nextRocket ?? 0) || !enemies.length) return;
+  const live = op.stage > 0 && op.time >= 345;
   for (let i = 0; i < g.seats; i += 8) {
     const m = g.members[i];
+    if (op.stage && (m.atRounds === 0 || m.pinUntil > op.time || m.tending === op.time)) continue;
     if (m.injury || m.halt || (m.aim && op.time < m.aim.at + 1) || g.dead.includes(i)) continue;
     const a = locate(g, i, op.time);
-    if (!a?.ready || !a.settled) continue;
+    if (!a?.ready || (!a.settled && (!live || a.pace || a.ramp))) continue;
     const from = eye(a, field);
-    const enemy = pick(from, enemies, field, 245);
+    const enemy = pick(from, enemies, field, live ? 270 : 245, live);
     if (!enemy) continue;
     const dir = atan2(a.z - enemy.p.z, enemy.p.x - a.x);
     m.watch = { at: op.time, dir, from: a.dir };
@@ -165,7 +211,7 @@ function launcher(op, field, g, enemies) {
     m.aim = { at: op.time, dir, from: a.dir, target: enemy.top };
     m.next = op.time + 4;
     m.launch = op.time;
-    g.nextRocket = op.time + (op.stage > 0 ? 16 : 32);
+    g.nextRocket = op.time + (live ? 9 : op.stage > 0 ? 16 : 32);
     op.pending.push({ at: op.time + 0.52, launch: true, side: g.side, unit: g.id, i, group: enemy.g.id, car: enemy.i });
     return;
   }
@@ -187,10 +233,15 @@ export function launch(op, job, field) {
   const origin = eye(a, field);
   origin[0] += 0.78 * cos(a.dir);
   origin[2] -= 0.78 * sin(a.dir);
-  fire(op, field, g, a.id, origin, { g: foe, i: job.car }, job.at, true);
+  const p = convoyPoint(foe, job.at - op.time, job.car);
+  if (fire(op, field, g, a.id, origin, { g: foe, p, i: job.car }, job.at, true) && op.stage) {
+    const m = g.members[job.i];
+    m.atRounds = (m.atRounds ?? 2) - 1;
+  }
 }
 export function armourFire(op) {
   const field = groundFor(op.impacts);
+  const live = op.stage > 0 && op.time >= 345;
   const cars = { blue: [], red: [] };
   for (const g of op.forces) {
     if (!g.to || !g.strength || g.wait) continue;
@@ -205,10 +256,13 @@ export function armourFire(op) {
     for (const { g, i, p, top } of cars[side]) {
       const mount = ((g.mounts ??= [])[i] ??= { aim: 0, next: 0 });
       mount.old = mount.aim;
-      if (g.role === "truck" || g.driveDamage[i]?.disabled || op.time < mount.next) continue;
-      const target =
-        pick(top, enemies, field, g.role === "tank" ? 460 : 330) ??
-        (i === 0 || op.stage > 0 ? footTarget(op, g, top, field) : null);
+      if (g.role === "truck" || g.role === "flak" || g.driveDamage[i]?.disabled || op.time < mount.next) continue;
+      const tank = g.role === "tank";
+      let target = pick(top, enemies, field, tank ? (live ? 580 : 460) : 330, live && tank);
+      if (!target || (live && !tank && target.g.role === "tank")) {
+        const foot = i === 0 || op.stage > 0 ? footTarget(op, g, top, field) : null;
+        target = foot ?? target;
+      }
       const delta = turn((target ? atan2(p.z - target.p.z, target.p.x - p.x) - p.yaw : 0) - mount.old);
       mount.aim += min(0.88, max(-0.88, delta));
       if (!target || abs(delta) > 0.88) continue;
@@ -225,10 +279,10 @@ export function armourFire(op) {
         fire(op, field, g, id, from, target, at + 0.14, false);
         if ((id + op.time) % 2 === 0) fire(op, field, g, id, from, target, at + 0.28, false);
       }
-      mount.next = op.time + (op.stage > 0 ? 2 + ((id + op.time) % 2) : 4 + ((id + op.time) % 3));
+      mount.next = op.time + (live && tank ? 6 : op.stage > 0 ? 2 + ((id + op.time) % 2) : 4 + ((id + op.time) % 3));
     }
     for (const g of op[side])
-      if (g.to && g.strength && (op.time + g.id) % (op.stage > 0 ? 3 : 5) === 0) launcher(op, field, g, enemies);
+      if (g.to && g.strength && (op.time + g.id) % (live ? 2 : op.stage > 0 ? 3 : 5) === 0) launcher(op, field, g, enemies);
   }
 }
 

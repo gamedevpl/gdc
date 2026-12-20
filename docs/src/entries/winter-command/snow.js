@@ -1,3 +1,4 @@
+import { redSoldier } from "./actor-id.js";
 import { applyAnisotropy } from "./pbr-atlas.js";
 
 // Cache a small window of actual tracks. Panning back can rebuild it from
@@ -78,7 +79,7 @@ export function snow(gl) {
       const [a, b, dir, foot, at, id] = source[i],
         age = frame.clock - at;
       if (age > 201) break;
-      if (id >= 512 && frame.sight && !frame.sight.people.has(id)) continue;
+      if (redSoldier(id) && frame.sight && !frame.sight.people.has(id)) continue;
       if (age < 0 || Math.abs(x - a) > 42 || Math.abs(z - b) > 42) continue;
       ctx.save();
       ctx.translate(a, b);

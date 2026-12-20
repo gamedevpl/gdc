@@ -2,6 +2,7 @@ import { cohesion } from "./cohesion.js";
 import { prepareArrival, nearParking } from "./arrival-planner.js";
 import { crossingHold } from "./crossroads.js";
 import { theatre, fieldTick, fieldOrder, fieldOrders, campaignTarget, recordTick, vehicleOnly } from "./theatre.js";
+import { manoeuvre, settleArmour } from "./manoeuvre.js";
 import { armourFire, roadContact } from "./armour.js";
 import { dispatch, pendingOrder, resumePost, cancelOrder } from "./orders.js";
 import { groundFor } from "./navigation.js";
@@ -117,7 +118,8 @@ export class Operation {
     this.blue = Array.from({ length: blueLine + blueSup }, (_, i) => group(i, "blue", i < blueLine ? "line" : "support"));
     if (combined) groundFor(this.impacts).configure(this.combined);
     if (combined) {
-      const roles = stage > 0 ? ["tank", "tank", "tank", "truck", "truck"] : ["tank", "truck"];
+      const roles = stage > 0 ? ["tank", "tank", "tank", "truck", "truck", "flak", "flak"] : ["tank", "truck"];
+      if (stage === 3) roles.push("tank");
       for (const role of roles) this.blue.push(group(this.blue.length, "blue", role));
     }
     this.red = [];
@@ -145,9 +147,11 @@ export class Operation {
       this.assign("F2", "line", 44);
     } else if (stage === 2) {
       // Stage 2 (Crossroads G5): full-width 7-sector winter war with heavy armoured push on Village G5 & reserves.
+      // Send the tank ahead of the loaded carriers.
+      this.assign("G5", "tank");
       for (const k of ["F2", "F2", "G5", "G5", "F3", "F4", "F6", "F7", "E8", "H3", "H6", "H8"]) this.assign(k, "line");
       for (const k of ["F2", "G5"]) this.assign(k, "support");
-      for (const k of ["F2", "G5"]) this.assign(k, "tank");
+      this.assign("F2", "tank");
       for (const k of ["G5", "G5", "F2", "F3", "F4", "F6", "F7", "E8", "D3", "D6", "D8"]) this.enemy(k);
       for (const k of ["G5", "E8"]) this.enemy(k, "support");
       for (const k of ["G5", "F2", "E8"]) this.enemy(k, "tank");
@@ -156,9 +160,9 @@ export class Operation {
       // before the assault column reaches the village from the east.
       for (const g of this.blue) {
         if (g.to === "F2") g.position = 1200;
-        if (g.to === "G5") g.wait = 104;
+        if (g.to === "G5") g.wait = 98;
       }
-      this.assign("G5", "line", 146);
+      this.assign("G5", "line", 128);
     } else if (stage === 3) {
       // Stage 3 (Full Front D-I): maximum brigade-scale combined-arms war across the entire 6x4 km front!
       for (const k of ["F2", "F2", "F3", "F4", "G5", "G5", "F6", "F7", "E8", "H3", "H6", "H8"]) this.assign(k, "line");
@@ -172,6 +176,7 @@ export class Operation {
       for (const k of ["F2", "H3", "G5", "G5", "G8"]) this.assign(k, "line");
       for (const k of ["E7", "G5", "F2", "F6", "G5"]) this.enemy(k);
     }
+    if (stage > 0) this.assign(stage === 1 ? "G2" : "H5", "flak");
   }
   get finished() {
     return this.phase === "won" || this.phase === "lost";
@@ -231,6 +236,9 @@ export class Operation {
     g.wait = this.delay(g.side, key);
     g.drive = null;
     g.mounts = [];
+    g.parkingWait = 0;
+    g.bounds = null;
+    g.bounding = false;
     g.lostCars = [];
     g.driveDamage = {};
     g.maxSpeed = null;
@@ -605,6 +613,7 @@ export class Operation {
     this.time++;
     const field = groundFor(this.impacts);
     field.now = this.time;
+    if (this.stage) settleArmour(this, field);
     this.grenades = this.grenades.filter((b) => this.time < b.at + b.flight + 4);
     this.fire = this.fire.filter((e) => this.time - e.at < 2.8);
     // Prefer gaps adjacent to the line, then react to lightly defended advances.
@@ -732,7 +741,10 @@ export class Operation {
           if (g.side === "blue" && contactKey !== target) this.blocked = { key: contactKey, target, time: this.time };
         } else {
           if (posts.length && this.intercept(g, road, posts)) continue;
-          if (g.position + travelSpeed(g) >= road.length && !nearParking(g)) continue;
+          if (g.position + travelSpeed(g) >= road.length && !nearParking(g)) {
+            // A blocked slot should not trap a whole platoon at the kerb.
+            if (!this.stage || ++g.parkingWait < 9 || !nearParking(g, 32)) continue;
+          }
           g.position = Math.min(road.length, g.position + travelSpeed(g));
         }
         if (g.position === routeOf(g).length) {
@@ -759,6 +771,7 @@ export class Operation {
     );
     for (const key of keys)
       if (engagements.has(key) || this.orders[key].control || this.orders[key].owner) this.fight(key);
+    if (this.stage && this.time >= 345) manoeuvre(this, field);
     armourFire(this);
     movement(this);
     if (this.combined) recordTick(this);

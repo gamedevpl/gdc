@@ -1,3 +1,4 @@
+import { redSoldier } from "./actor-id.js";
 import { assist } from "./assistance.js";
 import { breach } from "./posts.js";
 import { wallContact } from "./trench.js";
@@ -18,7 +19,7 @@ function sidestep(still, field, old, dir, threat, masked) {
       const bucket = still.get(k + 8192 * dx + dz);
       if (bucket) for (const q of bucket) if (q !== old) close.push(q);
     }
-  const friendly = (q) => (old.id < 512 ? q.id < 512 : q.id >= 512);
+  const friendly = (q) => redSoldier(old.id) === redSoldier(q.id);
   if (!threat && !masked && !close.some((q) => friendly(q) && hypot(old.x - q.x, old.z - q.z) < 0.82)) return;
   const frontX = threat?.x ?? old.x + 5 * cos(dir),
     frontZ = threat?.z ?? old.z - 5 * sin(dir);

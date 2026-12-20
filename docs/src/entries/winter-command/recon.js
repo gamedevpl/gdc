@@ -1,3 +1,4 @@
+import { liveRadar, radarRange, missileRange, jamRange } from "./air-defence.js";
 import { paintFog } from "./fog-overlay.js";
 import { guidingRockets, lockRadius, trenchMark } from "./coach.js";
 import { confirmedLock } from "./intelligence.js";
@@ -781,6 +782,68 @@ function opticOverlay(c, state, cam, time, lang) {
   c.restore();
 }
 
+function drawAirPicture(c, op, cam, t, lang) {
+  c.save();
+  for (const g of op.blue) {
+    if (!liveRadar(g)) continue;
+    const p = convoyPoint(g);
+    const [x, y] = cam.screen(p.x, p.z);
+    const reload = Math.max(0, Math.ceil((g.aaReady ?? 0) - t));
+    const col = reload ? amber : cold;
+    c.lineWidth = 1.4;
+    c.strokeStyle = "#75e0df80";
+    c.setLineDash([5, 6]);
+    ring(c, cam, p, radarRange);
+    c.stroke();
+    c.setLineDash([]);
+    c.strokeStyle = col + "80";
+    ring(c, cam, p, missileRange);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(x, y);
+    const a = -1.75 * t - p.yaw;
+    for (let k = 0; k < 8; k++) {
+      const u = a + k * 0.057;
+      const [px, py] = cam.screen(p.x + cos(u) * radarRange, p.z + sin(u) * radarRange);
+      c.lineTo(px, py);
+    }
+    c.fillStyle = "#70ffdc13";
+    c.fill();
+    c.strokeStyle = col;
+    c.beginPath();
+    c.arc(x, y, 7, 0, PI * 2);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(x, y);
+    const [sx, sy] = cam.screen(p.x + cos(a) * radarRange, p.z + sin(a) * radarRange);
+    const dir = Math.atan2(sy - y, sx - x);
+    c.lineTo(x + 11 * cos(dir), y + 11 * sin(dir));
+    c.stroke();
+    label(c, x, y + (cam.width < 600 ? 23 : -16), (lang === "pl" ? "OPL" : "SAM") + (reload ? " " + reload + "s" : ""), col);
+  }
+  for (const p of op.combined.airTracks) {
+    const [x, y] = cam.screen(p.x, p.z);
+    const [u, v] = cam.screen(p.x + 30 * cos(p.yaw), p.z - 30 * sin(p.yaw));
+    c.save();
+    c.translate(x, y);
+    c.rotate(Math.atan2(v - y, u - x));
+    c.beginPath();
+    c.moveTo(12, 0);
+    c.lineTo(-8, -8);
+    c.lineTo(-4, 0);
+    c.lineTo(-8, 8);
+    c.closePath();
+    c.fillStyle = "#261413";
+    c.fill();
+    c.strokeStyle = warm;
+    c.lineWidth = 2;
+    c.stroke();
+    c.restore();
+    label(c, x, y - 16, p.kind === "heli" ? "HELI" : "JET", warm);
+  }
+  c.restore();
+}
+
 export function telemetry(c, state, groups, chimneys, time, lang = "en", activeCam = null) {
   const { op } = state;
   const cam = activeCam ?? state.drone;
@@ -834,16 +897,17 @@ export function telemetry(c, state, groups, chimneys, time, lang = "en", activeC
         c.lineTo(x - 3, y + 9);
         c.stroke();
       }
+    if (op.stage && overview(cam)) drawAirPicture(c, op, cam, t, lang);
     if (field.jammer?.until > t) {
       const p = field.jammer;
       c.strokeStyle = cold;
       c.setLineDash([6, 5]);
       c.lineWidth = 1.5;
-      ring(c, cam, p, 135);
+      ring(c, cam, p, op.stage ? jamRange : 135);
       c.stroke();
       c.setLineDash([]);
       const [x, y] = cam.screen(p.x, p.z);
-      label(c, x, y - 25, "⌁ " + clock(p.until - t), cold);
+      label(c, x, y - 36, (lang === "pl" ? "WRE " : "EW ") + clock(p.until - t), cold);
     }
     c.restore();
   }

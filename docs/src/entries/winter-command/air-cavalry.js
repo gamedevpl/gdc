@@ -228,7 +228,7 @@ export function airCombat(op, mesh, aircraft, height, time, shots, smoke, onScre
             pos[1] += dt * (0.72 + 0.45 * sin(seed * 0.21));
             pos[2] += dt * 0.58 * cos(seed * 0.33);
             const radius = (0.74 + dt * 1.48) * (0.94 + 0.18 * sin(seed * 3.1));
-            smoke.push([...pos, radius, 0.78 * (1 - smoothstep(0.05, 1.2, dt)), seed, 0.92]);
+            smoke.push([...pos, radius, 0.78 * (1 - smoothstep(0.05, 1.2, dt)), seed, 0.91]);
           }
         }
       }

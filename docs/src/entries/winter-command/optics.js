@@ -547,7 +547,7 @@ export class OpticsController {
       const eye = [car.x + fx * 0.95, baseY + eyeH, car.z + fz * 0.95];
       const zoom = isMain ? this.opticZoom : 1.5;
       const pal = isMain ? this.thermalPalette : 1;
-      const kindLbl = car.role === "tank" ? (lang === "pl" ? "CZOŁG" : "MBT") : car.role === "truck" ? "LOGI" : "BTR";
+      const kindLbl = car.role === "tank" ? (lang === "pl" ? "CZOŁG" : "MBT") : car.role === "flak" ? (lang === "pl" ? "OPL" : "SAM") : car.role === "truck" ? "LOGI" : "BTR";
       const palName = ["DAY", "FLIR W-HOT", "FLIR B-HOT", "NVG"][pal] ?? "FLIR";
       const cam = makeFeedCamera({
         eye,

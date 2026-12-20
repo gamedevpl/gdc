@@ -3,13 +3,13 @@ import { eta, convoyPoint, roadPoint } from "./routes.js";
 // Predict the expensive unloading routes in a worker. The actual tick
 // remains authoritative if an intervening order, hit or roadblock changes it.
 const forecasts = new WeakMap();
-export function nearParking(g) {
+export function nearParking(g, tolerance = 0) {
   return (
     !g.drive ||
     g.drive.frames.every((path, i) => {
       const spot = roadPoint(g, 1, i),
         actual = path.at(-1);
-      return Math.hypot(spot.x - actual.x, spot.z - actual.z) <= (actual.stop ? 18 : 14);
+      return Math.hypot(spot.x - actual.x, spot.z - actual.z) <= (tolerance || (actual.stop ? 18 : 14));
     })
   );
 }
