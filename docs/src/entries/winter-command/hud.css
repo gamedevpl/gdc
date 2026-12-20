@@ -67,6 +67,9 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   --bottom: max(15px, env(safe-area-inset-bottom));
   --step: clamp(47px, 5.6vw, 72px);
   --edge: max(16px, env(safe-area-inset-right));
+  --sat: env(safe-area-inset-top, 0px);
+  --lift: max(0px, var(--sat) - 14px);
+  --tedge: calc(var(--edge) + var(--lift));
   position: fixed;
   inset: 0;
   pointer-events: none;
@@ -147,7 +150,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 }
 #winter .top {
   position: absolute;
-  top: max(env(safe-area-inset-top), 14px);
+  top: max(var(--sat), 14px);
   left: max(env(safe-area-inset-left), 16px);
   right: var(--edge);
   display: flex;
@@ -466,12 +469,13 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 @media (max-width: 620px), (max-height: 500px) {
   #winter {
     --edge: max(6px, env(safe-area-inset-right));
+    --lift: max(0px, var(--sat) - 6px);
     --bottom: max(7px, env(safe-area-inset-bottom));
     --step: clamp(37px, 10.6vw, 53px);
   }
   #winter .top {
     left: max(6px, env(safe-area-inset-left));
-    top: max(6px, env(safe-area-inset-top));
+    top: max(6px, var(--sat));
   }
   #winter .top button {
     width: 34px;
@@ -587,7 +591,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 }
 @media (max-aspect-ratio: 3/4) {
   #winter .flight {
-    top: calc(env(safe-area-inset-top) + 52px);
+    top: calc(var(--sat) + 52px);
     transform: none;
     width: auto;
     padding: 1px 5px;
@@ -935,7 +939,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 
 @media (min-width: 1160px) {
   #winter .banner.brief:not(.end) {
-    top: var(--edge);
+    top: var(--tedge);
     bottom: auto;
     left: 56%;
   }
@@ -943,7 +947,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 
 #winter :is(.contact, .jump) {
   position: absolute;
-  top: calc(var(--edge) + 52px);
+  top: calc(var(--tedge) + 52px);
   left: var(--edge);
   padding: 0 12px;
   min-height: 34px;
@@ -964,13 +968,13 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 }
 @media (max-height: 500px), (max-width: 620px) {
   #winter :is(.contact, .jump) {
-    top: calc(var(--edge) + 44px);
+    top: calc(var(--tedge) + 44px);
     font-size: 11px;
   }
 }
 @media (max-width: 530px) {
   #winter :is(.contact, .jump) {
-    top: calc(var(--edge) + 94px);
+    top: calc(var(--tedge) + 94px);
   }
 }
 
@@ -993,18 +997,18 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   #winter .jump {
     left: var(--edge);
     right: auto;
-    top: calc(var(--edge) + 127px);
+    top: calc(var(--tedge) + 127px);
   }
   #winter .contact {
-    top: calc(var(--edge) + 94px);
+    top: calc(var(--tedge) + 94px);
   }
 }
 @media (max-width: 620px) and (orientation: landscape) {
   #winter .jump {
-    top: calc(var(--edge) + 78px);
+    top: calc(var(--tedge) + 78px);
   }
   #winter .contact {
-    top: calc(var(--edge) + 42px);
+    top: calc(var(--tedge) + 42px);
   }
 }
 #winter .flight [data-cmd="director"][aria-pressed="true"] {
@@ -1080,7 +1084,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 #winter .launcher {
   position: absolute;
   right: var(--edge);
-  top: calc(var(--edge) + 92px);
+  top: calc(var(--tedge) + 92px);
   color: var(--amber);
   font-size: 12px;
   min-height: 36px;
@@ -1094,14 +1098,14 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 }
 @media (max-aspect-ratio: 3/4), (max-width: 620px) {
   #winter .launcher {
-    top: calc(var(--edge) + 161px);
+    top: calc(var(--tedge) + 161px);
     font-size: 11px;
     min-height: 32px;
   }
 }
 @media (max-height: 500px) {
   #winter .launcher {
-    top: calc(var(--edge) + 86px);
+    top: calc(var(--tedge) + 86px);
     right: 60px;
   }
 }
@@ -1499,23 +1503,23 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 }
 @media (max-width: 530px) and (max-aspect-ratio: 3/4) {
   #winter .flight {
-    top: calc(env(safe-area-inset-top) + 71px);
+    top: calc(var(--sat) + 71px);
   }
   #winter .contact {
-    top: calc(var(--edge) + 113px);
+    top: calc(var(--tedge) + 113px);
   }
   #winter .jump {
-    top: calc(var(--edge) + 146px);
+    top: calc(var(--tedge) + 146px);
   }
   #winter .launcher {
-    top: calc(var(--edge) + 179px);
+    top: calc(var(--tedge) + 179px);
   }
 }
 
 /* === Guided 3-step live onboarding coach === */
 #winter .coach {
   position: absolute;
-  top: calc(max(env(safe-area-inset-top), 14px) + 48px);
+  top: calc(max(var(--sat), 14px) + 48px);
   left: 50%;
   transform: translateX(-50%);
   width: min(500px, calc(100vw - 480px));
@@ -1590,7 +1594,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 }
 @media (max-width: 1120px) {
   #winter .coach {
-    top: calc(max(env(safe-area-inset-top), 14px) + 52px);
+    top: calc(max(var(--sat), 14px) + 52px);
     width: min(520px, calc(100vw - 140px));
     min-width: 0;
   }
@@ -2076,7 +2080,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 }
 #winter .radio-feed {
   position: absolute;
-  top: calc(var(--edge) + 92px);
+  top: calc(var(--tedge) + 92px);
   left: var(--edge);
   display: flex;
   flex-direction: column;
@@ -2196,7 +2200,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 }
 #winter .clean-restore {
   position: absolute;
-  top: var(--edge);
+  top: var(--tedge);
   right: var(--edge);
   padding: 5px 10px;
   font: 700 10.5px/1 ui-monospace, Menlo, monospace;
@@ -2209,7 +2213,7 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
 }
 @media (max-width: 760px) {
   #winter .radio-feed {
-    top: calc(var(--edge) + 162px);
+    top: calc(var(--tedge) + 162px);
     max-width: calc(100vw - 16px);
   }
   #winter .cinema-bar {
@@ -2404,16 +2408,31 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   #winter .stage-pill { font-size: 10px; }
 }
 @media (max-width: 620px) and (min-aspect-ratio: 3/4) {
-  #winter .contact { top: calc(var(--edge) + 68px); }
-  #winter .jump { top: calc(var(--edge) + 101px); }
+  #winter .contact { top: calc(var(--tedge) + 68px); }
+  #winter .jump { top: calc(var(--tedge) + 101px); }
 }
 @media (min-width: 531px) and (max-width: 620px) and (max-aspect-ratio: 3/4) {
-  #winter .flight { top: calc(env(safe-area-inset-top) + 71px); }
-  #winter .contact { top: calc(var(--edge) + 113px); }
-  #winter .jump { top: calc(var(--edge) + 146px); }
+  #winter .flight { top: calc(var(--sat) + 71px); }
+  #winter .contact { top: calc(var(--tedge) + 113px); }
+  #winter .jump { top: calc(var(--tedge) + 146px); }
 }
 @media (max-width: 760px) and (max-height: 510px) {
   #winter:has(.coach:not([hidden])) .toc-bar {
     display: none;
+  }
+}
+
+/* Short phone viewports (in-app browsers): the vertical rail must clear the
+   top bar, however deep the top safe area is, and the coach must not cover
+   the rail's zoom buttons. */
+@media (max-width: 620px) and (min-aspect-ratio: 3/4) {
+  #winter .flight {
+    top: max(calc(48% - 133px), calc(var(--tedge) + 44px));
+    transform: none;
+  }
+  #winter .coach {
+    align-self: flex-start;
+    margin-left: max(6px, env(safe-area-inset-left));
+    width: calc(100vw - 58px - env(safe-area-inset-left) - env(safe-area-inset-right));
   }
 }
