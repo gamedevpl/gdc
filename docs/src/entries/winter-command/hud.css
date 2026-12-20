@@ -2500,3 +2500,101 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
     display: none;
   }
 }
+
+/* === Touch sizing ===
+   Phones get labels of at least 10px and tap targets of about 44px. The
+   reserves panel wraps to two rows so its buttons can be that wide. */
+@media (max-width: 620px), (max-height: 500px) and (hover: none) and (pointer: coarse) {
+  #winter {
+    --step: clamp(40px, 11.8vw, 53px);
+  }
+  #winter :is(.rail, .flight, .field-kit) .lbl,
+  #winter .rail .order,
+  #winter .rail .order b,
+  #winter .strength em {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  #winter .rail .reserves {
+    width: calc(var(--step) * 1.22);
+  }
+  #winter .rail.units :is(.unit, [data-cmd="until"], [data-cmd="threshold"]) b,
+  #winter .stage-pill,
+  #winter .flight .alt :is(span, strong),
+  #winter .stage-tab :is(b, em),
+  #winter .toc-bar :is(.toc-chip, .toc-btn),
+  #winter .toc-bar :is(.toc-chip, .toc-btn) :is(b, span) {
+    font-size: 11px;
+  }
+  #winter .toc-bar :is(.toc-chip, .toc-btn) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  #winter :is(.contact, .jump, .launcher),
+  #winter .coach-go,
+  #winter .coach-skip,
+  #winter .stage-tab {
+    min-height: 40px;
+  }
+  #winter .coach-skip,
+  #winter .guide-x {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 540px) {
+  #winter .rail.units .plate {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    height: 108px;
+    width: min(352px, 96vw);
+    padding: 0 6px;
+  }
+  #winter .rail.units .plate hr {
+    display: none;
+  }
+  #winter .rail.units .plate button {
+    width: 100%;
+    min-width: 0;
+    grid-column: span 2;
+  }
+  #winter .rail.units .plate :is([data-cmd="until"], [data-cmd="threshold"], [data-cmd="withdraw"], [data-cmd="close"]) {
+    grid-column: span 3;
+  }
+}
+@media (max-width: 620px) and (max-aspect-ratio: 3/4) {
+  #winter .flight button:not(.alt) {
+    width: clamp(34px, 10.2vw, 44px);
+    height: 44px;
+  }
+}
+@media (max-width: 620px) and (min-aspect-ratio: 3/4), (max-height: 500px) and (min-aspect-ratio: 3/4) {
+  #winter .flight {
+    width: 46px;
+  }
+  #winter .flight button:not(.alt) {
+    width: 44px;
+    height: 36px;
+    min-height: 36px;
+  }
+}
+@media (max-width: 540px) {
+  #winter.storm .rail.aim .plate {
+    height: 116px;
+  }
+  #winter .aim [data-cmd="send"]:not(:disabled) {
+    height: 92%;
+  }
+}
+/* Short phone screens: pinch already zooms, so the rail drops its zoom
+   buttons, and the panels above the dock stay left of the rail. */
+@media (max-width: 620px) and (min-aspect-ratio: 3/4) and (hover: none) and (pointer: coarse) {
+  #winter .flight :is([data-cmd="plus"], [data-cmd="minus"]) {
+    display: none;
+  }
+  #winter :is(.toc-bar, .field-kit) {
+    align-self: flex-start;
+    margin-left: max(6px, env(safe-area-inset-left));
+    max-width: calc(100vw - 58px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  }
+}

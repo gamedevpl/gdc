@@ -354,6 +354,10 @@ export function mountHud(host, dispatch) {
     if (!touch || !words[id]) return text;
     return text
       .replace(/\s*\(Enter\)| · Enter\b| · P$/g, "")
+      .replace(/\s*\((?:[A-Z]|\d|Home|Esc)\)/g, "")
+      .replace(/ F<\/b>/g, "</b>")
+      .replace(/ and press Enter/g, " and confirm")
+      .replace(/ i zatwierdź Enterem/g, " i zatwierdź")
       .replace(/\bClick/g, "Tap")
       .replace(/\bCLICK/g, "TAP")
       .replace(/KLIKNIJ/g, "DOTKNIJ")
