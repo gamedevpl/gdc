@@ -57,7 +57,7 @@ export function requestSupport(op, kind, point) {
     op[kind].lock = lock(op, x, z, target === undefined ? null : allowed);
     op[kind].origin = [x + 154, z + 66];
   }
-  op.cooldown[kind] = at + Math.round(intervals[kind] * (op.stage > 0 ? 0.55 : 1));
+  op.cooldown[kind] = at + Math.round(intervals[kind] * (op.stage > 0 ? 0.5 : 1));
   op.event(kind, key);
   return true;
 }
@@ -94,7 +94,7 @@ function enemyMission(op) {
     const kind = ["heli", "rockets", "air", "rockets", "shell"][op.strikeNumber % 5];
     if (heavy.includes(kind) && raid(op, true, kind, kind === "rockets" ? 22 : 14)) {
       op.strikeNumber++;
-      op.nextStrike = op.time + (op.stage > 0 ? 24 + (op.strikeNumber % 3) * 4 : 42 + (op.strikeNumber % 3) * 5);
+      op.nextStrike = op.time + (op.stage > 0 ? 22 + (op.strikeNumber % 3) * 4 : 42 + (op.strikeNumber % 3) * 5);
       return;
     }
   }
@@ -134,7 +134,7 @@ function enemyMission(op) {
     op.lastStrike = g.to;
     op.strikeNumber++;
     op.event("incoming", key);
-    op.nextStrike = op.time + (op.stage > 0 ? 24 : op.storm ? 42 : 79) + (cycle % 3) * 9;
+    op.nextStrike = op.time + (op.stage > 0 ? 22 : op.storm ? 42 : 79) + (cycle % 3) * (op.stage > 0 ? 8 : 9);
     return;
   }
   op.nextStrike = op.time + 14;

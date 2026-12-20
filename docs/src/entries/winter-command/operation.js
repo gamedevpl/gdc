@@ -72,14 +72,14 @@ export class Operation {
     this.phase = "planning";
     this.selected = stageConfig(stage)?.focus ?? "G5";
     this.rate = 5;
-    this.ammo = stage > 0 ? stock + 12 : stock;
+    this.ammo = stage > 0 ? stock + 24 : stock;
     this.cooldown = { air: 0, scout: 0 };
     this.air = this.scout = this.incoming = null;
-    this.nextStrike = stage > 0 ? 356 : 370;
+    this.nextStrike = stage > 0 ? 350 : 370;
     this.storm = storm
       ? {
-          nextMortar: stage > 0 ? 347 : 351,
-          nextRaid: stage > 0 ? 378 : 415,
+          nextMortar: stage > 0 ? 346 : 351,
+          nextRaid: stage > 0 ? 364 : 415,
           turn: 0,
           raid: 0,
           sites: [],
@@ -104,7 +104,7 @@ export class Operation {
     this.grenades = [];
     this.pending = [];
     this.wrecks = [];
-    this.nextWave = stage > 0 ? 64 : 92;
+    this.nextWave = stage > 0 ? 52 : 92;
     this.split = false;
     this.falls = [];
     this.trails = [];
@@ -112,54 +112,62 @@ export class Operation {
     this.orders = Object.fromEntries(
       keys.map((k) => [k, { until: duration, threshold: 0.5, stance: "hold", control: 0, owner: null }]),
     );
-    const blueLine = stage > 0 ? 10 : 8;
-    const blueSup = 2;
+    const blueLine = stage > 0 ? 18 : 8;
+    const blueSup = stage > 0 ? 3 : 2;
     this.blue = Array.from({ length: blueLine + blueSup }, (_, i) => group(i, "blue", i < blueLine ? "line" : "support"));
     if (combined) groundFor(this.impacts).configure(this.combined);
     if (combined) {
-      const roles = stage > 0 ? ["tank", "tank", "truck"] : ["tank", "truck"];
+      const roles = stage > 0 ? ["tank", "tank", "tank", "truck", "truck"] : ["tank", "truck"];
       for (const role of roles) this.blue.push(group(this.blue.length, "blue", role));
     }
     this.red = [];
+    // Advance distant flank and 2nd-echelon columns along their opening roads so all 7 battlefronts
+    // and both reserve echelons are already deployed and fighting at 05:45 (t = 345).
+    const stageFlanks = (skip) => {
+      for (const g of this.forces) {
+        if (!g.to || skip(g)) continue;
+        const len = routes[g.to][g.side].length;
+        if (len > 2500) g.position = Math.max(g.position, Math.min(1150, len - 2300));
+        g.wait = Math.min(g.wait, 22);
+      }
+    };
     if (stage === 1) {
-      // Stage 1 (Breakthrough F2): heavy double-platoon + armour clash right over F2, live flanks on G5/H3/G8.
-      for (const k of ["F2", "F2", "H3", "G5", "G5", "G8"]) this.assign(k, "line");
-      this.assign("F2", "support");
-      this.assign("F2", "tank");
-      for (const k of ["F2", "F2", "E7", "G5", "F6", "G5"]) this.enemy(k);
-      this.enemy("F2", "tank");
+      // Stage 1 (Breakthrough F2): full-width 7-sector brigade front (rows 2..8: F2, F3, F4, G5, F6, F7, E8)
+      // plus 2nd-echelon reserves on off-highway spurs (H3/H6/H8 vs D3/D6/D8) and fresh blue HQ reserves.
+      for (const k of ["F2", "F2", "F3", "F4", "G5", "F6", "F7", "E8", "H3", "H6", "H8"]) this.assign(k, "line");
+      for (const k of ["F2", "G5"]) this.assign(k, "support");
+      for (const k of ["F2", "G5"]) this.assign(k, "tank");
+      for (const k of ["F2", "F2", "F3", "F4", "G5", "F6", "F7", "E8", "D3", "D6", "D8"]) this.enemy(k);
+      for (const k of ["G5", "E8"]) this.enemy(k, "support");
+      for (const k of ["F2", "G5"]) this.enemy(k, "tank");
+      stageFlanks((g) => g.to === "F2");
       // A fresh platoon follows the assault instead of stacking on the first ramp.
       this.assign("F2", "line", 44);
     } else if (stage === 2) {
-      // Stage 2 (Crossroads G5): blue holds F2 strongly and drives heavy armour & infantry into village G5.
-      for (const k of ["F2", "F2", "G5", "G5", "H3", "G8"]) this.assign(k, "line");
-      this.assign("F2", "support");
-      this.assign("G5", "support");
-      this.assign("G5", "tank");
-      this.assign("F2", "tank");
-      for (const k of ["G5", "G5", "E7", "F6", "F2", "E8"]) this.enemy(k);
-      this.enemy("G5", "support");
-      this.enemy("G5", "tank");
-      this.enemy("F2", "tank");
+      // Stage 2 (Crossroads G5): full-width 7-sector winter war with heavy armoured push on Village G5 & reserves.
+      for (const k of ["F2", "F2", "G5", "G5", "F3", "F4", "F6", "F7", "E8", "H3", "H6", "H8"]) this.assign(k, "line");
+      for (const k of ["F2", "G5"]) this.assign(k, "support");
+      for (const k of ["F2", "G5"]) this.assign(k, "tank");
+      for (const k of ["G5", "G5", "F2", "F3", "F4", "F6", "F7", "E8", "D3", "D6", "D8"]) this.enemy(k);
+      for (const k of ["G5", "E8"]) this.enemy(k, "support");
+      for (const k of ["G5", "F2", "E8"]) this.enemy(k, "tank");
+      stageFlanks((g) => g.to === "F2" || g.to === "G5");
       // During pre-roll F2's garrison arrives first. Red digs in at G5
       // before the assault column reaches the village from the east.
       for (const g of this.blue) {
         if (g.to === "F2") g.position = 1200;
-        if (g.to === "G5") g.wait = 98;
+        if (g.to === "G5") g.wait = 104;
       }
-      this.assign("G5", "line", 128);
+      this.assign("G5", "line", 146);
     } else if (stage === 3) {
-      // Stage 3 (Full Front D-I): maximum combined-arms intensity across the whole 6 km front.
-      for (const k of ["F2", "F2", "H3", "G5", "G5", "G8", "F6"]) this.assign(k, "line");
-      this.assign("F2", "support");
-      this.assign("G5", "support");
-      this.assign("F2", "tank");
-      this.assign("G5", "tank");
-      for (const k of ["F2", "F2", "E7", "G5", "G5", "F6", "E8"]) this.enemy(k);
-      this.enemy("F2", "support");
-      this.enemy("G5", "support");
-      this.enemy("F2", "tank");
-      this.enemy("G5", "tank");
+      // Stage 3 (Full Front D-I): maximum brigade-scale combined-arms war across the entire 6x4 km front!
+      for (const k of ["F2", "F2", "F3", "F4", "G5", "G5", "F6", "F7", "E8", "H3", "H6", "H8"]) this.assign(k, "line");
+      for (const k of ["F2", "G5", "E8"]) this.assign(k, "support");
+      for (const k of ["F2", "G5", "E8"]) this.assign(k, "tank");
+      for (const k of ["F2", "F2", "F3", "F4", "G5", "G5", "F6", "F7", "E8", "D3", "D6", "D8"]) this.enemy(k);
+      for (const k of ["F2", "G5"]) this.enemy(k, "support");
+      for (const k of ["F2", "G5", "E8"]) this.enemy(k, "tank");
+      stageFlanks((g) => g.to === "F2" || g.to === "G5");
     } else {
       for (const k of ["F2", "H3", "G5", "G5", "G8"]) this.assign(k, "line");
       for (const k of ["E7", "G5", "F2", "F6", "G5"]) this.enemy(k);
@@ -600,7 +608,7 @@ export class Operation {
     this.grenades = this.grenades.filter((b) => this.time < b.at + b.flight + 4);
     this.fire = this.fire.filter((e) => this.time - e.at < 2.8);
     // Prefer gaps adjacent to the line, then react to lightly defended advances.
-    const redCap = this.stage === 3 ? 26 : this.stage > 0 ? 22 : 15;
+    const redCap = this.stage === 3 ? 28 : this.stage > 0 ? 26 : 15;
     if (this.time >= this.nextWave && this.time < (this.stage > 0 ? 740 : 665) && this.red.length < redCap) {
       const occupied = front.filter((k) => this.orders[k].owner === "red");
       const priority = (k) => {
@@ -619,9 +627,12 @@ export class Operation {
           Math.abs(5 - p.col) * 4
         );
       };
-      const candidate = front.slice().sort((a, b) => priority(a) - priority(b))[0];
+      const ranked = front
+        .filter((k) => !(this.stage === 1 && this.time < 345 && k === "F2") && !(this.stage === 2 && this.time < 345 && (k === "F2" || k === "G5")))
+        .sort((a, b) => priority(a) - priority(b));
+      const candidate = ranked[0];
       const target =
-        this.stage === 1 && this.time >= 345 && this.red.length % 2 === 0 && this.status("F2").enemy + this.status("F2").incoming < 42
+        this.stage === 1 && this.time >= 345 && this.red.length % 3 === 0 && this.status("F2").enemy + this.status("F2").incoming < 42
           ? "F2"
           : this.combined && this.time >= 345
             ? campaignTarget(this, candidate)
@@ -630,10 +641,15 @@ export class Operation {
         const role = this.stage > 0 && this.red.length % 3 === 0 ? "tank" : "line";
         this.enemy(target, role);
       }
+      // In brigade-scale campaign stages, alternate twin-axis flank waves so multiple fronts stay hot.
+      if (this.stage > 0 && this.time >= 345 && this.red.length + 1 < redCap && this.red.length % 3 === 0) {
+        const flank = ranked.find((k) => k !== target && this.time + Math.ceil(routes[k].red.length / speed) + 45 < duration);
+        if (flank) this.enemy(flank, this.red.length % 4 === 0 ? "support" : "line");
+      }
       this.nextWave =
         this.time +
         (this.stage > 0
-          ? Math.max(28, 62 - this.owned * 5 - (this.advanced >= 2 ? 8 : 0))
+          ? Math.max(26, 56 - this.owned * 4 - (this.advanced >= 2 ? 6 : 0))
           : Math.max(46, 102 - this.owned * 8 - (this.advanced >= 3 ? 13 : 0)));
       this.event("wave", target);
     }
@@ -789,7 +805,7 @@ export class Operation {
         this.event(owner, key);
         if (this.storm && owner === "blue" && this.time >= 345 && sectors[key].front && !this.storm.rewards.has(key)) {
           this.storm.rewards.add(key);
-          const cap = this.stage > 0 ? stock + 12 : stock;
+          const cap = this.stage > 0 ? stock + 24 : stock;
           const rounds = Math.min(3, cap - this.ammo - (this.shell?.points.length || 0));
           if (rounds > 0) {
             this.ammo += rounds;

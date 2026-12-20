@@ -116,3 +116,18 @@ test("Defending F2 alone does not clear the village stage", () => {
   assert.notEqual(op.phase, "won");
   assert.equal(op.stageHold, 0);
 });
+
+test("Campaign stages deploy a full-width north-to-south frontline with 2nd-echelon reserves", async () => {
+  const { keys } = await import("../docs/src/entries/winter-command/operation.js");
+  const op = opening(1);
+  op.advance(15);
+  const fighting = keys.filter((k) => op.status(k).front > 0 && op.status(k).enemy > 0);
+  const blueRear = keys.filter((k) => op.status(k).front > 0 && op.status(k).enemy === 0);
+  const redRear = keys.filter((k) => op.status(k).enemy > 0 && op.status(k).front === 0);
+  const hqReserves = op.available.reduce((n, g) => n + g.strength, 0);
+  const totalMen = op.forces.reduce((n, g) => n + g.strength, 0);
+  assert.ok(fighting.length >= 6, `expected >= 6 active frontline clashes across map, got ${fighting.length} (${fighting.join(",")})`);
+  assert.ok(blueRear.length >= 2 && redRear.length >= 2, `expected 2nd-echelon reserves on both sides, got blue=${blueRear.join(",")} red=${redRear.join(",")}`);
+  assert.ok(hqReserves >= 120, `expected >= 120 HQ reserves, got ${hqReserves}`);
+  assert.ok(totalMen >= 800, `expected brigade-scale >= 800 troops, got ${totalMen}`);
+});

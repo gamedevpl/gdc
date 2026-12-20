@@ -148,6 +148,8 @@ export function raid(op, red, kind, delay, opening = false) {
   const choices = [];
   for (const g of theirs) {
     if (!deployed(g) || (opening && g.to !== "F2")) continue;
+    // Keep background friendly air/rocket raids on the flanking fronts during Stage 2 until the player assaults G5.
+    if (!red && op.stage === 2 && g.to === "G5" && op.orders.G5.stance !== "push") continue;
     const active = hostile(g, ours);
     const vehicles = cars(g);
     if (!vehicles.length) continue;
@@ -197,15 +199,17 @@ export function stormTick(op) {
   op.blasts = op.blasts.filter((b) => now - b.time < 9);
   s.exits = s.exits.filter((job) => airborne(job, now));
   if (now === 345) raid(op, false, "heli", 15, true);
-  if (op.stage > 0 && now === 352) raid(op, false, "rockets", 12, true);
+  if (op.stage > 0 && now === 349) raid(op, false, "rockets", 12, false);
+  if (op.stage > 0 && now === 353) raid(op, false, "heli", 13, false);
   if (now >= s.nextMortar && now + 7 <= duration) {
     mortar(op);
-    s.nextMortar = now + (op.stage > 0 ? 7 + ((s.turn * 7) % 5) : 14 + ((s.turn * 11) % 8));
+    if (op.stage > 0) mortar(op);
+    s.nextMortar = now + (op.stage > 0 ? 5 + ((s.turn * 5) % 4) : 14 + ((s.turn * 11) % 8));
   }
   if (now >= s.nextRaid && now < duration - 20) {
     const kind = ["heli", "rockets", "heli"][s.raid++ % 3];
     raid(op, false, kind, 12);
-    s.nextRaid = now + (op.stage > 0 ? 28 + ((s.raid * 11) % 13) : 68 + ((s.raid * 17) % 19));
+    s.nextRaid = now + (op.stage > 0 ? 16 + ((s.raid * 7) % 9) : 68 + ((s.raid * 17) % 19));
   }
   // An idle garrison can reinforce a neighbouring lost section, but it
   // must board and drive there, and gives up the post it leaves behind.

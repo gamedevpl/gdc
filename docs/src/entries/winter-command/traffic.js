@@ -50,9 +50,13 @@ export function hullOverlap(p, q) {
   return min(axis(p.yaw), axis(q.yaw));
 }
 function fallen(field, tree) {
-  return field.impacts.some((hit) =>
-    hit.points.some((p) => abs(p.x - tree.x) < tree.radius && hypot(p.x - tree.x, p.z - tree.z) < tree.radius),
-  );
+  const pts = field.impactBins?.get(Math.floor(tree.x / 16) + Math.floor(tree.z / 16) * 65536);
+  if (!pts) return false;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (abs(p.x - tree.x) < tree.radius && hypot(p.x - tree.x, p.z - tree.z) < tree.radius) return true;
+  }
+  return false;
 }
 // Choose a verge before the nose reaches a parked column.
 function passingLane(q, fixed, field, detour) {
@@ -133,11 +137,22 @@ export function traffic(op) {
   if (!moving.length) return;
   const feet = [];
   for (const g of walkers) {
-    if (!moving.some((v) => distance(sectors[g.to].at, [v.p.x, v.p.z]) < 450)) continue;
+    const [sx, sz] = sectors[g.to].at;
+    if (!moving.some((v) => abs(sx - v.p.x) < 450 && abs(sz - v.p.z) < 450 && distance(sectors[g.to].at, [v.p.x, v.p.z]) < 450)) continue;
     for (let i = 0; i < g.seats; i++) {
       const a = locate(g, i, op.time);
-      if (a && moving.some((v) => hypot(v.p.x - a.x, v.p.z - a.z) < 22)) feet.push(a);
+      if (a && moving.some((v) => abs(v.p.x - a.x) < 22 && abs(v.p.z - a.z) < 22 && hypot(v.p.x - a.x, v.p.z - a.z) < 22))
+        feet.push(a);
     }
+  }
+  for (const v of moving) {
+    v.nearFixed = fixed.filter(
+      (o) =>
+        (abs(o.x - v.start.x) < 65 && abs(o.z - v.start.z) < 65) ||
+        (abs(o.x - v.end.x) < 55 && abs(o.z - v.end.z) < 55),
+    );
+    v.nearFeet = feet.filter((a) => abs(a.x - v.start.x) < 36 && abs(a.z - v.start.z) < 36);
+    v.nearMoving = moving.filter((b) => b !== v && abs(b.start.x - v.start.x) < 54 && abs(b.start.z - v.start.z) < 54);
   }
   for (let j = 1; j <= cuts; j++) {
     for (const v of moving) {
@@ -164,10 +179,10 @@ export function traffic(op) {
         path.push(v.p);
         continue;
       }
-      passingLane(q, fixed, field, g.route);
+      passingLane(q, v.nearFixed, field, g.route);
       let limit = (g.driveDamage?.[i]?.wheels || g.driveDamage?.[i]?.engine ? 10 : 12) / cuts;
       // A following driver brakes before reaching the preceding bumper.
-      for (const other of moving) {
+      for (const other of v.nearMoving) {
         if (other.g !== g || other.i >= i || cos(p.yaw - other.p.yaw) < 0.9) continue;
         const u = other.p.x - p.x,
           w = other.p.z - p.z;
@@ -231,18 +246,18 @@ export function traffic(op) {
               }
             }
       }
-      for (const a of feet)
-        if (hypot(a.x - x, a.z - z) < 10) {
+      for (const a of v.nearFeet)
+        if (abs(a.x - x) < 10 && abs(a.z - z) < 10 && hypot(a.x - x, a.z - z) < 10) {
           clearances.push([a.x, a.z, 2.1, true]);
           avoid(a.x, a.z, 6, 2.3, false);
         }
-      for (const other of fixed)
+      for (const other of v.nearFixed)
         if (abs(other.x - x) < 12 && abs(other.z - z) < 12) {
           clearances.push([other.x, other.z, 6.35, false, other]);
           avoid(other.x, other.z, 9.7, 6.45, false);
         }
-      for (const b of moving) {
-        if (v === b || abs(b.p.x - x) > 9 || abs(b.p.z - z) > 9) continue;
+      for (const b of v.nearMoving) {
+        if (abs(b.p.x - x) > 9 || abs(b.p.z - z) > 9) continue;
         const parallel = abs(cos(yaw - b.p.yaw)) > 0.92;
         clearances.push([b.p.x, b.p.z, parallel ? 4.7 : 6.42, false, b.p]);
         if (!parallel) avoid(b.p.x, b.p.z, 8.5, 6.6, false);

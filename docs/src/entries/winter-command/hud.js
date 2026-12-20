@@ -1203,7 +1203,7 @@ export function mountHud(host, dispatch) {
       gun.classList.toggle("cooling", !!op.readyAt);
       gun.disabled = !tasks.some((k) => ready(op, k));
       text(gun.querySelector("b"), op.readyAt ? op.readyAt + "s" : op.ammo);
-      const maxStock = op.stage > 0 ? stock + 12 : stock;
+      const maxStock = op.stage > 0 ? stock + 24 : stock;
       gun
         .querySelector(".meter")
         .style.setProperty(
