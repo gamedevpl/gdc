@@ -1135,10 +1135,11 @@ export function aerial(gl) {
     nearSunMap = target(768, 768, true),
     pipSunMap = target(512, 512, true);
   function latestShock(view, dynamic, floor) {
-    if (!view.persp || !dynamic.impacts?.length) return [0.5, 0.5, 0, 0];
+    const impacts = dynamic.visibleImpacts ?? dynamic.impacts;
+    if (!view.persp || !impacts?.length) return [0.5, 0.5, 0, 0];
     const eye = view.eye ?? view.center;
-    for (let k = dynamic.impacts.length - 1; k >= 0; k--) {
-      const e = dynamic.impacts[k];
+    for (let k = impacts.length - 1; k >= 0; k--) {
+      const e = impacts[k];
       if (dynamic.clock - e.time > 4) break;
       for (let i = e.points.length - 1; i >= 0; i--) {
         const pt = e.points[i];

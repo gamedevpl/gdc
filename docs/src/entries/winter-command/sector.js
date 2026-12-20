@@ -165,7 +165,7 @@ function fallen(record, age, field) {
 
 // A change in level of detail never changes position or simulates a second battle.
 export function forces(op, cam, groups) {
-  const field = groundFor(op.impacts);
+  const field = op.sight?.field ?? groundFor(op.impacts);
   field.refresh();
   const height = field.height;
   const mesh = batch(),
@@ -207,7 +207,7 @@ export function forces(op, cam, groups) {
   const engines = [];
   for (const column of groups) {
     const { g, cars, age, moving } = column;
-    if (hypot(cars[0].x - cam.x, cars[0].z - cam.z) > range + 750) continue;
+    if (cars.length && !column.members && hypot(cars[0].x - cam.x, cars[0].z - cam.z) > range + 750) continue;
     for (const p of cars) {
       if (p.absent) continue;
       const d = dist(p);
@@ -275,6 +275,7 @@ export function forces(op, cam, groups) {
     }
     if (age <= 0 || cam.span > 1100) continue;
     for (let i = 0; i < g.seats; i++) {
+      if (column.members && !column.members.has(i)) continue;
       const a = soldier(column, i);
       if (!a) continue;
       if (cam.excludeTrooperId != null && a.id === cam.excludeTrooperId) continue;
@@ -357,7 +358,7 @@ export function forces(op, cam, groups) {
         tape(side),
       );
     } else if (cam.span < 75 + sin(a.id * 17) * 12 || time - at < 2.5) {
-      const j = fallen(record, time - at, groundFor(op.impacts));
+      const j = fallen(record, time - at, field);
       drawTrooper(mesh, j, true, 0, null, a.id, null, tape(side));
     } else {
       const j = fallen(record, time - at, field);
@@ -482,7 +483,8 @@ export function forces(op, cam, groups) {
       mesh.beam(point(max(0, tip - 0.45 * fade)), point(tip), thick * fade, thick * fade, 0xffd385, 7);
     } else if (u < 1) mesh.beam(point(max(0, u - 0.13)), point(u), thick, thick, 0xffb851, 7);
   }
-  if (cam.attacker && cam.exposure && !cam.inbound) {
+  if (cam.attacker && cam.exposure && !cam.inbound &&
+      (!op.sight || op.sight.motors.has("red" + cam.attacker.id + "-0"))) {
     const source = convoyPoint(cam.attacker, op.fraction),
       view = cam.view;
     const cycle = time * 0.86,
@@ -543,7 +545,7 @@ export function forces(op, cam, groups) {
       shots.push({ pos: point(0), age: 1.26 - dt, id: "incoming" + job.key + i, at: job.at + i, sample: "incoming" });
     }
   }
-  if (op.combined) drawCrossroads(mesh, field, cam, op, onScreen);
+  if (op.combined) drawCrossroads(mesh, op.terrainImpacts ? groundFor(op.terrainImpacts) : field, cam, op, onScreen);
   if (op.combined) fieldEffects(op, cam, mesh, time, height, onScreen, trails, fires, flashes);
   const sprites = bursts(
     cam,
@@ -559,7 +561,7 @@ export function forces(op, cam, groups) {
   const shadows = [];
   // The fragment shader can shade sixteen scars. Preserve the ones
   // nearest the lens even after another sector takes a rolling barrage.
-  const scars = op.impacts
+  const scars = (op.terrainImpacts ?? op.impacts)
     .flatMap((e) => e.points)
     .filter((p) => dist(p) < 425 || (dist(p) < range && onScreen(p, height(p.x, p.z), 22)));
   const score = (p) => dist(p) + (onScreen(p, height(p.x, p.z), 22) ? 0 : range + 425);
@@ -629,6 +631,8 @@ export function forces(op, cam, groups) {
     light: op.combined?.light,
     scuffs: op.scuffs,
     tick: op.time,
-    impacts: op.impacts,
+    impacts: op.terrainImpacts ?? op.impacts,
+    visibleImpacts: op.impacts,
+    sight: op.sight,
   };
 }

@@ -73,6 +73,7 @@ export class Drone {
       fleet: this.fleet?.map((u) => ({ ...u })), activeDrone: this.activeDrone,
       laserMark: this.laserMark, returnFlight: this.returnFlight, flight: this.flight,
       follow: this.follow && { side: this.follow.side, id: this.follow.id },
+      surveyed: [...(this.survey?.known ?? this.savedSurvey ?? [])],
       feeds: [...(this.feeds ?? [])], views: [...(this.views ?? [])], reports: [...(this.reports ?? [])],
     };
   }
@@ -105,6 +106,8 @@ export class Drone {
     this.feeds = new Map(saved.feeds);
     this.views = new Map(saved.views);
     this.reports = new Map(saved.reports);
+    this.survey = null;
+    this.savedSurvey = Array.isArray(saved.surveyed) ? saved.surveyed : [];
     this.laserMark = saved.laserMark?.until > op.time ? saved.laserMark : null;
     this.returnFlight = saved.returnFlight ?? null;
     this.flight = saved.flight ?? null;
@@ -160,12 +163,18 @@ export class Drone {
     return (
       !this.offline &&
       !this.inbound &&
+      (!this.sight || this.sight.linked) &&
       (!this.fleet || this.currentUnit.status === "active") &&
       this.span < 420 &&
       this.altitudeMode === "low" &&
       this.altitude < safeAltitude &&
       this.ewStrength < 0.72
     );
+  }
+  guides(x, z, time) {
+    const mark = this.laserMark;
+    if (mark && time < mark.until && Math.hypot(x - mark.x, z - mark.z) < 38) return true;
+    return this.laserActive && Math.hypot(x - this.x, z - this.z) < 165 && !!this.sight?.designate(x, z);
   }
   // The reticle is a ground point. The aircraft can back away along
   // the view ray without changing the lens footprint on that point.
@@ -490,8 +499,10 @@ export class Drone {
   tick(op) {
     linkCamera(this, op);
     if (this.laserMark && op.time >= this.laserMark.until) this.laserMark = null;
+    // A map cursor or a different camera is not an airborne SPOT.
+    const watching = !this.sight || this.sight.linked;
     // Update EW interference from active enemy rocket/EW batteries and rear sectors.
-    if (this.fleet && !op.finished && this.span < 650 && this.channel !== "ISR") {
+    if (watching && this.fleet && !op.finished && this.span < 650 && this.channel !== "ISR") {
       let ew = 0;
       for (const site of op.storm?.sites ?? []) {
         if (site.destroyed != null) continue;
@@ -518,7 +529,7 @@ export class Drone {
           if (u.battery >= 99.5) u.status = "ready";
         } else if (u.status === "ready") {
           u.battery = min(100, u.battery + 2.2);
-        } else if (u.status === "active" && this.span < 650 && this.channel !== "ISR" && !this.offline && !this.inbound) {
+        } else if (u.status === "active" && watching && this.span < 650 && this.channel !== "ISR" && !this.offline && !this.inbound) {
           const drain = (this.altitudeMode === "low" ? 0.85 : 0.28) + this.ewStrength * 0.65;
           u.battery = max(0, u.battery - drain);
           if (u.battery <= 0) {
@@ -548,7 +559,7 @@ export class Drone {
       }
       return;
     }
-    if (op.finished) {
+    if (op.finished || !watching) {
       this.attacker = null;
       this.exposure = 0;
       return;

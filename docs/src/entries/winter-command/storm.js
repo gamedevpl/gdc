@@ -18,12 +18,12 @@ function cars(g) {
 }
 // The quadcopter acquires a vehicle in the marked search circle. Once
 // airborne it cannot jump to another vehicle or another deployment.
-export function lock(op, x, z) {
+export function lock(op, x, z, allowed = null) {
   let best,
     range = 52;
   for (const site of op.storm.sites) {
     const d = hypot(site.x - x, site.z - z);
-    if (site.destroyed == null && d < range) {
+    if (site.destroyed == null && d < range && (!allowed || allowed({ site }))) {
       best = { site };
       range = d;
     }
@@ -32,7 +32,7 @@ export function lock(op, x, z) {
     if (!g.to || !g.strength || g.wait) continue;
     for (const p of cars(g)) {
       const d = hypot(x - p.x, z - p.z);
-      if (d < range) {
+      if (d < range && (!allowed || allowed(p))) {
         range = d;
         best = { group: g.id, car: p.car, to: g.to, route: g.route };
       }

@@ -1,146 +1,122 @@
 import { lock } from "./storm.js";
-import { scanned } from "./support.js";
-import { sectors, convoyPoint, distance } from "./routes.js";
+import { cellAt } from "./routes.js";
 import { locate } from "./positions.js";
-import { project, footprint } from "./camera.js";
-import { groundFor } from "./navigation.js";
-import { smokeBetween, obstruction } from "./sight.js";
-// Last reports are stored in the observer, never in the combat simulation.
-export function observe(cam, op, opticsCam = null) {
+import { columns } from "./sector.js";
+import { eye } from "./sight.js";
+import { sightNetwork } from "./visibility.js";
+
+export const reportLifetime = 50;
+
+// Only immutable positions and observed headcounts survive a lost contact.
+// Never save the opposing plan, destination or the remaining platoon strength.
+export function observe(cam, op, main = null, inset = null, all = columns(op)) {
+  const net = (cam.sight = sightNetwork(cam, op, all, main, inset));
   const reports = (cam.reports ??= new Map());
-  const active = (cam.live ??= new Set());
-  active.clear();
-  const field = groundFor(op.impacts);
-  const patrols = op.blue.filter((g) => g.to && g.strength && g.members && (!g.back || g.boarding));
-  const lens = !cam.offline && cam.span < 650,
-    view = cam.view;
-  const optView = opticsCam?.persp ? opticsCam.view : null;
-  const optFlir =
-    !!optView && (opticsCam.thermalPalette === 1 || opticsCam.thermalPalette === 2);
-  const droneFlir = !cam.offline && cam.span < 650 && !!cam.thermal;
-  const flirSpots = (cam.flirSpots ??= []);
-  flirSpots.length = 0;
-  function inSight(x, z, h) {
-    const target = [x, field.height(x, z) + h, z];
-    if (optView) {
-      const [ou, ov] = project(optView, target);
-      if (Math.abs(ou) <= 1 && Math.abs(ov) <= 1) {
-        const dOpt = Math.hypot(target[0] - optView.eye[0], target[2] - optView.eye[2]);
-        if (dOpt < (optFlir ? 560 : 340)) {
-          // Thermal FLIR cuts cleanly through battlefield smoke screens and blowing squall snow.
-          const clearSmoke = optFlir || !smokeBetween(optView.eye, target, field);
-          if (clearSmoke && !obstruction(optView.eye, target, field, 0.55)) return optFlir ? "flir" : "optic";
-        }
-      }
-    }
-    if (!lens) return false;
-    const [u, v] = project(view, target);
-    if (Math.abs(u) > 1 || Math.abs(v) > 1) return false;
-    const origin = target.map((a, k) => a + view.basis[k + 6] * Math.min(140, cam.range));
-    const clearSmoke = droneFlir || !smokeBetween(origin, target, field);
-    return clearSmoke && !obstruction(origin, target, field, 0.55) ? (droneFlir ? "flir" : "drone") : false;
+  const live = (cam.live ??= new Set());
+  live.clear();
+  cam.scanned = [];
+  cam.flirSpots = [];
+  const sites = (net.sites = new Set());
+  const motors = (net.motors = new Set());
+  const people = (net.people = new Set());
+  const visible = [];
+  const clock = op.time + op.fraction;
+  const scan = (p, site) => cam.scanned.push({ x: p.x, z: p.z, site });
+  for (const site of op.storm?.sites ?? []) {
+    const source = net.detect(net.point(site.x, site.z, 2.5));
+    if (!source) continue;
+    sites.add(site);
+    if (source === "scout" && site.destroyed == null) scan(site, true);
   }
-  const contacts = (cam.scanned ??= []);
-  contacts.length = 0;
-  if (op.scout && op.time >= op.scout.at) {
-    for (const site of op.storm?.sites ?? [])
-      if (site.destroyed == null && scanned(op, [site.x, site.z])) contacts.push({ x: site.x, z: site.z, site: true });
-  }
-  for (const g of op.red) {
-    if (!g.to || !g.strength) continue;
-    const deployed = g.members && (!g.back || g.boarding);
-    const car = convoyPoint(g, op.fraction);
-    let p = deployed ? sectors[g.to].at : [car.x, car.z];
-    let fix;
-    if (op.scout && op.time >= op.scout.at) {
-      for (let i = 0; i < Math.ceil(g.seats / 8); i++) {
-        if (g.lostCars?.includes(i) || g.wait) continue;
-        const v = convoyPoint(g, op.fraction, i);
-        if (!scanned(op, [v.x, v.z])) continue;
-        contacts.push({ x: v.x, z: v.z, site: false });
-        fix ??= [v.x, v.z];
-      }
-      if (deployed && !fix)
-        for (let i = 0; i < g.seats; i++) {
-          const a = locate(g, i, op.time + op.fraction);
-          if (a && scanned(op, [a.x, a.z])) {
-            fix = [a.x, a.z];
-            break;
-          }
-        }
+  for (const column of all) {
+    const { g, age } = column;
+    if (g.side === "blue") {
+      visible.push(column);
+      continue;
     }
-    if (fix) p = fix;
-    const radio = fix || patrols.some((b) => distance(sectors[b.to].at, p) < 255);
-    let viaFlir = false;
-    if (!radio || optFlir) {
-      if (!lens && !optView) {
-        if (!radio) continue;
-      } else {
-        let seen = false;
-        const refX = optView ? optView.eye[0] : cam.x,
-          refZ = optView ? optView.eye[2] : cam.z;
-        const maxRange = optView ? 580 : footprint(cam) + 420;
-        // At high magnification the sector centre can be well outside the frame.
-        if (deployed && distance([refX, refZ], p) < maxRange) {
-          for (let i = 0; i < g.seats; i++) {
-            const a = locate(g, i, op.time + op.fraction);
-            const hit = a && inSight(a.x, a.z, 1.56 - 0.34 * a.kneel);
-            if (hit) {
-              p = [a.x, a.z];
-              seen = true;
-              viaFlir = hit === "flir";
-              break;
-            }
-          }
-        }
-        if (!deployed)
-          for (let i = 0; i < Math.ceil(g.seats / 8); i++) {
-            if (g.lostCars?.includes(i)) continue;
-            const v = convoyPoint(g, op.fraction, i);
-            const hit = inSight(v.x, v.z, 2.4);
-            if (hit) {
-              p = [v.x, v.z];
-              seen = true;
-              viaFlir = hit === "flir";
-              break;
-            }
-          }
-        if (!seen && !radio) continue;
+    if (!g.to || g.wait) continue;
+    const members = new Set();
+    let first, thermal;
+    if (age >= 0) {
+      for (let i = 0; i < g.seats; i++) {
+        const a = locate(g, i, clock);
+        if (!a) continue;
+        const source = net.detect(eye(a, net.field));
+        if (!source) continue;
+        members.add(i);
+        people.add(a.id);
+        first ??= a;
+        if (source === "flir") thermal ??= a;
       }
     }
-    if (viaFlir) flirSpots.push({ id: g.id, key: g.to, x: p[0], z: p[1], strength: g.strength });
-    active.add(g.id);
+    const cars = column.cars.filter((car) => {
+      if (car.absent) return false;
+      const source = net.detect(net.point(car.x, car.z, 2.4));
+      if (!source) return false;
+      motors.add(car.motor);
+      if (source === "scout") scan(car, false);
+      if (source === "flir") thermal ??= car;
+      return true;
+    });
+    const fix = first ?? cars[0];
+    if (!fix) continue;
+    const key = cellAt([fix.x, fix.z]);
+    visible.push({ ...column, cars, members, fix, key });
+    live.add(g.id);
     reports.set(g.id, {
-      at: op.time,
-      key: g.to,
-      x: p[0],
-      z: p[1],
-      strength: g.strength,
-      landed: !!deployed,
-      flir: viaFlir,
+      at: op.time, key, x: fix.x, z: fix.z, strength: members.size, landed: !!first, flir: !!thermal,
+    });
+    if (thermal) cam.flirSpots.push({
+      id: g.id, key: cellAt([thermal.x, thermal.z]), x: thermal.x, z: thermal.z, strength: members.size,
     });
   }
-  for (const [id, r] of reports) if (op.time - r.at > 50) reports.delete(id);
+  for (const [id, r] of reports) {
+    if (op.time < r.at || op.time - r.at > reportLifetime || (!live.has(id) && net.sees(r))) reports.delete(id);
+  }
+  return visible;
 }
+
+// A contact reported by radio belongs on the staff map. A lens still
+// needs its own clear line to draw that contact in a first-person feed.
+export function lensColumns(groups, cam, net) {
+  if (!cam?.persp) return groups;
+  const result = [];
+  for (const col of groups) {
+    if (!col.members) {
+      result.push(col);
+      continue;
+    }
+    const { g, age } = col;
+    const cars = col.cars.filter((p) => net.through(cam, net.point(p.x, p.z, 2.4)));
+    const members = new Set();
+    for (const i of col.members) {
+      const a = locate(g, i, g.arrived + age);
+      if (a && net.through(cam, eye(a, net.field))) members.add(i);
+    }
+    if (members.size || cars.length) result.push({ ...col, cars, members });
+  }
+  return result;
+}
+
 export function intel(cam, key) {
-  let count = 0,
-    current = false,
-    seen = false;
+  let count = 0, last = 0, current = false, seen = false;
   for (const [id, r] of cam.reports ?? []) {
     if (!r.landed || r.key !== key) continue;
     seen = true;
-    count += r.strength;
-    current ||= cam.live.has(id);
+    if (cam.live?.has(id)) {
+      count += r.strength;
+      current = true;
+    } else last += r.strength;
   }
-  return { count, current, seen };
+  return { count: current ? count : last, current, seen };
 }
 
-// Do not turn a targeting cursor into a free detector on the staff map.
-// Unconfirmed targets can still be found by the FPV's own terminal search.
+export function knownTarget(cam, fix) {
+  if (!fix || !cam.sight) return false;
+  return fix.site ? cam.sight.sites.has(fix.site) : cam.sight.motors.has("red" + fix.group + "-" + fix.car);
+}
+
 export function confirmedLock(cam, op, mark) {
-  const fix = lock(op, ...mark);
-  if (!fix) return;
-  if (cam.span < 650 && !cam.offline) return fix;
-  if (fix.site) return fix.site.reported || scanned(op, [fix.site.x, fix.site.z]) ? fix : undefined;
-  return cam.live?.has(fix.group) ? fix : undefined;
+  if (!cam.sight || !op.storm) return;
+  return lock(op, ...mark, (fix) => knownTarget(cam, fix));
 }

@@ -11,7 +11,8 @@ import { linkCamera } from "./observers.js";
 import { Drone } from "./drone.js";
 import { aerial } from "./aerial.js";
 import { columns, forces } from "./sector.js";
-import { observe } from "./intelligence.js";
+import { observe, lensColumns, confirmedLock } from "./intelligence.js";
+import { battleView, sectorReport } from "./battle-view.js";
 import { groundFor } from "./navigation.js";
 import { overview } from "./command-map.js";
 import { telemetry } from "./recon.js";
@@ -111,7 +112,7 @@ export function createEntry(gl, host) {
       const { op, cursor } = restore(snapshot);
       close();
       state.op = op;
-      state.replay = { cursor, actions, original };
+      state.replay = { cursor, actions, original, originalDrone: state.drone };
       const drone = (state.drone = new Drone({}));
       op.rate = 1;
       op.command("select", actions[cursor - 1]?.key ?? "F2");
@@ -141,6 +142,7 @@ export function createEntry(gl, host) {
   function endReplay() {
     if (state.highlights) return stopHighlights();
     state.op = state.replay.original;
+    state.drone = state.replay.originalDrone;
     state.director = null;
     cancelReplay();
     close();
@@ -155,7 +157,8 @@ export function createEntry(gl, host) {
     hl.cutElapsed = 0;
     hl.cut = cut;
     state.op = op;
-    state.replay = { cursor, actions: hl.actions, original: hl.original };
+    state.replay = { cursor, actions: hl.actions, original: hl.original, originalDrone: hl.originalDrone };
+    state.drone = new Drone({}, { tactical: true, orbitGround: true });
     op.rate = 1;
     op.command("select", cut.key);
     if (cut.feed === "fpv" && !op.fpv) {
@@ -166,7 +169,7 @@ export function createEntry(gl, host) {
       if (cut.palette != null) state.optics.thermalPalette = cut.palette;
     }
     if (cut.feed === "drone" && cut.focus) state.drone.fly(cut.focus, 86);
-    else focus(op, state.drone, cut.key, true);
+    else state.drone.fly(sectors[cut.key].at, 106);
     state.director = null;
     lastBlast = op.impacts.length;
     sound.reset();
@@ -174,7 +177,8 @@ export function createEntry(gl, host) {
   function startHighlights(lang = "en") {
     const original = state.highlights?.original ?? state.replay?.original ?? state.op;
     if (!original.combined || original.time < 350 || state.pendingReplay) return;
-    const cuts = buildHighlights(original, lang);
+    const originalDrone = state.replay?.originalDrone ?? state.drone;
+    const cuts = buildHighlights(originalDrone.picture ?? original, lang);
     if (!cuts.length) return;
     cancelReplay();
     close();
@@ -184,6 +188,7 @@ export function createEntry(gl, host) {
       cut: cuts[0],
       cutElapsed: 0,
       original,
+      originalDrone,
       prevOptic: state.optics?.mode ?? "drone",
       actions: original.combined.actions.slice(),
     });
@@ -195,6 +200,7 @@ export function createEntry(gl, host) {
     if (!hl) return;
     state.highlights = null;
     state.op = hl.original;
+    state.drone = hl.originalDrone;
     state.director = null;
     cancelReplay();
     close();
@@ -560,7 +566,7 @@ export function createEntry(gl, host) {
     }
     if (id === "helmetFire") {
       const pt = state.activeCam?.ground?.(0, 0);
-      if (pt) {
+      if (pt && drone.sight?.designate(...pt)) {
         drone.laserMark = { x: pt[0], z: pt[1], until: op.time + 18, source: state.optics?.mode ?? "helmet" };
         const weapon = op.storm && ready(op, "rockets") ? "rockets" : ready(op, "shell") ? "shell" : null;
         if (weapon) {
@@ -591,6 +597,10 @@ export function createEntry(gl, host) {
       return;
     }
     if (id === "placePing" && Array.isArray(value)) {
+      if (!drone.sight?.designate(...value)) {
+        state.failedUntil = performance.now() + 1800;
+        return;
+      }
       const isFlir = state.optics?.mode === "vehicle" && (state.optics.thermalPalette === 1 || state.optics.thermalPalette === 2);
       drone.laserMark = {
         x: value[0],
@@ -651,7 +661,7 @@ export function createEntry(gl, host) {
     }
     if (id === "launcher") {
       const site = op.incoming?.site;
-      if (!site || site.destroyed != null) return;
+      if (!site || site.destroyed != null || !drone.sight?.sites.has(site)) return;
       close();
       op.command("select", site.key);
       drone.fly([site.x, site.z], 38);
@@ -674,7 +684,7 @@ export function createEntry(gl, host) {
     }
     if (id === "inspect" || id === "contact" || id === "jump") {
       if (id === "jump" && state.jump) op.command("select", state.jump);
-      return focus(op, drone, op.selected, id !== "inspect" || drone.span <= 240);
+      return focus(drone.picture ?? op, drone, op.selected, id !== "inspect" || drone.span <= 240);
     }
     if (id.startsWith("digit")) {
       const n = Number(id.slice(-1)) - 1;
@@ -751,12 +761,13 @@ export function createEntry(gl, host) {
       if ((id === "air" || id === "scout" || heavy.includes(id)) && ready(op, id)) state.weapon = id;
       if (id === "send" && state.target) {
         const [x, z] = state.target;
-        const lm = drone.laserMark;
-        const laser = Boolean(
-          (lm && op.time < lm.until && Math.hypot(x - lm.x, z - lm.z) < 38) ||
-            (drone.laserActive && Math.hypot(x - drone.x, z - drone.z) < 165),
-        );
-        if (op.command(state.weapon === "shell" ? "artillery" : state.weapon, k, { x, z, rounds: state.rounds, laser })) {
+        const laser = drone.guides(x, z, op.time);
+        const order = { x, z, rounds: state.rounds, laser };
+        if (state.weapon === "fpv") {
+          const fix = confirmedLock(drone, op, state.target);
+          order.contact = fix?.site ? { site: fix.site.id } : fix ? { group: fix.group, car: fix.car } : null;
+        }
+        if (op.command(state.weapon === "shell" ? "artillery" : state.weapon, k, order)) {
           coachStrike(state, state.target);
           close();
         }
@@ -841,22 +852,25 @@ export function createEntry(gl, host) {
     // Resolve active perspective feed first so FLIR / Helmet / OP spotting feeds directly into observe().
     const optics = state.optics;
     const perspCam = optics && optics.mode !== "drone" ? optics.resolve(op, drone, groupsAll, field, time, lang) : null;
-    observe(drone, op, perspCam);
-    const groups = groupsAll.filter(
-      (c) => c.g.side === "blue" || drone.live.has(c.g.id) || (!drone.offline && drone.span < 650) || !!perspCam,
-    );
+    const pipCanvas = hud?.getPipCanvas?.();
+    const pipCam = !state.briefing && !op.finished && pipCanvas && width >= 680
+      ? optics?.resolvePiP(op, drone, groupsAll, field, time, lang)
+      : null;
+    const groups = observe(drone, op, perspCam, pipCam, groupsAll);
+    const scene = (drone.picture = battleView(op, drone));
+    for (const feed of [perspCam, pipCam]) {
+      if (feed?.meta?.mode === "fpv" && !scene.fpv?.lock) {
+        feed.meta.locked = false;
+        feed.meta.callsign = "FPV STRIKE";
+      }
+    }
     sound.sync(state.briefing || host.isPaused() || op.finished);
     const activeCam = (state.activeCam = perspCam ?? drone);
-    radio.sync(op, drone, now, (rate) => sound.pingRadio(rate));
+    radio.sync(scene, drone, now, (rate) => sound.pingRadio(rate));
     state.radioLines = radio.active(now, lang);
     state.rec = recorder ? { active: recorder.active, elapsed: recorder.elapsed, supported: recorder.supported, saved: now - recorder.savedAt < 2600 } : null;
 
     // Live PiP Watch Monitor pass: Helmet/BTR/FPV preview in Drone mode, or Overhead Drone / Tactical Map with FOV cone in Optic mode.
-    const pipCanvas = hud?.getPipCanvas?.();
-    const pipCam =
-      !state.briefing && !op.finished && pipCanvas && width >= 680
-        ? optics?.resolvePiP(op, drone, groups, field, time, lang)
-        : null;
     state.pipMeta = pipCam?.meta ?? null;
     if (pipCam && pipCanvas) {
       pipTick++;
@@ -865,17 +879,17 @@ export function createEntry(gl, host) {
       lastPipMode = pMode;
       const ctx2d = pipCanvas.getContext("2d");
       if (pMode === "minimap") {
-        if (modeChanged || pipTick % 2 === 1) drawTacticalMinimap(ctx2d, pipCam, op, groups, field, time);
+        if (modeChanged || pipTick % 2 === 1) drawTacticalMinimap(ctx2d, pipCam, scene, groups, field, time);
       } else if (modeChanged || pipTick % 3 === 1) {
-        const pipFrame = forces(op, pipCam, groups);
+        const pipFrame = forces(scene, pipCam, lensColumns(groups, pipCam, drone.sight));
         world.renderPiP(pipCanvas, pipCam, pipFrame, time);
-        if (pMode === "overwatch") drawOverwatchOverlay(ctx2d, pipCam, op, groups, field, time);
+        if (pMode === "overwatch") drawOverwatchOverlay(ctx2d, pipCam, scene, groups, field, time);
       }
     } else {
       lastPipMode = "";
     }
 
-    const frame = forces(op, activeCam, groups);
+    const frame = forces(scene, activeCam, lensColumns(groups, activeCam, drone.sight));
     world.render(w, h, activeCam, frame, time);
     const thermMode =
       !activeCam.offline && (activeCam.persp || activeCam.span < 650)
@@ -897,9 +911,9 @@ export function createEntry(gl, host) {
       frame.engines,
       height,
       frame.shots,
-      op.impacts,
+      scene.impacts,
       field,
-      op.trails,
+      op.trails.slice(-220).filter((t) => t[5] < 512 || drone.sight.people.has(t[5])),
       frame.clock,
       frame.aircraft,
       frame.fires,
@@ -916,10 +930,10 @@ export function createEntry(gl, host) {
 
     lastBlast = op.impacts.length;
     syncCoach(now);
-    telemetry(c, state, groups, world.smoke, time, lang, activeCam);
+    telemetry(c, { ...state, op: scene }, groups, world.smoke, time, lang, activeCam);
     gl.canvas.style.cursor = state.mode === "aim" || state.mode === "ping" ? "crosshair" : "grab";
     state.wgpu = wgpuOptics?.debug() ?? { available: false, enabled: false, active: false, backend: "webgl2" };
-    hud.update(state, lang);
+    hud.update(state, lang, scene);
   }
   function onActivate() {
     if (controller) return;
@@ -973,7 +987,9 @@ export function createEntry(gl, host) {
   }
   function getDebugState() {
     const { op, drone, mode, rounds, target } = state;
-    const { phase, time, fraction, selected, rate, ammo, shell, owned, impacts } = op;
+    const { phase, time, fraction, selected, rate, ammo, shell, owned } = op;
+    const scene = drone.picture;
+    const net = drone.sight;
     return {
       stage: op.stage,
       stageHold: op.stageHold ?? 0,
@@ -990,7 +1006,15 @@ export function createEntry(gl, host) {
       weapon: state.weapon,
       air: op.air,
       scout: op.scout,
-      incoming: op.incoming,
+      incoming: scene?.incoming ?? null,
+      visibility: {
+        linked: !!net?.linked,
+        scouting: !!net?.scout,
+        infantry: net?.people.size ?? 0,
+        vehicles: net?.motors.size ?? 0,
+        sites: net?.sites.size ?? 0,
+        contacts: [...(drone.reports ?? [])].map(([id, r]) => ({ ...r, live: drone.live?.has(id) ?? false })),
+      },
       briefing: state.briefing,
       replay: !!state.replay,
       plannedArrivals: planner.used(op),
@@ -1007,18 +1031,18 @@ export function createEntry(gl, host) {
       storm: !!op.storm,
       rockets: op.rockets,
       heli: op.heli,
-      fpv: op.fpv && { x: op.fpv.x, z: op.fpv.z, lock: !!op.fpv.lock, at: op.fpv.at },
-      strikes: op.storm?.strikes,
-      wrecks: op.wrecks.length,
+      fpv: scene?.fpv && { x: scene.fpv.x, z: scene.fpv.z, lock: !!scene.fpv.lock, at: scene.fpv.at },
+      strikes: scene?.storm?.strikes,
+      wrecks: scene?.wrecks.length ?? 0,
       order: op.pendingOrder(),
-      shots: op.fire
+      shots: (scene?.fire ?? [])
         .filter((e) => e.vehicle && e.at <= time + fraction)
         .map((e) => ({ side: e.side, rocket: e.rocket, hit: e.hit })),
       owned,
       goal,
       advanced: op.advanced,
       split: op.split,
-      impacts,
+      impacts: scene?.impacts.map(({ key, points, time, source }) => ({ key, points, time, source })) ?? [],
       mode,
       rounds,
       target,
@@ -1056,7 +1080,7 @@ export function createEntry(gl, host) {
       rec: state.rec ?? null,
       wgpu: wgpuOptics?.debug() ?? { available: false, enabled: false, active: false, backend: "webgl2" },
       audio: sound.debug(),
-      sectors: Object.fromEntries(keys.map((k) => [k, op.status(k)])),
+      sectors: Object.fromEntries(keys.map((k) => [k, sectorReport(op, drone, k)])),
     };
   }
   const hotkeys = {

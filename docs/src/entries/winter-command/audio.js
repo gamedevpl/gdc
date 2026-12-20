@@ -782,7 +782,7 @@ export function createWinterAudio(host) {
         for (let i = 0; i < e.points.length; i++) {
           const age = clock - (e.time + i * 0.28);
           if (age < 0 || age > 0.22) continue;
-          const tag = k + ":" + i;
+          const tag = e.time + ":" + e.points[i].x + ":" + e.points[i].z;
           if (playedImpacts.has(tag)) continue;
           playedImpacts.add(tag);
           if (playedImpacts.size > 240) {

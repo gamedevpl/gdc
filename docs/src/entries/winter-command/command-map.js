@@ -1,7 +1,7 @@
 import { feedPins } from "./observers.js";
 import { keys, sectors, cellAt, cols, rows, cellWidth, cellHeight, hq, west, routeOf, perimeter } from "./routes.js";
 import { liftAt } from "./assault.js";
-import { intel } from "./intelligence.js";
+import { intel, reportLifetime } from "./intelligence.js";
 import { destination, clock } from "./operation.js";
 const ink = "#112a35",
   mint = "#87ffe4",
@@ -161,7 +161,7 @@ function paint(c, state, cam, lang) {
   for (const k of keys) {
     const { row: j, col: i, front, center } = sectors[k];
     const order = op.orders[k],
-      known = order.owner === "blue" || intel(cam, k).current;
+      known = order.owner === "blue" || intel(cam, k).current || op.blue.some((g) => g.to === k && g.members && g.strength && !g.back);
     const owner = known ? order.owner : null,
       control = known ? order.control : 0;
     const selected = k === op.selected && mode !== "aim",
@@ -314,7 +314,7 @@ export function tactical(c, state, groups, time, lang) {
     if (cam.live.has(id)) continue;
     const [x, y] = project([r.x, r.z]);
     c.save();
-    c.globalAlpha = 0.88 - (0.55 * (op.time - r.at)) / 50;
+    c.globalAlpha = 0.88 - (0.55 * (op.time - r.at)) / reportLifetime;
     c.fillStyle = ink;
     c.beginPath();
     c.arc(x, y, 10, 0, Math.PI * 2);
@@ -326,17 +326,18 @@ export function tactical(c, state, groups, time, lang) {
     c.restore();
   }
   const totals = new Map();
-  for (const { g, cars, moving } of groups) {
+  for (const { g, cars, moving, key, members } of groups) {
     if (!g.to || !g.strength) continue;
-    const k = destination(g),
-      p = cars[0];
+    const k = g.side === "blue" ? destination(g) : key;
+    if (!k) continue;
+    const p = cars[0];
     if ((!g.back || g.transfer) && (g.side === "blue" || g.members)) {
       let t = totals.get(k);
       if (!t) {
         t = { blue: 0, red: 0, here: {} };
         totals.set(k, t);
       }
-      if (g.members && !g.back) t[g.side] += g.strength;
+      if (g.members && !g.back) t[g.side] += members?.size ?? g.strength;
       if (g.members && !g.back) t.here[g.side] = true;
     }
     if (g.side === "blue" && state.mode !== "aim" && (g.transfer || (moving && !g.back))) {
@@ -350,7 +351,7 @@ export function tactical(c, state, groups, time, lang) {
       route(c, shorten(points.map(project), small ? 13 : 19), mint, selected ? 3 : 1.6, time);
       c.globalAlpha = 1;
     }
-    if (!moving || g.wait || p.absent) continue;
+    if (!p || !moving || g.wait || p.absent) continue;
     c.save();
     c.translate(...cam.screen(p.x, p.z));
     c.rotate(cam.yaw - p.yaw);

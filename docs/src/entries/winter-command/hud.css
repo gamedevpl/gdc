@@ -1485,6 +1485,9 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
   height: auto;
   min-width: 0;
 }
+#winter .flight button.alt.blind :is(strong, svg, span) {
+  color: var(--amber);
+}
 #winter .flight button.alt.live {
   box-shadow: inset 2px 0 var(--ice);
   background: #83f4dc12;

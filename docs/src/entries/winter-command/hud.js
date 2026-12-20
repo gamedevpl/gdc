@@ -6,9 +6,9 @@ import { headings, neighbor, sectors } from "./routes.js";
 import { overview } from "./command-map.js";
 import { icon } from "./symbols.js";
 import { goal, clock } from "./operation.js";
-import { ready, delays, supportPattern, patrolTime } from "./support.js";
+import { ready, delays, supportPattern, patrolTime, scanned } from "./support.js";
 import { loads, canLoad, fireDelay, dangerClose, onMap, stock, reload } from "./battery.js";
-import { STAGES, stageConfig, stageStatus } from "./campaign.js";
+import { STAGES, stageStatus } from "./campaign.js";
 
 const words = {
   sweep: ["V · Zwiad 240 m przez 65 s · wskaż teren", "V · Scout 240 m for 65 s · mark ground"],
@@ -20,6 +20,14 @@ const words = {
   local: ["Dron sektora", "Sector drone"],
   reconFeed: ["Zwiad", "Scout"],
   strategic: ["Mapa sztabowa · Q/E obraca mapę", "Command map · Q/E rotates map"],
+  noEyes: ["Brak obrazu · wyślij zwiad (V)", "No feed · send a scout (V)"],
+  fog: ["MGŁA", "FOG"],
+  blindShot: ["Ostrzał bez obserwacji · OGNIA (Enter)", "Blind fire · FIRE (Enter)"],
+  needEyes: ["Laser wymaga widoczności celu", "Laser needs line of sight"],
+  reconHelp: [
+    "Cień na mapie oznacza teren poza zasięgiem obserwacji. Liczby pokazują zauważonych żołnierzy. <b>?</b> to ostatnia pozycja przez 50 s. Wyślij <b>zwiad (V)</b>, wskaż teren i zatwierdź Enterem. Dron obserwuje obszar w promieniu 240 m przez 65 s.",
+    "Shading marks ground beyond observation range. Counts include spotted troops only. <b>?</b> marks the last sighting for 50 s. Select <b>Scout (V)</b>, mark the ground and press Enter. The patrol watches a 240 m radius for 65 s.",
+  ],
   reserveFeed: ["Dron dowództwa", "HQ drone"],
   bridge: ["Zerwana przeprawa · opóźnienie do 36 s", "Bridge down · up to 36 s delay"],
   bailout: ["Awaryjne opuszczenie pojazdów", "Emergency dismount"],
@@ -231,8 +239,8 @@ const words = {
 
   cDoneTitle: ["✓ Dowodzisz operacją!", "✓ You're in command!"],
   cDoneBody: [
-    "Kliknij dowolny niebieski sektor, by przesunąć pluton strzałkami, lub puste pole w D–I i kliknij Obrona/Szturm.",
-    "Tap any blue sector on the map for move/flank arrows, or any open D–I sector + Defend/Assault to claim it.",
+    "Cień oznacza brak rozpoznania. Znak ? to ostatni kontakt. Wyślij zwiad (V), wskaż teren i zatwierdź.",
+    "Dark ground is unobserved. A ? marks a lost contact. Choose Scout (V), mark the terrain and confirm.",
   ],
   cDoneBtn: ["Rozumiem", "Got it"],
   skipCoach: ["Pomiń przewodnik", "Skip guide"],
@@ -486,7 +494,7 @@ export function mountHud(host, dispatch) {
        <button type="button" class="guide-x" data-cmd="help" aria-label="${word("guideClose")}">×</button>
      </div>
      <div class="guide-grid">
-       <div><h3>${word("gSec1H")}</h3><p class="guide-goal"></p><p>${word("gSec1P")}</p></div>
+       <div><h3>${word("gSec1H")}</h3><p class="guide-goal"></p><p>${word("gSec1P")}</p><p>${word("reconHelp")}</p></div>
        <div><h3>${word("gSec2H")}</h3><p>${word("gSec2P")}</p></div>
        <div><h3>${word("gSec3H")}</h3><p>${word("gSec3P")}</p></div>
        <div><h3>${word("gSec4H")}</h3><p>${word("gSec4P")}</p></div>
@@ -864,8 +872,8 @@ export function mountHud(host, dispatch) {
       pipEl.classList.toggle("is-overwatch", isOver);
     }
   }
-  function update(state, locale) {
-    const { op, drone, mode: panel, rounds, target, help } = state;
+  function update(state, locale, op = state.op) {
+    const { drone, mode: panel, rounds, target, help } = state;
     if (lang !== locale) {
       hide();
       lang = locale;
@@ -904,8 +912,8 @@ export function mountHud(host, dispatch) {
               : word(op.advanced < 3 ? "needHold" : op.owned < goal ? "needMore" : "secureFront");
         text(debrief.querySelector("strong"), headline);
         const graph = debrief.querySelectorAll("polyline");
-        if (debrief.session !== op) {
-          debrief.session = op;
+        if (debrief.session !== state.op) {
+          debrief.session = state.op;
           for (const [i, name] of ["held", "advanced"].entries())
             graph[i].setAttribute(
               "points",
@@ -924,7 +932,7 @@ export function mountHud(host, dispatch) {
           [
             word("treated") + " " + stats.treated + "/" + stats.wounded,
             word("regroups") + " " + stats.regroups,
-            word("wrecks") + " " + op.wrecks.length,
+            word("wrecks") + " " + state.op.wrecks.length,
           ].join("  ·  "),
         );
         const nextBtn = btn("nextStage");
@@ -990,7 +998,10 @@ export function mountHud(host, dispatch) {
     const map = overview(drone),
       channel = drone.channel;
     alt.classList.toggle("risk", !!drone.attacker || !!drone.offline);
-    const feed = map ? "strategic" : channel === "ISR" ? "reconFeed" : channel === "HQ" ? "reserveFeed" : "local";
+    const blind = !map && !drone.inbound && !drone.offline && !drone.flight && !drone.sight?.linked &&
+      !scanned(op, [drone.x, drone.z]);
+    alt.classList.toggle("blind", blind);
+    const feed = blind ? "noEyes" : map ? "strategic" : channel === "ISR" ? "reconFeed" : channel === "HQ" ? "reserveFeed" : "local";
     const available = ready(op, "scout");
     const scoutHint = op.scout
       ? word("viewScout")
@@ -998,7 +1009,7 @@ export function mountHud(host, dispatch) {
     label(alt, word(feed) + " · " + scoutHint);
     alt.classList.toggle("live", !!op.scout);
     alt.disabled = op.finished || !!state.replay;
-    text(alt.querySelector("strong"), map ? word("lblMap") : channel === "IN" ? "↗" : (channel ?? "HQ"));
+    text(alt.querySelector("strong"), map ? word("lblMap") : blind ? word("fog") : channel === "IN" ? "↗" : (channel ?? "HQ"));
     alt.querySelector("svg").style.transform = "rotate(" + -drone.yaw + "rad)";
     const lens = alt.querySelector("b");
     lens.hidden = map || (drone.magnification < 1.1 && !drone.inbound && !drone.offline);
@@ -1008,7 +1019,7 @@ export function mountHud(host, dispatch) {
     );
     for (const id of ["map", "plus", "minus"]) btn(id).disabled = !!drone.inbound && (id !== "map" || !op.combined);
     alt.style.setProperty("--charge", 100 * drone.signal + "%");
-    text(find(".alt span"), map ? "Q/E" : Math.round(drone.altitude) + "m");
+    text(find(".alt span"), map ? "Q/E" : blind ? "V" : Math.round(drone.altitude) + "m");
     label(btn("map"), word("map") + " · " + (map ? word("strategic") : word("link")));
     const selected = op.selected,
       order = op.orders[selected];
@@ -1055,7 +1066,7 @@ export function mountHud(host, dispatch) {
         g.members &&
         !g.back &&
         g.strength &&
-        ((op.orders[g.to].activity?.counter && op.orders[g.to].activity.at === op.time) ||
+        ((op.orders[g.to].activity?.counter && op.orders[g.to].activity.at === op.time && intel(drone, g.to).current) ||
           spottedColumn(op, drone, g.to)),
     );
     const news = op.events.findLast(
@@ -1064,7 +1075,7 @@ export function mountHud(host, dispatch) {
     const launcher = btn("launcher");
     const site = op.incoming?.site;
     launcher.hidden =
-      !site || site.destroyed != null || mode !== "normal" || help || op.finished || op.time >= op.incoming.at;
+      !site || !drone.sight?.sites.has(site) || site.destroyed != null || mode !== "normal" || help || op.finished || op.time >= op.incoming.at;
     if (!launcher.hidden) {
       const seconds = op.incoming.at - 3 - op.time;
       const title = "▸ " + site.key + " · " + (seconds > 0 ? word("launcher") + " " + clock(seconds) : word("shooting"));
@@ -1225,6 +1236,7 @@ export function mountHud(host, dispatch) {
       else if (warn) message = word("danger");
       else if (kind === "fpv") message = word(confirmedLock(drone, op, target) ? "fpvLock" : "fpvPoint");
       else if (kind === "scout") message = word("sweep");
+      else if (!drone.sight?.sees({ x: target[0], z: target[1] })) message = word("blindShot");
       else message = word("aimReady");
     } else {
       for (const role of ["line", "support"]) {
@@ -1363,7 +1375,7 @@ export function mountHud(host, dispatch) {
       message = word(op.phase === "won" ? "won" : "defeat") + ` · ${op.owned}/${goal} · D–G ${op.advanced}/3`;
       warn = op.phase === "lost";
     }
-    if (mode === "ping") message = word("pingHint");
+    if (mode === "ping") message = word(state.failedUntil > performance.now() ? "needEyes" : "pingHint");
     banner.hidden = !message || !!state.replay || !!(op.combined && op.finished);
     banner.classList.toggle("warn", warn);
     banner.classList.toggle("end", op.finished);

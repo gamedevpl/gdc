@@ -1,5 +1,5 @@
-import { cellAt, sectors, keys } from "./routes.js";
-import { scanned } from "./support.js";
+import { cellAt, sectors, keys, convoyPoint, hq } from "./routes.js";
+import { scanned, patrolRadius } from "./support.js";
 
 // The observer network belongs to the player. Switching cameras must never
 // consume a simulation action or change a replay's outcome.
@@ -8,6 +8,25 @@ export function localFeed(op, key) {
     !!key &&
     (op.orders[key]?.owner === "blue" || op.blue.some((g) => g.to === key && g.strength && g.members && !g.back))
   );
+}
+
+// The map cursor cannot relocate the SPOT fleet. A close feed belongs to
+// a local post, the convoy it escorts or HQ. Remote scouting needs V.
+export function station(cam, op) {
+  if (!cam.fleet && !op.combined) return [cam.x, cam.z];
+  const key = cellAt([cam.x, cam.z]);
+  const near = (x, z) => (cam.x - x) ** 2 + (cam.z - z) ** 2 < patrolRadius ** 2;
+  if (near(...hq)) return hq;
+  if (localFeed(op, key) && near(...sectors[key].at)) return sectors[key].at;
+  for (const g of op.blue) {
+    if (!g.to || g.wait || !g.strength) continue;
+    for (let i = 0; i < Math.ceil(g.seats / 8); i++) {
+      if (g.lostCars?.includes(i) || g.driveDamage?.[i]?.disabled) continue;
+      const { x, z } = convoyPoint(g, op.fraction, i);
+      if (near(x, z)) return [x, z];
+    }
+  }
+  return null;
 }
 
 export function linkCamera(cam, op) {

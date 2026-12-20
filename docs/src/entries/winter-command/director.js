@@ -12,7 +12,8 @@ export function manual(state) {
   if (!state.drone.inbound) state.drone.cancel();
 }
 export function watch(state, wall) {
-  const { op, drone, director: d } = state;
+  const { drone, director: d } = state;
+  const op = drone.picture ?? state.op;
   if (!d || op.finished || drone.inbound || state.mode !== "normal" || state.help) return;
   const now = op.time + op.fraction;
   if (drone.opening && now < 354) return;
@@ -47,7 +48,7 @@ export function watch(state, wall) {
     if (!key) return;
     d.dwell = wall + 3200;
     d.next = job ? Math.max(now + 4, lastImpact(job) + 1.85) : now + 5.4;
-    op.command("select", key);
+    state.op.command("select", key);
     d.job = job;
     if (job) {
       const size = { heli: 94, mortar: 52, rockets: 109, air: 136, fpv: 36 }[job.kind] ?? 82;
@@ -65,6 +66,10 @@ export function watch(state, wall) {
     if (drone.flight) drone.flight.observe = true;
   }
   if (!d.job || (drone.flight && !drone.flight.observe)) return;
+  if (d.job.red && d.job !== op.incoming && !op.storm?.strikes.includes(d.job)) {
+    d.job = null;
+    return;
+  }
   const j = d.job;
   let x = j.x,
     z = j.z;

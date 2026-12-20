@@ -1,5 +1,6 @@
 import { sectors, convoyPoint } from "./routes.js";
 import { locate } from "./positions.js";
+import { intel } from "./intelligence.js";
 import { liftAt } from "./assault.js";
 
 // Reports describe observed action. An unspotted column is never a camera target.
@@ -24,17 +25,20 @@ export function report(op, key, drone) {
   if (!s.line && s.support) return { stage: "needInfantry" };
   if (wait > 0) return { stage: "waiting", n: wait };
   if (!s.present || !a || a.at !== op.time || !a.ready) return { stage: "deploy" };
-  if (a.counter) return { stage: "counter" };
+  const contact = !drone?.sight || intel(drone, key).current;
+  if (contact && a.counter) return { stage: "counter" };
   if (a.pinned >= Math.max(3, (a.ready - a.pinned) * 0.7)) return { stage: "pinned", n: a.pinned };
   const columns = spottedColumns(op, drone, key);
   if (columns.length) return columns.length > 1 ? { stage: "column", n: columns.length } : { stage: "column" };
+  if (!contact) return { stage: s.owner === "blue" ? "secured" : s.stance === "push" ? "advance" : "hold" };
   if (!s.enemy) return { stage: s.owner === "blue" ? "secured" : "secure" };
+  const suppressed = drone?.sight ? Math.min(a.suppressed, intel(drone, key).count) : a.suppressed;
   if (s.stance === "push") {
-    if (a.suppressed >= 3) return { stage: "rush", n: a.suppressed };
+    if (suppressed >= 3) return { stage: "rush", n: suppressed };
     if (a.inside) return { stage: "breach", n: a.inside };
     return { stage: a.moving ? "advance" : "cover", n: a.moving };
   }
-  if (a.suppressed >= 3) return { stage: "opening" };
+  if (suppressed >= 3) return { stage: "opening" };
   return { stage: "hold" };
 }
 
@@ -72,7 +76,7 @@ export function focus(op, drone, key, detail) {
   const troops = (groups) =>
     groups.flatMap((g) => g.members?.map((_, i) => locate(g, i, t)).filter((a) => a?.ready) ?? []);
   const ours = troops(local);
-  const foes = troops(op.red.filter((g) => g.to === key && drone.live?.has(g.id) && !g.back));
+  const foes = [...(drone.reports ?? [])].filter(([id, r]) => r.key === key && drone.live.has(id)).map(([, r]) => r);
   let spot = ours[0] ?? foes[0],
     best = Infinity;
   for (const a of ours)

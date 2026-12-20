@@ -130,12 +130,12 @@ function drawUnits(ctx, proj, op, groups, tx, tz, maxR, clock, isMap) {
   }
 
   // Troops & vehicles
-  for (const { g, cars } of groups) {
+  for (const { g, cars, members } of groups) {
     const isBlue = g.side === "blue";
     const fill = isBlue ? "#5ff0d6" : "#ff5a4a";
     const stroke = "#06141b";
     for (const car of cars) {
-      if (car.wreck || hypot(car.x - tx, car.z - tz) > maxR) continue;
+      if (car.absent || car.wreck || hypot(car.x - tx, car.z - tz) > maxR) continue;
       const [sx, sy] = proj(car.x, car.z);
       ctx.save();
       ctx.translate(sx, sy);
@@ -149,7 +149,7 @@ function drawUnits(ctx, proj, op, groups, tx, tz, maxR, clock, isMap) {
     }
     if (!g.members) continue;
     for (let i = 0; i < g.members.length; i++) {
-      if (g.dead.includes(i)) continue;
+      if ((members && !members.has(i)) || g.dead.includes(i)) continue;
       const a = locate(g, i, clock);
       if (!a?.ready || hypot(a.x - tx, a.z - tz) > maxR) continue;
       const [sx, sy] = proj(a.x, a.z);

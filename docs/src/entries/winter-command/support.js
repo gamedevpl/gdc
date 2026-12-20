@@ -47,7 +47,14 @@ export function requestSupport(op, kind, point) {
   if (points.some((p) => !onMap([p.x, p.z]))) return false;
   op[kind] = { kind, x, z, key, at, laser, points };
   if (kind === "fpv") {
-    op[kind].lock = lock(op, x, z);
+    // Record the contact chosen by the player. Older action logs relied
+    // on automatic acquisition, so they retain that behaviour on replay.
+    const target = point.contact;
+    const allowed = (fix) => target && (fix.site
+      ? target.site === fix.site.id
+      : target.group === fix.group && target.car === fix.car);
+    op[kind].mark = [x, z];
+    op[kind].lock = lock(op, x, z, target === undefined ? null : allowed);
     op[kind].origin = [x + 154, z + 66];
   }
   op.cooldown[kind] = at + Math.round(intervals[kind] * (op.stage > 0 ? 0.55 : 1));
@@ -80,7 +87,7 @@ export function abort(op, kind) {
 }
 export function scanned(op, p) {
   const d = op.scout;
-  return !!d && op.time >= d.at && hypot(d.x - p[0], d.z - p[1]) < patrolRadius;
+  return !!d && op.time >= d.at && op.time < d.at + patrolTime && hypot(d.x - p[0], d.z - p[1]) < patrolRadius;
 }
 function enemyMission(op) {
   if (op.storm) {

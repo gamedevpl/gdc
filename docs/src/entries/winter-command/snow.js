@@ -38,6 +38,7 @@ export function snow(gl) {
     if (frame.tracks) {
       const last = new Map();
       for (const [a, b, , at, side, id, index] of frame.tracks) {
+        if (side === "red" && frame.sight && !frame.sight.motors.has("red" + id + "-" + index)) continue;
         if (at > frame.clock || Math.abs(x - a) > 76 || Math.abs(z - b) > 76) continue;
         const key = side + id + "/" + index,
           p = last.get(key);
@@ -60,6 +61,7 @@ export function snow(gl) {
     // Snow keeps a shallow scrape in the direction of the incoming shot.
     for (const mark of frame.scuffs) {
       if (Math.abs(x - mark.x) > 41 || Math.abs(z - mark.z) > 41 || mark.at > frame.clock) continue;
+      if (frame.sight && !frame.sight.sees(mark, 0.18)) continue;
       ctx.save();
       ctx.translate(mark.x, mark.z);
       ctx.rotate(mark.dir);
@@ -73,9 +75,10 @@ export function snow(gl) {
     }
     ctx.fillStyle = "#fff";
     for (let i = source.length - 1; i >= 0; i--) {
-      const [a, b, dir, foot, at] = source[i],
+      const [a, b, dir, foot, at, id] = source[i],
         age = frame.clock - at;
       if (age > 201) break;
+      if (id >= 512 && frame.sight && !frame.sight.people.has(id)) continue;
       if (age < 0 || Math.abs(x - a) > 42 || Math.abs(z - b) > 42) continue;
       ctx.save();
       ctx.translate(a, b);

@@ -1,3 +1,4 @@
+import { paintFog } from "./fog-overlay.js";
 import { guidingRockets, lockRadius, trenchMark } from "./coach.js";
 import { confirmedLock } from "./intelligence.js";
 import { convoyPoint, sectors } from "./routes.js";
@@ -248,13 +249,9 @@ function reticle(c, state, shell, kind, camOverride = null) {
   const [x, y] = cam.screen(...mark),
     locked = target || shell;
   if (x < -800 || y < -800) return;
-  const lm = state.drone.laserMark;
   const isLaser = shell
     ? !!shell.laser
-    : !!(
-        (lm && op.time < lm.until && Math.hypot(mark[0] - lm.x, mark[1] - lm.z) < 38) ||
-        (state.drone.laserActive && Math.hypot(mark[0] - state.drone.x, mark[1] - state.drone.z) < 165)
-      ) && ["shell", "rockets", "heli", "air"].includes(kind);
+    : state.drone.guides(mark[0], mark[1], op.time) && ["shell", "rockets", "heli", "air"].includes(kind);
   const points = shell ? remaining(shell, op.time + op.fraction) : supportPattern(kind, mark, rounds, false, isLaser);
   const tint = shell?.red
     ? warm
@@ -311,7 +308,7 @@ function reticle(c, state, shell, kind, camOverride = null) {
     c.stroke();
   }
   if (kind === "fpv" && !shell) {
-    const fix = confirmedLock(cam, op, mark);
+    const fix = confirmedLock(state.drone, op, mark);
     if (fix) {
       const p = fix.site ?? convoyPoint(op.red[fix.group], 0, fix.car);
       const [u, v] = cam.screen(p.x, p.z);
@@ -371,8 +368,8 @@ function sections(c, op, cam, groups) {
   if (cam.span < 63) return;
   const time = op.time + op.fraction;
   const occupied = [];
-  for (const { g, age, cars } of groups) {
-    if (age < 0 || !g.strength || Math.hypot(cars[0].x - cam.x, cars[0].z - cam.z) > footprint(cam) + 750) continue;
+  for (const { g, age, cars, members } of groups) {
+    if (age < 0 || !g.strength || (!members && Math.hypot(cars[0].x - cam.x, cars[0].z - cam.z) > footprint(cam) + 750)) continue;
     const friendly = g.side === "blue";
     for (let i = 0; i < g.seats; i += 4) {
       let n = 0,
@@ -381,6 +378,7 @@ function sections(c, op, cam, groups) {
         suppressed = 0,
         moving = 0;
       for (let j = i; j < min(i + 4, g.seats); j++) {
+        if (members && !members.has(j)) continue;
         const a = locate(g, j, time);
         if (!a || a.duck) continue;
         n++;
@@ -476,7 +474,7 @@ function damageMarks(c, cam, op, groups) {
     c.restore();
   }
   for (const { cars } of groups) for (const p of cars) if (p.damage) mark(p, p.damage.at, false, p.damage.disabled);
-  for (const p of op.wrecks) if (p.side === "blue" || cam.live.has(p.group) || cam.span < 650) mark(p, p.at, true);
+  for (const p of op.wrecks) mark(p, p.at, true);
 }
 // Subtle battlefield callout pins during opening guided coach so first-time players
 // immediately see which side is Blue (yours) and where the Red trench in F2 sits.
@@ -559,7 +557,7 @@ function drawLaserAndEw(c, state, cam, time, lang) {
   // Detected enemy EW jamming zones on Drone / Map view
   if (!cam.persp && op.storm?.sites) {
     for (const site of op.storm.sites) {
-      if (site.destroyed != null || !site.reported) continue;
+      if (site.destroyed != null) continue;
       c.save();
       c.strokeStyle = "rgba(255, 110, 92, 0.45)";
       c.fillStyle = "rgba(255, 90, 72, 0.05)";
@@ -789,6 +787,7 @@ export function telemetry(c, state, groups, chimneys, time, lang = "en", activeC
   const w = cam.width,
     h = cam.height;
   c.clearRect(0, 0, w, h);
+  paintFog(c, cam);
   if (state.cleanHud) return;
   c.save();
   if (!cam.persp) {
@@ -805,7 +804,7 @@ export function telemetry(c, state, groups, chimneys, time, lang = "en", activeC
       field = op.combined;
     c.save();
     c.font = "bold 12px monospace";
-    if (cam.span < 1500 || op.selected === "G5") {
+    if ((cam.span < 1500 || op.selected === "G5") && cam.sight?.sees(crossing)) {
       const wait = Math.max(0, Math.ceil(field.bridgeUntil - t));
       const [x, y] = cam.screen(crossing.x, crossing.z);
       c.save();
@@ -866,7 +865,7 @@ export function telemetry(c, state, groups, chimneys, time, lang = "en", activeC
     c.restore();
   }
   for (const p of op.storm?.sites ?? []) {
-    if (cam.persp || !p.reported || p.destroyed != null || (cam.span < 120 && !overview(cam))) continue;
+    if (cam.persp || p.destroyed != null || (cam.span < 120 && !overview(cam))) continue;
     const [x, y] = cam.screen(p.x, p.z);
     c.save();
     c.strokeStyle = warm;

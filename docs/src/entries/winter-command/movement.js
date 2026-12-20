@@ -256,7 +256,7 @@ export function movement(op) {
           const actor = grounded({ ...a, ...q }, field);
           const joints = pose(actor, a.shock, at),
             foot = joints[step % 2 ? 11 : 5];
-          op.trails.push([foot[0], foot[2], dir, step % 2, at]);
+          op.trails.push([foot[0], foot[2], dir, step % 2, at, m.id]);
         }
       }
     }

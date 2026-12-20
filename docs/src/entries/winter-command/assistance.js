@@ -101,7 +101,7 @@ export function assist(entries, field, now, reserve, trails) {
         const q = { x: x + length * dx, z: z + length * dz, dir: e.old.dir + turn };
         motion.frames[j] = q;
         if (j % 3 === 0) reserve({ ...q, id: e.old.id });
-        if (e === a && j && t > 0.43 && t < 1.73) trails.push([q.x, q.z, dir, 2, now + j / 10]);
+        if (e === a && j && t > 0.43 && t < 1.73) trails.push([q.x, q.z, dir, 2, now + j / 10, e.old.id]);
       }
     }
   }
