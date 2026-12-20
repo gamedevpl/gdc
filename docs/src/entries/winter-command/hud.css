@@ -2453,3 +2453,50 @@ body:has(#sceneLoader.is-visible) #winter .briefing {
     width: calc(100vw - 58px - env(safe-area-inset-left) - env(safe-area-inset-right));
   }
 }
+
+/* Phones: the camera, laser and recording bar opens from one rail button, so
+   the battlefield is not hidden behind two rows of chips. A live feed, laser
+   aiming and a running recording keep it open because their controls are there. */
+#winter .flight .feeds-toggle {
+  display: none;
+}
+@media (max-width: 620px), (max-height: 500px) and (hover: none) and (pointer: coarse) {
+  #winter:not(.is-aim, .is-units) .flight .feeds-toggle {
+    display: flex;
+  }
+  #winter .flight .feeds-toggle[aria-pressed="true"] {
+    color: var(--ice);
+  }
+  #winter:not(.feeds-open, .in-optic, .is-ping):not(:has(.toc-bar .rec-btn.is-rec)) .toc-bar {
+    display: none !important;
+  }
+  /* Use the spare width of the top bar for larger tap targets. */
+  #winter .top button {
+    width: clamp(34px, 10.4vw, 44px);
+    height: 40px;
+  }
+}
+@media (max-width: 365px) {
+  #winter .top button {
+    width: 32px;
+  }
+}
+@media (max-width: 540px) and (max-height: 520px) {
+  /* The coach already says what to tap, so drop the duplicate aim hint. */
+  #winter.is-aim:has(.coach:not([hidden])) .banner:not(.end, .warn) {
+    display: none;
+  }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 3/4) {
+  #winter .flight {
+    top: calc(var(--tedge) + 44px);
+    transform: none;
+  }
+  #winter .flight button:not(.alt) {
+    height: 32px;
+    min-height: 32px;
+  }
+  #winter .flight .lbl {
+    display: none;
+  }
+}

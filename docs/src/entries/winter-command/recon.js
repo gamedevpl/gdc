@@ -503,10 +503,11 @@ function coachPins(c, state, groups, time, lang) {
     c.fill();
     c.stroke();
     c.setLineDash([]);
+    const touch = globalThis.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
     const caption = aiming
       ? pl
-        ? "▼ KLIKNIJ TU, BY WSKAZAĆ CEL"
-        : "▼ CLICK HERE TO TARGET"
+        ? touch ? "▼ DOTKNIJ TU, BY WSKAZAĆ CEL" : "▼ KLIKNIJ TU, BY WSKAZAĆ CEL"
+        : touch ? "▼ TAP HERE TO TARGET" : "▼ CLICK HERE TO TARGET"
       : pl
         ? "▼ OKOP WROGA (CZERWONI)"
         : "▼ ENEMY TRENCH (RED)";

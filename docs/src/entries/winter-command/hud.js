@@ -183,6 +183,8 @@ const words = {
   // Short crisp micro-labels under HUD icons (EN / PL)
   lblMap: ["MAPA", "MAP"],
   lblAuto: ["AUTO", "AUTO"],
+  lblCam: ["KAM", "CAM"],
+  toggleFeeds: ["Kamery, laser i nagrywanie", "Cameras, laser and recording"],
   lblThermal: ["TERMO", "IR"],
   lblYou: ["TY", "YOU"],
   lblFoe: ["WRÓG", "FOE"],
@@ -353,6 +355,8 @@ export function mountHud(host, dispatch) {
     return text
       .replace(/\s*\(Enter\)| · Enter\b| · P$/g, "")
       .replace(/\bClick/g, "Tap")
+      .replace(/\bCLICK/g, "TAP")
+      .replace(/KLIKNIJ/g, "DOTKNIJ")
       .replace(/\bclick/g, "tap")
       .replace(/Kliknij/g, "Dotknij")
       .replace(/kliknij/g, "dotknij");
@@ -480,6 +484,7 @@ export function mountHud(host, dispatch) {
  <div class="flight plate">${
    button("map", "map", `<small class="lbl">${word("lblMap")}</small>`) +
    button("director", "director", `<small class="lbl">${word("lblAuto")}</small>`) +
+   button("toggleFeeds", "inspect", `<small class="lbl">${word("lblCam")}</small>`, "feeds-toggle") +
    (op.combined ? button("thermal", "thermal", `<small class="lbl">${word("lblThermal")}</small>`) : "")
  }<button type="button" class="alt" data-cmd="quick-scout"><strong></strong>${icon("drone")}<span></span><i></i><b></b></button>${button("plus") + button("minus")}</div>
 
@@ -622,6 +627,11 @@ export function mountHud(host, dispatch) {
     if (!b) return;
     hide();
     host.audio.unlock();
+    // Phones keep the camera and recording bar folded behind one rail button.
+    if (b.dataset.cmd === "toggleFeeds") {
+      pressed(b, root.classList.toggle("feeds-open"));
+      return;
+    }
     dispatch(b.dataset.cmd);
   });
   function compass(state, stats) {
@@ -908,6 +918,7 @@ export function mountHud(host, dispatch) {
       find(".rail").innerHTML = rail(mode === "ping" ? "normal" : mode, op);
       root.classList.toggle("storm", !!op.storm);
       root.classList.toggle("is-aim", mode === "aim");
+      root.classList.toggle("is-units", mode === "units");
     }
     const sStat = op.stage > 0 ? stageStatus(op, lang) : null;
     root.classList.toggle("before-start", state.briefing);
