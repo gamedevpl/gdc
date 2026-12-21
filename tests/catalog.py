@@ -14,16 +14,16 @@ with sync_playwright() as pw:
     page.goto(site+'?lang=pl')
     page.wait_for_function('window.__GDC__ && !__GDC__.isLoading()')
     catalog=page.evaluate("async()=> (await import('./src/catalog.js')).CODEX_ENTRIES")
-    assert len(catalog)==54 and [m['number'] for m in catalog]==list(range(54,0,-1))
+    assert len(catalog)==55 and [m['number'] for m in catalog]==list(range(55,0,-1))
     assert page.locator('#pickerCount').text_content()=='#48'
     page.locator('#catalogBtn').click()
-    for query in ['#1', '#01', '#4', '#50', '#51', '#52', '#53', '#54']:
+    for query in ['#1', '#01', '#4', '#50', '#51', '#52', '#53', '#54', '#55']:
         page.locator('#catalogSearch').fill(query)
         cards=page.locator('.gdc-card')
         assert cards.count()==1,query
         expected=next(m for m in catalog if m['number']==int(query[1:]))
         assert cards.locator('h3').text_content()==expected['title']['pl'],query
-    page.locator('#catalogSearch').fill('#55')
+    page.locator('#catalogSearch').fill('#56')
     assert page.locator('.gdc-card').count()==0
     page.locator('#catalogSearch').fill('#1')
     page.locator('.gdc-card').click()

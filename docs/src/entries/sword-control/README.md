@@ -2,7 +2,7 @@
 
 # Knight Arena
 
-[Play lesson #53](https://gamedevpl.github.io/gdc/sword-control/) · [Wersja PL](https://gamedevpl.github.io/gdc/sword-control/?lang=pl) · [Interactive demo](https://gamedevpl.github.io/gdc/sword-control/?demo=1) · [Practice](https://gamedevpl.github.io/gdc/sword-control/?duel=0&guard=0) · [All 54 GDC mini-games](../../../../README.md)
+[Play lesson #53](https://gamedevpl.github.io/gdc/sword-control/) · [Wersja PL](https://gamedevpl.github.io/gdc/sword-control/?lang=pl) · [Interactive demo](https://gamedevpl.github.io/gdc/sword-control/?demo=1) · [Practice](https://gamedevpl.github.io/gdc/sword-control/?duel=0&guard=0) · [All 55 GDC mini-games](../../../../README.md)
 
 <img src="../../../thumbs/sword-control.jpg" width="760" alt="A bearded warrior in an open helmet faces a tusked boar warrior in the courtyard">
 

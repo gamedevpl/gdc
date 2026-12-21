@@ -1,6 +1,6 @@
 # Winter Command · Przełamanie · #54
 
-[Open the lab](https://gamedevpl.github.io/gdc/winter-command/) · [All 54 GDC mini-games](https://gamedevpl.github.io/gdc/)
+[Open the lab](https://gamedevpl.github.io/gdc/winter-command/) · [All 55 GDC mini-games](https://gamedevpl.github.io/gdc/)
 
 ![Winter Front through the reconnaissance drone](../../../thumbs/winter-command.jpg)
 

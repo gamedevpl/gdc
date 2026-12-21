@@ -4,7 +4,7 @@
 
 **Compare the demo counters.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/bullet-magnetism/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/bullet-magnetism/?lang=pl) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/bullet-magnetism/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/bullet-magnetism/?lang=pl) · [All 55 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

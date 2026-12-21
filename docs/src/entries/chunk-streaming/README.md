@@ -4,7 +4,7 @@
 
 **Compare reloads along a boundary.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/chunk-streaming/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/chunk-streaming/?lang=pl) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/chunk-streaming/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/chunk-streaming/?lang=pl) · [All 55 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

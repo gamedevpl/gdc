@@ -2,19 +2,19 @@
 
 # Game Design Codex (GDC)
 
-**54 playable 3D WebGL2 & WebGPU mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
+**55 playable 3D WebGL2 & WebGPU mini-games that expose the hidden tricks behind video games — zero dependencies, zero build step.**
 
 [**Play Live Codex ↗**](https://gamedevpl.github.io/gdc/) · [gamedev.pl](https://www.gamedev.pl) · [FX Lab](https://github.com/gamedevpl/fx-lab) · [YouTube](https://www.youtube.com/@gamedev_pl)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/gdc?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/gdc?style=flat-square)
-![Entries](https://img.shields.io/badge/playable%20mini--games-54-00e4ac?style=flat-square)
+![Entries](https://img.shields.io/badge/playable%20mini--games-55-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2B_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
 
 <a href="https://gamedevpl.github.io/gdc/">
-  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 54 playable 3D game mechanics in WebGL2 and WebGPU" width="820">
+  <img src="./docs/thumbs/og.jpg" alt="Game Design Codex — 55 playable 3D game mechanics in WebGL2 and WebGPU" width="820">
 </a>
 
 *Follow the highlighted controls or the on-screen missions. Compare results and inspect the implementation of each experiment.*
@@ -23,7 +23,13 @@
 
 ---
 
-## New in #54 · Winter Command
+## New in #55 · Quadtree Racing
+
+[![Quadtree Racing](./docs/thumbs/quadtree-racing.jpg)](https://gamedevpl.github.io/gdc/quadtree-racing/)
+
+Drive the same bend with two different grids. Compare how far the yellow car strays from the centre as it reads one steering arrow and target speed at a time.
+
+## #54 · Winter Command
 
 [![Winter Command](./docs/thumbs/winter-command.jpg)](https://gamedevpl.github.io/gdc/winter-command/)
 
@@ -96,7 +102,7 @@ Explore a deformable head with about 150,000 tetrahedra on WebGPU or about 20,00
 
 ---
 
-## All 54 playable entries
+## All 55 playable entries
 
 Click any card to play it in your browser — no login, no install — or open **Code & notes** for a plain-English breakdown of the trick and controls.
 
@@ -207,10 +213,16 @@ Click any card to play it in your browser — no login, no install — or open *
   </tr>
 </table>
 
-### Enemy & Race AI (11)
+### Enemy & Race AI (12)
 
 <table>
   <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/gdc/quadtree-racing/"><img src="./docs/thumbs/quadtree-racing.jpg" width="260" alt="Quadtree Racing"></a><br>
+      <b><a href="https://gamedevpl.github.io/gdc/quadtree-racing/">#55 · Quadtree Racing</a></b><br>
+      <sub>Run the first bend with large cells, then switch to Quadtree.</sub><br>
+      <sub><a href="./docs/src/entries/quadtree-racing/">Code &amp; notes</a></sub>
+    </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/"><img src="./docs/thumbs/creature-mirror-mind.jpg" width="260" alt="Creature training and decision trees"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/creature-mirror-mind/">#49 · Creature training and decision trees</a></b><br>
@@ -223,14 +235,14 @@ Click any card to play it in your browser — no login, no install — or open *
       <sub>Compare sound reach at the door.</sub><br>
       <sub><a href="./docs/src/entries/sound-propagation/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/offscreen-courtesy/"><img src="./docs/thumbs/offscreen-courtesy.jpg" width="260" alt="First-Shot Miss &amp; Off-Screen AI"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/offscreen-courtesy/">#38 · First-Shot Miss &amp; Off-Screen AI</a></b><br>
       <sub>Compare offscreen character behaviour.</sub><br>
       <sub><a href="./docs/src/entries/offscreen-courtesy/">Code &amp; notes</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/influence-maps/"><img src="./docs/thumbs/influence-maps.jpg" width="260" alt="Influence Maps &amp; Tactical Flanking"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/influence-maps/">#37 · Influence Maps &amp; Tactical Flanking</a></b><br>
@@ -243,14 +255,14 @@ Click any card to play it in your browser — no login, no install — or open *
       <sub>Change the world and inspect the plan.</sub><br>
       <sub><a href="./docs/src/entries/goap-planner/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/behavior-trees/"><img src="./docs/thumbs/behavior-trees.jpg" width="260" alt="Behavior tree and state machine"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/behavior-trees/">#26 · Behavior tree and state machine</a></b><br>
       <sub>Add an alarm and compare priorities.</sub><br>
       <sub><a href="./docs/src/entries/behavior-trees/">Code &amp; notes</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/utility-ai/"><img src="./docs/thumbs/utility-ai.jpg" width="260" alt="Utility AI and hysteresis"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/utility-ai/">#20 · Utility AI and hysteresis</a></b><br>
@@ -263,14 +275,14 @@ Click any card to play it in your browser — no login, no install — or open *
       <sub>Track intensity and rest periods.</sub><br>
       <sub><a href="./docs/src/entries/ai-director/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/67Ys3lmQm24">Short ↗</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/stealth-cones/"><img src="./docs/thumbs/stealth-cones.jpg" width="260" alt="Stealth Vision Cones (? → !)"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/stealth-cones/">#08 · Stealth Vision Cones (? → !)</a></b><br>
       <sub>Watch suspicion build.</sub><br>
       <sub><a href="./docs/src/entries/stealth-cones/">Code &amp; notes</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/gdc/rubber-banding/"><img src="./docs/thumbs/rubber-banding.jpg" width="260" alt="Rubber Banding"></a><br>
       <b><a href="https://gamedevpl.github.io/gdc/rubber-banding/">#03 · Rubber Banding</a></b><br>
@@ -523,7 +535,7 @@ Click any card to play it in your browser — no login, no install — or open *
 | **`Space` / Left-Click** | Primary action (jump, attack, fire, nitro, paint walls, smash blocks) |
 | **`T`** | Scene-specific comparison where available. Check the displayed controls. |
 | **`X`** / **`V`** | Scene-specific controls such as overlays or test scenarios |
-| **`[` / `]`** | Previous / next diorama across all 54 |
+| **`[` / `]`** | Previous / next diorama across all 55 |
 | **Right-Drag / Scroll** | Orbit 3D diorama / zoom |
 | **`P`** · **`R`** · **`M`/`B`** | Pause · reset · SFX / ambient audio |
 

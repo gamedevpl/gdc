@@ -4,7 +4,7 @@
 
 **Compare surviving settlements and the percentage of land ruined after each attempt.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/parallel-god-universes/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/parallel-god-universes/?lang=pl) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/parallel-god-universes/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/parallel-god-universes/?lang=pl) · [All 55 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 *Lesson #50 · Identical effects per use isolate the impact of mana cost.*
 

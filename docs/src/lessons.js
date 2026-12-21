@@ -1,6 +1,12 @@
 // Each step has an action, its observable field and optionally an alternate
 // preset when that action is selected already. Labs #48–51 have in-world tasks.
 export const lessons = {
+  "quadtree-racing": {
+    steps: [["coarse","adaptive","fine"],["fine","adaptive","coarse"]],
+    task: {en: "Run the first bend with large cells, then switch to Quadtree.", pl: "Przejedź pierwszy zakręt na dużych polach, potem włącz Quadtree."},
+    result: {en: "Compare the yellow car’s peak distance from the centre line after the same bend.", pl: "Porównaj największe odchylenie żółtego auta od osi toru po tym samym zakręcie."},
+    metric: "sim",
+  },
   "winter-command": {
     steps: [["push", "pushing", "hold"], ["hold", "pushing", "push"]],
     task: {en: "Order an assault in F2, then call the infantry back to cover.", pl: "Zarządź natarcie w F2, potem ściągnij piechotę za osłony."},

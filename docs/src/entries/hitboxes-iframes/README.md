@@ -4,7 +4,7 @@
 
 **Watch collision volumes during a roll.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/hitboxes-iframes/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/hitboxes-iframes/?lang=pl) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/hitboxes-iframes/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/hitboxes-iframes/?lang=pl) · [All 55 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 
