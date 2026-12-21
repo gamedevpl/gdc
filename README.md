@@ -27,7 +27,7 @@
 
 [![Quadtree Racing](./docs/thumbs/quadtree-racing.jpg)](https://gamedevpl.github.io/gdc/quadtree-racing/)
 
-Drive the same bend with two different grids. Compare how far the yellow car strays from the centre as it reads one steering arrow and target speed at a time.
+Drive the same bend with two different grids. Compare how far the turquoise car strays from the centre as it reads one steering arrow and target speed at a time.
 
 ## #54 · Winter Command
 
