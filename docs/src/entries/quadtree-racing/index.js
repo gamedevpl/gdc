@@ -24,7 +24,7 @@ function landscape(){
     pushBox(data,X(228+j*6),X(234+j*6),0,.012,Z(70+i*6),Z(76+i*6),(i+j)%2?white:dark,1);
   for(let i=1;i<320;i++){
     const x=30+(i*673%900),z=30+(i*397%660),r=.13+(i%7)*.018;
-    if(nearest(x,z).d<68) continue;
+    if(nearest(x,z).d<96) continue;
     const a=X(x),b=Z(z);
     pushBox(data,a-r,a+r,-.05,r*1.6,b-r,b+r,[.025,.11,.08],1);
     pushBox(data,a-r*.76,a+r*.76,r*1.6,r*2.7,b-r*.76,b+r*.76,[.09,.23+i%4*.035,.085],1);
@@ -34,7 +34,21 @@ function landscape(){
 function vehicle(data,car,i){
   const start=data.length,c=Math.cos(car.angle),s=Math.sin(car.angle);
   const box=(x,l,y,h,z,w,color,m=1)=>pushBox(data,x-l,x+l,y,y+h,z-w,z+w,color,m);
-  for(const x of [-.22,.22]) for(const z of [-.19,.19]) box(x,.082,0,.135,z,.047,dark);
+  for(const x of [-.22,.22]) for(const z of [-.22,.22]){
+    const first=data.length;
+    box(x,.097,0,.162,z,.049,dark);
+    if(x<0) continue;
+    box(x,.088,.163,.009,z,.012,[1,.74,.08],2);
+    const co=Math.cos(car.steer),si=Math.sin(car.steer);
+    for(let k=first;k<data.length;k+=10){
+      for(const j of [k,k+3]){
+        const px=j===k?x:0,pz=j===k?z:0;
+        const u=data[j]-px,v=data[j+2]-pz;
+        data[j]=px+u*co-v*si;
+        data[j+2]=pz+u*si+v*co;
+      }
+    }
+  }
   box(0,.39,.055,.12,0,.19,colors[i]);
   box(-.035,.22,.175,.1,0,.15,dark);
   box(-.045,.123,.275,.035,0,.145,colors[i]);
@@ -51,12 +65,18 @@ function vehicle(data,car,i){
 }
 
 export function createEntry(gl){
-  const base=landscape(), world=new Float32Array(base.length+3*12*300);
+  const base=landscape(), world=new Float32Array(base.length+3*14*300);
   world.set(base);
-  const studio=createStudioRenderer(gl,{orthoHalf:14,maxWorldVerts:world.length/10,maxFxVerts:35000});
+  const studio=createStudioRenderer(gl,{orthoHalf:14,maxWorldVerts:world.length/10,maxFxVerts:48000});
   let sim=race(),follow=true,show=true,time=0;
   function action(id){
     if(id==='fine'||id==='coarse') sim=race(id==='fine');
+    if(id==='skid'){
+      sim=race(sim.adaptive);
+      sim.update(.4);
+      sim.skid();
+      follow=show=true;
+    }
     if(id==='camera') follow=!follow;
     if(id==='field') show=!show;
   }
@@ -69,13 +89,13 @@ export function createEntry(gl){
     function line(x,z,u,v,width,col){
       fx.beam(X(x),.035,Z(z),X(u),.035,Z(v),width/48,col);
     }
-    if(show) for(const cell of sim.field.leaves){
+    if(show) for(const cell of sim.field.visible){
       const {x,z,w,angle,speed}=cell,r=w*.49;
-      const col=speed<135?[1,.45,.12]:speed<175?[1,.85,.39]:[.12,.96,.84];
-      fx.quadXZ(X(x-r),X(x+r),.022,Z(z-r),Z(z+r),cell===active?[1,1,1,1]:[...col,.32]);
+      const col=cell.offroad?[1,.61,.12]:speed<135?[1,.45,.12]:speed<175?[1,.85,.39]:[.12,.96,.84];
+      fx.quadXZ(X(x-r),X(x+r),.022,Z(z-r),Z(z+r),cell===active?[1,1,1,1]:[...col,cell.offroad ? .16 : .32]);
       const a=Math.cos(angle)*r*.64,b=Math.sin(angle)*r*.64;
       for(const [u,v] of [[-a,-b],[a*.25+b*.54,b*.25-a*.54],[a*.25-b*.54,b*.25+a*.54]])
-        line(x+u,z+v,x+a,z+b,w*.076,[...col,.95]);
+        line(x+u,z+v,x+a,z+b,w*.076,[...col,cell.offroad ? .78 : .95]);
     }
     sim.cars.forEach(({trail},i)=>trail.slice(1).forEach((p,j)=>{
       const q=trail[j];
@@ -95,7 +115,7 @@ export function createEntry(gl){
     getActions(lang){
       const pl=lang==='pl';
       return [['coarse',pl?'Duże pola':'Large cells',!sim.adaptive],['fine','Quadtree',sim.adaptive],
-        ['field',pl?'Strzałki':'Arrows',show],['camera',pl?'Śledź auto':'Follow car',follow]]
+        ['skid',pl?'Poślizg':'Skid',false],['field',pl?'Strzałki':'Arrows',show],['camera',pl?'Śledź auto':'Follow car',follow]]
         .map(([id,label,pressed])=>({id,label,pressed}));
     },
     onAction:action,
@@ -103,7 +123,7 @@ export function createEntry(gl){
     update(dt){time+=dt;sim.update(dt);},
     getDebugState(){
       const car=sim.cars[0],cell=current();
-      return {adaptive:sim.adaptive,follow,show,peak:car.peak,speed:car.speed,target:cell.speed,size:cell.w,x:car.x,z:car.z};
+      return {steer:car.steer,throttle:car.throttle,brake:car.brake,offroad:cell.offroad,adaptive:sim.adaptive,follow,show,peak:car.peak,speed:car.speed,target:cell.speed,size:cell.w,x:car.x,z:car.z};
     },
     render(w,h,cam,ctx,W,H,lang){
       const data=[];
@@ -115,13 +135,27 @@ export function createEntry(gl){
       ctx.save();
       ctx.translate(W/2,Math.max(85,H*.14));
       ctx.scale(Math.min(1,W/365),Math.min(1,W/365));
-      ctx.fillStyle='#061521ed';ctx.beginPath();ctx.roundRect(-165,-22,330,48,12);ctx.fill();
+      ctx.fillStyle='#061521ed';ctx.beginPath();ctx.roundRect(-165,-22,330,100,12);ctx.fill();
       ctx.textAlign='center';
       [pl?'AUTO → CEL':'CAR → TARGET',pl?'POLE':'CELL',pl?'MAKS. ODCH.':'PEAK OFFSET'].forEach((label,i)=>{
         const x=[-94,17,110][i];
         ctx.font='bold 10px sans-serif';ctx.fillStyle='#afc7d6';ctx.fillText(label,x,-7);
         ctx.font='bold 15px sans-serif';ctx.fillStyle=i?'#69f6df':'#ffdb54';
         ctx.fillText([Math.round(car.speed*.8)+' → '+Math.round(cell.speed*.8)+' km/h',cell.w+' × '+cell.w,(car.peak/4.5).toFixed(1)+' m'][i],x,14);
+      });
+      ctx.fillStyle='#ffda48';ctx.font='bold 12px sans-serif';
+      ctx.fillText((pl?'Skręt ':'Steer ')+Math.round(Math.abs(car.steer)*180/Math.PI)+'°',-114,34);
+      ctx.fillRect(-142,54,56,2);
+      for(const x of [-142,-86]){
+        ctx.save();ctx.translate(x,55);ctx.rotate(car.steer);
+        ctx.fillRect(-5,-13,10,26);ctx.restore();
+      }
+      [[pl?'Gaz':'Throttle',car.throttle,'#69f6df'],[pl?'Hamulec':'Brake',car.brake,'#ff815e']].forEach(([name,value,color],i)=>{
+        const y=30+22*i;
+        ctx.fillStyle='#cedbe7';ctx.fillText(name,-39,y+10);
+        ctx.fillStyle='#284655';ctx.fillRect(-5,y,110,10);
+        ctx.fillStyle=color;ctx.fillRect(-5,y,110*value,10);
+        ctx.fillText(Math.round(value*100)+'%',132,y+10);
       });
       ctx.restore();
     }

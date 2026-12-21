@@ -43,17 +43,18 @@ export function nearest(x,z){
   return {point,d:Math.sqrt(best)};
 }
 export function buildField(adaptive){
-  const leaves=[];
+  const leaves=[],shoulders=[];
   function split(x,z,w){
     const {point:p,d}=nearest(x,z);
-    const near=d<42+w*Math.SQRT1_2;
-    if(near && (w>64 || (adaptive && (w>32 || (w>16 && (p.curve>.007 || d>22)))))){
+    const near=d<90+w*Math.SQRT1_2;
+    if(near && (w>64 || (adaptive && (w>32 || (w>16 && (d<54 && (p.curve>.007 || d>22))))))){
       const children=[0,1,2,3].map(i=>split(x+(i%2?1:-1)*w/4,z+(i>1?1:-1)*w/4,w/2));
       return {x,z,children};
     }
     const angle=Math.atan2(p.dz+(p.z-z)/60,p.dx+(p.x-x)/60);
-    const cell={x,z,w,angle,speed:p.speed};
+    const cell={x,z,w,angle,speed:d>42?Math.min(89,p.speed):p.speed,offroad:d>42};
     if(d<=42) leaves.push(cell);
+    else if(d<=92) shoulders.push(cell);
     return cell;
   }
   const root=split(512,512,1024);
@@ -62,14 +63,14 @@ export function buildField(adaptive){
     while(node.children) node=node.children[Number(x>=node.x)+2*Number(z>=node.z)];
     return node;
   }
-  return {lookup,leaves};
+  return {lookup,leaves,shoulders,visible:leaves.concat(shoulders)};
 }
 
 export function race(adaptive=true){
   const field=buildField(adaptive);
   const cars=[0,0.31,0.64].map(f=>{
     const p=road[Math.floor(f*road.length)];
-    return {x:p.x,z:p.z,angle:Math.atan2(p.dz,p.dx),speed:p.speed,peak:0,trail:[]};
+    return {x:p.x,z:p.z,angle:Math.atan2(p.dz,p.dx),speed:p.speed,steer:0,throttle:0,brake:0,peak:0,trail:[],slip:0};
   });
   let elapsed=0, ticks=0;
   function update(dt){
@@ -80,8 +81,19 @@ export function race(adaptive=true){
       for(const car of cars){
         const cell=field.lookup(car.x,car.z);
         const delta=cell.angle-car.angle;
-        car.angle+=clamp(Math.atan2(Math.sin(delta),Math.cos(delta))*.125,.023);
-        car.speed+=Math.max(-1.55,Math.min(0.88,cell.speed-car.speed));
+        // A bicycle model with a 19-unit wheelbase and rate-limited front wheels.
+        const yaw=clamp(Math.atan2(Math.sin(delta),Math.cos(delta))*15,2.76);
+        const wanted=clamp(Math.atan(19*yaw/car.speed),.56);
+        car.steer+=clamp(wanted-car.steer,.047);
+        car.angle+=Math.tan(car.steer)*car.speed/(120*19);
+        // Longitudinal controller balances rolling resistance at the target.
+        const drag=.10+.12*(car.speed/218)**2;
+        const effort=(cell.speed-car.speed)*.07+drag;
+        car.throttle=Math.max(0,Math.min(1,effort/(.88+drag)));
+        car.brake=Math.max(0,Math.min(1,-effort/(1.55-drag)));
+        car.speed+=car.throttle*(.88+drag)-car.brake*(1.55-drag)-drag;
+        car.z+=car.slip/120;
+        car.slip=Math.max(0,car.slip-5);
         car.x+=Math.cos(car.angle)*car.speed/120;
         car.z+=Math.sin(car.angle)*car.speed/120;
         if(ticks%5===0){
@@ -92,5 +104,7 @@ export function race(adaptive=true){
       }
     }
   }
-  return {cars,field,update,adaptive};
+  // Single sideways impulse on the opening straight. The controller stays active.
+  function skid(){ cars[0].slip=365; }
+  return {cars,field,update,adaptive,skid};
 }
