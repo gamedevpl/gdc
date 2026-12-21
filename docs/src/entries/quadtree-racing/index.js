@@ -1,21 +1,24 @@
 import {createStudioRenderer,pushBox} from '../../studio-gl.js';
-import {road,nearest,race} from './field.js';
+import {makeCars,surfaces} from './materials.js';
+import {editMap} from './editor.js';
+import {applyEdits,storageKey} from './map-edits.js';
+import {road,race} from './field.js';
 import {X,Z,buildCity,streetLights,carEffects} from './night.js';
 
 const colors=[[.02,.92,.91],[1,.06,.12],[.03,.47,1]];
 const white=[1,1,1], dark=[.015,.026,.043];
 function landscape(){
   const data=[];
-  pushBox(data,-40,40,-1,-.05,-40,40,[.125,.085,.165],1);
+  pushBox(data,-40,40,-1,-.05,-40,40,[.195,.145,.22],7);
   function offset(p,d){return [X(p.x-p.dz*d),Z(p.z+p.dx*d)];}
   const path=road.filter((_,i)=>i%8===0);
   path.forEach((p,i)=>{
     const q=path[(i+1)%path.length];
-    function strip(a,b,col,y=0){
+    function strip(a,b,col,y=0,material=8){
       const A=offset(p,a),B=offset(q,a),C=offset(q,b),D=offset(p,b);
-      for(const [x,z] of [A,D,C,A,C,B]) data.push(x,y,z,0,1,0,...col,1);
+      for(const [x,z] of [A,D,C,A,C,B]) data.push(x,y,z,0,1,0,...col,material);
     }
-    strip(-42,42,[.19,.155,.235]);
+    strip(-42,42,[.195,.18,.236],0,6);
     for(const side of [-1,1]){
       const d=side*1.2;
       strip(d-.32,d+.32,[.88,.51,.22],.005);
@@ -29,48 +32,46 @@ function landscape(){
   const lamps=buildCity(data);
   return {base:new Float32Array(data),lamps};
 }
-function vehicle(data,car,i){
-  const start=data.length,c=Math.cos(car.angle),s=Math.sin(car.angle);
-  const box=(x,l,y,h,z,w,color,m=1)=>pushBox(data,x-l,x+l,y,y+h,z-w,z+w,color,m);
-  for(const x of [-.22,.22]) for(const z of [-.22,.22]){
-    const first=data.length;
-    box(x,.097,0,.162,z,.049,dark);
-    if(x<0) continue;
-    box(x,.088,.163,.009,z,.012,[1,.74,.08],2);
-    const co=Math.cos(car.steer),si=Math.sin(car.steer);
-    for(let k=first;k<data.length;k+=10){
-      for(const j of [k,k+3]){
-        const px=j===k?x:0,pz=j===k?z:0;
-        const u=data[j]-px,v=data[j+2]-pz;
-        data[j]=px+u*co-v*si;
-        data[j+2]=pz+u*si+v*co;
-      }
-    }
-  }
-  box(0,.39,.055,.12,0,.19,colors[i]);
-  box(-.035,.22,.175,.1,0,.15,dark);
-  box(-.045,.123,.275,.035,0,.145,colors[i]);
-  box(-.045,.123,.31,.01,0,.03,white);
-  box(-.345,.04,.18,.065,0,.215,dark);
-  for(const z of [-.127,.127]) box(.37,.026,.145,.05,z,.042,white,2);
-  for(let k=start;k<data.length;k+=10){
-    for(const j of [k,k+3]){
-      const x=data[j],z=data[j+2];
-      data[j]=x*c-z*s+(j===k?X(car.x):0);
-      data[j+2]=x*s+z*c+(j===k?Z(car.z):0);
-    }
-  }
-}
-
 export function createEntry(gl){
-  const {base,lamps}=landscape(), world=new Float32Array(base.length+3*14*300);
-  world.set(base);
-  const studio=createStudioRenderer(gl,{lightDir:[.59,.48,.65],ambHigh:[.23,.18,.36],orthoHalf:14,maxWorldVerts:world.length/10,maxFxVerts:48000});
-  let sim=race(),follow=true,show=true,time=0;
+  const {base,lamps}=landscape();
+  const studio=createStudioRenderer(gl,{extraMaterials:surfaces,lightDir:[.59,.48,.65],ambHigh:[.23,.18,.36],orthoHalf:14,maxWorldVerts:base.length/10,maxFxVerts:48000});
+  studio.setWorldData(base);
+  const vehicle=makeCars(studio,colors);
+  const saved=new Map();
+  function restart(fine=true){
+    if(!saved.has(fine)){
+      try{saved.set(fine,JSON.parse(localStorage.getItem(storageKey(fine))));}
+      catch{saved.set(fine,null);}
+    }
+    const next=race(fine);
+    applyEdits(next.field,saved.get(fine));
+    return next;
+  }
+  let sim=restart(),follow=true,show=true,time=0,language='en',editing=false;
+  function finishEditing(edits,start){
+    editing=false;
+    if(!edits)return;
+    const fine=sim.adaptive;
+    saved.set(fine,edits);
+    try{localStorage.setItem(storageKey(fine),JSON.stringify(edits));}
+    catch{window.alert(language==='pl'?'Zmiany tylko na czas sesji.':'Changes saved for this session only.');}
+    const next=restart(fine);
+    if(start){
+      sim=next;
+      Object.assign(sim.cars[0],{x:start.x,z:start.z,angle:start.angle,speed:start.speed});
+    }else{
+      // Keep all drivers in motion and restore any cells removed from the draft.
+      sim.field.visible.forEach((cell,i)=>Object.assign(cell,next.field.visible[i]));
+    }
+  }
   function action(id){
-    if(id==='fine'||id==='coarse') sim=race(id==='fine');
+    if(id==='edit'){
+      editing=true;
+      editMap(sim,language,finishEditing);
+    }
+    if(id==='fine'||id==='coarse') sim=restart(id==='fine');
     if(id==='skid'){
-      sim=race(sim.adaptive);
+      sim=restart(sim.adaptive);
       sim.update(.4);
       sim.skid();
       follow=show=true;
@@ -100,7 +101,15 @@ export function createEntry(gl){
       const q=trail[j];
       line(p.x,p.z,q.x,q.z,4,[...colors[i],(j+1)/32]);
     }));
-    for(const car of sim.cars) carEffects(fx,basis,car);
+    for(const car of sim.cars){
+      carEffects(fx,basis,car);
+      const c=Math.cos(car.angle),s=Math.sin(car.angle);
+      const a=car.angle+car.steer;
+      for(const side of [-.29,.29]){
+        const x=X(car.x)+.22*c-side*s,z=Z(car.z)+.22*s+side*c;
+        fx.beam(x,.12,z,x+.17*Math.cos(a),.12,z+.17*Math.sin(a),.026,[1,.84,.16,.95]);
+      }
+    }
   }
   return {
     id:'quadtree-racing',
@@ -120,24 +129,22 @@ export function createEntry(gl){
       };
     },
     getActions(lang){
+      language=lang;
       const pl=lang==='pl';
       return [['coarse',pl?'Duże pola':'Large cells',!sim.adaptive],['fine','Quadtree',sim.adaptive],
-        ['skid',pl?'Poślizg':'Skid',false],['field',pl?'Strzałki':'Arrows',show],['camera',pl?'Śledź auto':'Follow car',follow]]
+        ['edit',pl?'Edytuj mapę':'Edit map',false],['skid',pl?'Poślizg':'Skid',false],['field',pl?'Strzałki':'Arrows',show],['camera',pl?'Śledź auto':'Follow car',follow]]
         .map(([id,label,pressed])=>({id,label,pressed}));
     },
     onAction:action,
-    reset(){sim=race();follow=show=true;time=0;},
-    update(dt){time+=dt;sim.update(dt);},
+    reset(){sim=restart();follow=show=true;time=0;},
+    update(dt){if(editing)return;time+=dt;sim.update(dt);},
     getDebugState(){
       const car=sim.cars[0],cell=current();
-      return {steer:car.steer,throttle:car.throttle,brake:car.brake,offroad:cell.offroad,adaptive:sim.adaptive,follow,show,peak:car.peak,speed:car.speed,target:cell.speed,size:cell.w,x:car.x,z:car.z};
+      return {editing,heading:cell.angle,steer:car.steer,throttle:car.throttle,brake:car.brake,offroad:cell.offroad,adaptive:sim.adaptive,follow,show,peak:car.peak,speed:car.speed,target:cell.speed,size:cell.w,x:car.x,z:car.z};
     },
     render(w,h,cam,ctx,W,H,lang){
-      const data=[];
-      sim.cars.forEach((car,i)=>vehicle(data,car,i));
-      world.set(data,base.length);
-      studio.setWorldData(world.subarray(0,base.length+data.length));
-      studio.drawFrame(w,h,cam,{time,buildFx:drawField});
+      const meshes=sim.cars.flatMap((car,i)=>vehicle(car,i,X(car.x),Z(car.z)));
+      studio.drawFrame(w,h,cam,{time,meshes,buildFx:drawField});
       const car=sim.cars[0],cell=current(),pl=lang==='pl';
       ctx.save();
       ctx.translate(W/2,Math.max(85,H*.14));

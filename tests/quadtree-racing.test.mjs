@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {race} from '../docs/src/entries/quadtree-racing/field.js';
+import {applyEdits,changes,cellKey,storageKey} from '../docs/src/entries/quadtree-racing/map-edits.js';
 
 test('same start, finer cells reduce departure from the centre',()=>{
   const large=race(false), small=race(true);
@@ -33,4 +34,29 @@ test('after a sideways skid the field brakes, steers back and accelerates',()=>{
   }
   assert.ok(shoulder && returned);
   assert.ok(Math.abs(car.z-112)<15);
+});
+
+
+test('saved flow overrides steer and slow a driver without changing grid geometry',()=>{
+  const sim=race(),car=sim.cars[0],field=sim.field;
+  const defaults=field.visible.map(c=>({...c}));
+  const cell=field.lookup(car.x,car.z);
+  const shoulder=field.shoulders[0];
+  const edits={[cellKey(cell)]:[.7,55],[cellKey(shoulder)]:[-1,80]};
+  applyEdits(field,edits);
+  assert.deepEqual(changes(field.visible,defaults),edits);
+  assert.equal(field.lookup(shoulder.x,shoulder.z).speed,80);
+  sim.update(.04);
+  assert.ok(car.brake>.9 && car.steer>0);
+  assert.notEqual(storageKey(true),storageKey(false));
+  assert.deepEqual(race().field.visible,defaults);
+});
+
+test('invalid stored overrides are ignored',()=>{
+  const field=race().field;
+  const c=field.visible[0],before={...c};
+  for(const value of [null,[Infinity,80],[0,0],[0,500],[4,100],['1',50]]){
+    applyEdits(field,{[cellKey(c)]:value});
+    assert.deepEqual(c,before);
+  }
 });

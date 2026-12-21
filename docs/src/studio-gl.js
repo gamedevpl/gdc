@@ -92,7 +92,7 @@ void main() {
 }
 `;
 
-const WORLD_FS = `#version 300 es
+const WORLD_FS = (extraMaterials) => `#version 300 es
 precision highp float;
 in vec3 vPos; in vec3 vNorm; in vec3 vCol; in float vMat; in vec4 vShadow;
 uniform sampler2D uShadowMap;
@@ -155,6 +155,7 @@ void main() {
   float rough = 0.48;
   vec3 emissive = vec3(0.0);
 
+  ${extraMaterials}
   if (vMat < 0.5) {
     // 0: Clean tiled floor with crisp panel grout
     vec2 cell = floor(vPos.xz * 0.8);
@@ -604,6 +605,7 @@ export function createStudioRenderer(gl, {
   orthoHalf = 11.5,
   lightPos = [6.6, 17.0, 6.6],
   lightTarget = [0, 0, 0],
+  extraMaterials = "",
   maxWorldVerts = 28000,
   maxFxVerts = 14000,
 } = {}) {
@@ -611,7 +613,7 @@ export function createStudioRenderer(gl, {
     [FULL_VS, SKY_FS],
     [SHADOW_WORLD_VS, SHADOW_FS],
     [SHADOW_MESH_VS, SHADOW_FS],
-    [WORLD_VS, WORLD_FS],
+    [WORLD_VS, WORLD_FS(extraMaterials)],
     [MESH_VS, MESH_FS],
     [FX_VS, FX_FS],
   ]);

@@ -11,3 +11,9 @@ Select **Large cells** and watch the turquoise car through the first right-hande
 Inspired by Imphenzia’s demonstration of grid-based driving in Performa Cars. This circuit and simulation were built for the Codex.
 
 **Skid** starts the selected grid on the opening straight and applies one lateral velocity impulse. Both the front wheels and the axle display use the steering angle of a bicycle model. A speed controller compares the current cell target with the car speed and compensates for drag. The bars show its actual throttle and brake inputs. The car gets no extra steering assistance during recovery. The demonstration models a straight with clear runoff and does not guarantee recovery from arbitrary positions between adjacent bends.
+
+## Editing the flow field
+
+Choose **Edit map**, select a road or shoulder cell, and drag the arrow or use the direction slider. Set the target speed in km/h. **Paint speed** copies the selected speed along a stroke without changing headings. Use **+** to zoom toward the selection, then **Pan** to move around. Purple cells have overrides.
+
+**Save** applies the map to all drivers. **Save & drive here** starts the turquoise car at the selected cell with the original heading and speed so you can watch the controller react. Resume if the lab is paused. The browser stores edits separately for each grid. Reset restarts the simulation. To clear edits, choose **Restore entire map** and save.

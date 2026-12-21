@@ -20,9 +20,9 @@ export function buildCity(data){
     if(nearest(u,v).d<134) continue;
     const x=X(u),z=Z(v),seed=Math.abs(u*17+v*31),r=.56;
     const floors=2+seed%3,h=.23*floors+.08;
-    pushBox(data,x-r,x+r,-.05,h,z-r,z+r,[.17,.115,.20],1);
+    pushBox(data,x-r,x+r,-.05,h,z-r,z+r,[.22,.16,.245],9);
     pushBox(data,x-r-.01,x+r+.01,h,h+.025,z-r-.01,z+r+.01,seed%5===0?ice:pink,2);
-    pushBox(data,x-r+.02,x+r-.02,h+.025,h+.05,z-r+.02,z+r-.02,[.11,.085,.16],1);
+    pushBox(data,x-r+.02,x+r-.02,h+.025,h+.05,z-r+.02,z+r-.02,[.16,.135,.21],7);
     pushBox(data,x-.36,x-.09,h+.05,h+.16,z-.35,z-.08,[.23,.18,.27],1);
     for(const [nx,nz] of [[1,0],[0,1],[-1,0],[0,-1]]){
       for(let j=0;j<floors;j++) for(let k=0;k<4;k++){
