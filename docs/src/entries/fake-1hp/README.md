@@ -4,7 +4,7 @@
 
 **Compare the bar with actual HP.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/fake-1hp/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/fake-1hp/?lang=pl) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7713169501717531937) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/fake-1hp/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/fake-1hp/?lang=pl) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7713169501717531937) · [All 55 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

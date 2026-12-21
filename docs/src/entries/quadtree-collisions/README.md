@@ -4,7 +4,7 @@
 
 **Compare the number of pair tests.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/quadtree-collisions/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/quadtree-collisions/?lang=pl) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/quadtree-collisions/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/quadtree-collisions/?lang=pl) · [All 55 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

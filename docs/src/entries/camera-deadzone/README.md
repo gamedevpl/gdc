@@ -4,7 +4,7 @@
 
 **Watch the background during reversals.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/camera-deadzone/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/camera-deadzone/?lang=pl) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/camera-deadzone/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/camera-deadzone/?lang=pl) · [All 55 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

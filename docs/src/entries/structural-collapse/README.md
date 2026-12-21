@@ -4,7 +4,7 @@
 
 **Check bridge support after removing a pillar.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/structural-collapse/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/structural-collapse/?lang=pl) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/structural-collapse/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/structural-collapse/?lang=pl) · [All 55 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

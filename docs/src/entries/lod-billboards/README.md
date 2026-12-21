@@ -4,7 +4,7 @@
 
 **Watch the valley triangle count.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/lod-billboards/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/lod-billboards/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/hOUrDx42y3M) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/lod-billboards/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/lod-billboards/?lang=pl) · [YouTube Short ↗](https://www.youtube.com/shorts/hOUrDx42y3M) · [All 55 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

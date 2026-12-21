@@ -4,7 +4,7 @@
 
 **Compare motion over a step and slope.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/step-up-slopes/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/step-up-slopes/?lang=pl) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/step-up-slopes/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/step-up-slopes/?lang=pl) · [All 55 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

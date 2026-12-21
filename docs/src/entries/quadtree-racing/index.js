@@ -1,0 +1,129 @@
+import {createStudioRenderer,pushBox} from '../../studio-gl.js';
+import {road,nearest,race} from './field.js';
+
+const X=x=>(x-480)/48, Z=z=>(z-360)/48;
+const colors=[[1,.69,.02],[1,.06,.12],[.03,.47,1]];
+const white=[1,1,1], dark=[.015,.026,.043];
+function landscape(){
+  const data=[];
+  pushBox(data,-40,40,-1,-.38,-40,40,[.035,.26,.38],3);
+  pushBox(data,-10,10,-.4,-.05,-7.5,7.5,[.043,.18,.11],1);
+  function offset(p,d){return [X(p.x-p.dz*d),Z(p.z+p.dx*d)];}
+  const path=road.filter((_,i)=>i%8===0);
+  path.forEach((p,i)=>{
+    const q=path[(i+1)%path.length];
+    function strip(a,b,col){
+      const A=offset(p,a),B=offset(q,a),C=offset(q,b),D=offset(p,b);
+      for(const [x,z] of [A,D,C,A,C,B]) data.push(x,0,z,0,1,0,...col,1);
+    }
+    strip(-42,42,[.042,.057,.084]);
+    const edge=i%4<2 && p.curve>.004?[.96,.07,.045]:[.82,.84,.83];
+    strip(-47,-42,edge);strip(42,47,edge);
+  });
+  for(let i=0;i<14;i++) for(let j=0;j<2;j++)
+    pushBox(data,X(228+j*6),X(234+j*6),0,.012,Z(70+i*6),Z(76+i*6),(i+j)%2?white:dark,1);
+  for(let i=1;i<320;i++){
+    const x=30+(i*673%900),z=30+(i*397%660),r=.13+(i%7)*.018;
+    if(nearest(x,z).d<68) continue;
+    const a=X(x),b=Z(z);
+    pushBox(data,a-r,a+r,-.05,r*1.6,b-r,b+r,[.025,.11,.08],1);
+    pushBox(data,a-r*.76,a+r*.76,r*1.6,r*2.7,b-r*.76,b+r*.76,[.09,.23+i%4*.035,.085],1);
+  }
+  return new Float32Array(data);
+}
+function vehicle(data,car,i){
+  const start=data.length,c=Math.cos(car.angle),s=Math.sin(car.angle);
+  const box=(x,l,y,h,z,w,color,m=1)=>pushBox(data,x-l,x+l,y,y+h,z-w,z+w,color,m);
+  for(const x of [-.22,.22]) for(const z of [-.19,.19]) box(x,.082,0,.135,z,.047,dark);
+  box(0,.39,.055,.12,0,.19,colors[i]);
+  box(-.035,.22,.175,.1,0,.15,dark);
+  box(-.045,.123,.275,.035,0,.145,colors[i]);
+  box(-.045,.123,.31,.01,0,.03,white);
+  box(-.345,.04,.18,.065,0,.215,dark);
+  for(const z of [-.127,.127]) box(.37,.026,.145,.05,z,.042,white,2);
+  for(let k=start;k<data.length;k+=10){
+    for(const j of [k,k+3]){
+      const x=data[j],z=data[j+2];
+      data[j]=x*c-z*s+(j===k?X(car.x):0);
+      data[j+2]=x*s+z*c+(j===k?Z(car.z):0);
+    }
+  }
+}
+
+export function createEntry(gl){
+  const base=landscape(), world=new Float32Array(base.length+3*12*300);
+  world.set(base);
+  const studio=createStudioRenderer(gl,{orthoHalf:14,maxWorldVerts:world.length/10,maxFxVerts:35000});
+  let sim=race(),follow=true,show=true,time=0;
+  function action(id){
+    if(id==='fine'||id==='coarse') sim=race(id==='fine');
+    if(id==='camera') follow=!follow;
+    if(id==='field') show=!show;
+  }
+  function current(){
+    const car=sim.cars[0];
+    return sim.field.lookup(car.x,car.z);
+  }
+  function drawField(fx){
+    const active=current();
+    function line(x,z,u,v,width,col){
+      fx.beam(X(x),.035,Z(z),X(u),.035,Z(v),width/48,col);
+    }
+    if(show) for(const cell of sim.field.leaves){
+      const {x,z,w,angle,speed}=cell,r=w*.49;
+      const col=speed<135?[1,.45,.12]:speed<175?[1,.85,.39]:[.12,.96,.84];
+      fx.quadXZ(X(x-r),X(x+r),.022,Z(z-r),Z(z+r),cell===active?[1,1,1,1]:[...col,.32]);
+      const a=Math.cos(angle)*r*.64,b=Math.sin(angle)*r*.64;
+      for(const [u,v] of [[-a,-b],[a*.25+b*.54,b*.25-a*.54],[a*.25-b*.54,b*.25+a*.54]])
+        line(x+u,z+v,x+a,z+b,w*.076,[...col,.95]);
+    }
+    sim.cars.forEach(({trail},i)=>trail.slice(1).forEach((p,j)=>{
+      const q=trail[j];
+      line(p.x,p.z,q.x,q.z,4,[...colors[i],(j+1)/32]);
+    }));
+  }
+  return {
+    id:'quadtree-racing',
+    defaultCam:{yaw:0,pitch:1.28,dist:23,targetX:0,targetY:0,targetZ:0,fovDeg:43},
+    getCameraOverride(cam){
+      const car=sim.cars[0];
+      if(!follow) return {dist:cam.dist*Math.max(1,1.22*gl.canvas.height/gl.canvas.width)};
+      const dist=cam.dist*.34, pitch=Math.max(.35,cam.pitch-.18);
+      const shift=gl.canvas.width<gl.canvas.height ? dist*.16/Math.sin(pitch) : 0;
+      return {targetX:X(car.x)+shift*Math.sin(cam.yaw),targetZ:Z(car.z)+shift*Math.cos(cam.yaw),dist,pitch};
+    },
+    getActions(lang){
+      const pl=lang==='pl';
+      return [['coarse',pl?'Duże pola':'Large cells',!sim.adaptive],['fine','Quadtree',sim.adaptive],
+        ['field',pl?'Strzałki':'Arrows',show],['camera',pl?'Śledź auto':'Follow car',follow]]
+        .map(([id,label,pressed])=>({id,label,pressed}));
+    },
+    onAction:action,
+    reset(){sim=race();follow=show=true;time=0;},
+    update(dt){time+=dt;sim.update(dt);},
+    getDebugState(){
+      const car=sim.cars[0],cell=current();
+      return {adaptive:sim.adaptive,follow,show,peak:car.peak,speed:car.speed,target:cell.speed,size:cell.w,x:car.x,z:car.z};
+    },
+    render(w,h,cam,ctx,W,H,lang){
+      const data=[];
+      sim.cars.forEach((car,i)=>vehicle(data,car,i));
+      world.set(data,base.length);
+      studio.setWorldData(world.subarray(0,base.length+data.length));
+      studio.drawFrame(w,h,cam,{time,buildFx:drawField});
+      const car=sim.cars[0],cell=current(),pl=lang==='pl';
+      ctx.save();
+      ctx.translate(W/2,Math.max(85,H*.14));
+      ctx.scale(Math.min(1,W/365),Math.min(1,W/365));
+      ctx.fillStyle='#061521ed';ctx.beginPath();ctx.roundRect(-165,-22,330,48,12);ctx.fill();
+      ctx.textAlign='center';
+      [pl?'AUTO → CEL':'CAR → TARGET',pl?'POLE':'CELL',pl?'MAKS. ODCH.':'PEAK OFFSET'].forEach((label,i)=>{
+        const x=[-94,17,110][i];
+        ctx.font='bold 10px sans-serif';ctx.fillStyle='#afc7d6';ctx.fillText(label,x,-7);
+        ctx.font='bold 15px sans-serif';ctx.fillStyle=i?'#69f6df':'#ffdb54';
+        ctx.fillText([Math.round(car.speed*.8)+' → '+Math.round(cell.speed*.8)+' km/h',cell.w+' × '+cell.w,(car.peak/4.5).toFixed(1)+' m'][i],x,14);
+      });
+      ctx.restore();
+    }
+  };
+}

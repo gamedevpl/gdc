@@ -4,7 +4,7 @@
 
 **Compare lengths through the same portals.**
 
-[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/navmesh-funnel/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/navmesh-funnel/?lang=pl) · [All 54 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
+[**Play Live Mini-Game ↗**](https://gamedevpl.github.io/gdc/navmesh-funnel/) · [Wersja PL ↗](https://gamedevpl.github.io/gdc/navmesh-funnel/?lang=pl) · [All 55 GDC mini-games](../../../../README.md) · [FX Lab](https://github.com/gamedevpl/fx-lab)
 
 <br>
 

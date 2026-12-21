@@ -15,6 +15,18 @@ export const CODEX_CATEGORIES = [
 
 export const CODEX_ENTRIES = [
   {
+    id: "quadtree-racing", number: 55, category: "ai", accent: "#48ecd5",
+    thumb: "thumbs/quadtree-racing.jpg", module: "./entries/quadtree-racing/index.js",
+    title: { en: "Quadtree Racing", pl: "Wyścig z quadtree" },
+    kicker: { en: "RACING AI · #55", pl: "AI WYŚCIGOWE · #55" },
+    question: { en: "Can a car steer by reading one arrow?", pl: "Czy jedna strzałka wystarczy, żeby prowadzić auto?" },
+    note: {
+      en: "Each car reads the cell beneath it. The arrow sets the heading. Teal means fast, orange means slow. Large cells give the same instruction across a bend. Quadtree splits them where the heading changes.",
+      pl: "Auto czyta pole pod sobą. Strzałka wskazuje kierunek. Turkus oznacza szybką jazdę, pomarańczowy wolną. Na dużym polu auto dostaje tę samą wskazówkę przez część zakrętu. Quadtree dzieli takie pola na mniejsze."
+    },
+    hint: { en: "Switching grids restarts the run. Turn off Follow car to see all three drivers.", pl: "Zmiana siatki wznawia przejazd od startu. Wyłącz śledzenie, żeby zobaczyć trzy auta." }
+  },
+  {
     id: "winter-command",
     number: 54,
     accent: "#79decf",
