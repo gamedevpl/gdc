@@ -4,7 +4,7 @@ export const lessons = {
   "quadtree-racing": {
     steps: [["coarse","adaptive","fine"],["fine","adaptive","coarse"]],
     task: {en: "Run the first bend with large cells, then switch to Quadtree.", pl: "Przejedź pierwszy zakręt na dużych polach, potem włącz Quadtree."},
-    result: {en: "Compare the yellow car’s peak distance from the centre line after the same bend.", pl: "Porównaj największe odchylenie żółtego auta od osi toru po tym samym zakręcie."},
+    result: {en: "Compare the turquoise car’s peak distance from the centre line after the same bend.", pl: "Porównaj największe odchylenie turkusowego auta od osi toru po tym samym zakręcie."},
     metric: "sim",
   },
   "winter-command": {

@@ -97,7 +97,9 @@ export function race(adaptive=true){
         car.x+=Math.cos(car.angle)*car.speed/120;
         car.z+=Math.sin(car.angle)*car.speed/120;
         if(ticks%5===0){
-          car.trail.push({x:car.x,z:car.z});
+          const corner=Math.abs(car.steer)*car.speed/35;
+          const load=Math.min(1,Math.max(car.slip/125,car.brake,corner));
+          car.trail.push({x:car.x,z:car.z,angle:car.angle,load});
           if(car.trail.length>32) car.trail.shift();
           car.peak=Math.max(car.peak,nearest(car.x,car.z).d);
         }

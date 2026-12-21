@@ -1,35 +1,33 @@
 import {createStudioRenderer,pushBox} from '../../studio-gl.js';
 import {road,nearest,race} from './field.js';
+import {X,Z,buildCity,streetLights,carEffects} from './night.js';
 
-const X=x=>(x-480)/48, Z=z=>(z-360)/48;
-const colors=[[1,.69,.02],[1,.06,.12],[.03,.47,1]];
+const colors=[[.02,.92,.91],[1,.06,.12],[.03,.47,1]];
 const white=[1,1,1], dark=[.015,.026,.043];
 function landscape(){
   const data=[];
-  pushBox(data,-40,40,-1,-.38,-40,40,[.035,.26,.38],3);
-  pushBox(data,-10,10,-.4,-.05,-7.5,7.5,[.043,.18,.11],1);
+  pushBox(data,-40,40,-1,-.05,-40,40,[.125,.085,.165],1);
   function offset(p,d){return [X(p.x-p.dz*d),Z(p.z+p.dx*d)];}
   const path=road.filter((_,i)=>i%8===0);
   path.forEach((p,i)=>{
     const q=path[(i+1)%path.length];
-    function strip(a,b,col){
+    function strip(a,b,col,y=0){
       const A=offset(p,a),B=offset(q,a),C=offset(q,b),D=offset(p,b);
-      for(const [x,z] of [A,D,C,A,C,B]) data.push(x,0,z,0,1,0,...col,1);
+      for(const [x,z] of [A,D,C,A,C,B]) data.push(x,y,z,0,1,0,...col,1);
     }
-    strip(-42,42,[.042,.057,.084]);
+    strip(-42,42,[.19,.155,.235]);
+    for(const side of [-1,1]){
+      const d=side*1.2;
+      strip(d-.32,d+.32,[.88,.51,.22],.005);
+      if(i%3===0) strip(side*21-.55,side*21+.55,[.72,.61,.59],.005);
+    }
     const edge=i%4<2 && p.curve>.004?[.96,.07,.045]:[.82,.84,.83];
     strip(-47,-42,edge);strip(42,47,edge);
   });
   for(let i=0;i<14;i++) for(let j=0;j<2;j++)
     pushBox(data,X(228+j*6),X(234+j*6),0,.012,Z(70+i*6),Z(76+i*6),(i+j)%2?white:dark,1);
-  for(let i=1;i<320;i++){
-    const x=30+(i*673%900),z=30+(i*397%660),r=.13+(i%7)*.018;
-    if(nearest(x,z).d<96) continue;
-    const a=X(x),b=Z(z);
-    pushBox(data,a-r,a+r,-.05,r*1.6,b-r,b+r,[.025,.11,.08],1);
-    pushBox(data,a-r*.76,a+r*.76,r*1.6,r*2.7,b-r*.76,b+r*.76,[.09,.23+i%4*.035,.085],1);
-  }
-  return new Float32Array(data);
+  const lamps=buildCity(data);
+  return {base:new Float32Array(data),lamps};
 }
 function vehicle(data,car,i){
   const start=data.length,c=Math.cos(car.angle),s=Math.sin(car.angle);
@@ -65,9 +63,9 @@ function vehicle(data,car,i){
 }
 
 export function createEntry(gl){
-  const base=landscape(), world=new Float32Array(base.length+3*14*300);
+  const {base,lamps}=landscape(), world=new Float32Array(base.length+3*14*300);
   world.set(base);
-  const studio=createStudioRenderer(gl,{orthoHalf:14,maxWorldVerts:world.length/10,maxFxVerts:48000});
+  const studio=createStudioRenderer(gl,{lightDir:[.59,.48,.65],ambHigh:[.23,.18,.36],orthoHalf:14,maxWorldVerts:world.length/10,maxFxVerts:48000});
   let sim=race(),follow=true,show=true,time=0;
   function action(id){
     if(id==='fine'||id==='coarse') sim=race(id==='fine');
@@ -84,7 +82,8 @@ export function createEntry(gl){
     const car=sim.cars[0];
     return sim.field.lookup(car.x,car.z);
   }
-  function drawField(fx){
+  function drawField(fx,basis){
+    streetLights(fx,basis,lamps);
     const active=current();
     function line(x,z,u,v,width,col){
       fx.beam(X(x),.035,Z(z),X(u),.035,Z(v),width/48,col);
@@ -92,7 +91,7 @@ export function createEntry(gl){
     if(show) for(const cell of sim.field.visible){
       const {x,z,w,angle,speed}=cell,r=w*.49;
       const col=cell.offroad?[1,.61,.12]:speed<135?[1,.45,.12]:speed<175?[1,.85,.39]:[.12,.96,.84];
-      fx.quadXZ(X(x-r),X(x+r),.022,Z(z-r),Z(z+r),cell===active?[1,1,1,1]:[...col,cell.offroad ? .16 : .32]);
+      fx.quadXZ(X(x-r),X(x+r),.022,Z(z-r),Z(z+r),cell===active?[1,1,1,1]:[...col,cell.offroad ? .12 : .21]);
       const a=Math.cos(angle)*r*.64,b=Math.sin(angle)*r*.64;
       for(const [u,v] of [[-a,-b],[a*.25+b*.54,b*.25-a*.54],[a*.25-b*.54,b*.25+a*.54]])
         line(x+u,z+v,x+a,z+b,w*.076,[...col,cell.offroad ? .78 : .95]);
@@ -101,16 +100,24 @@ export function createEntry(gl){
       const q=trail[j];
       line(p.x,p.z,q.x,q.z,4,[...colors[i],(j+1)/32]);
     }));
+    for(const car of sim.cars) carEffects(fx,basis,car);
   }
   return {
     id:'quadtree-racing',
     defaultCam:{yaw:0,pitch:1.28,dist:23,targetX:0,targetY:0,targetZ:0,fovDeg:43},
     getCameraOverride(cam){
       const car=sim.cars[0];
-      if(!follow) return {dist:cam.dist*Math.max(1,1.22*gl.canvas.height/gl.canvas.width)};
-      const dist=cam.dist*.34, pitch=Math.max(.35,cam.pitch-.18);
-      const shift=gl.canvas.width<gl.canvas.height ? dist*.16/Math.sin(pitch) : 0;
-      return {targetX:X(car.x)+shift*Math.sin(cam.yaw),targetZ:Z(car.z)+shift*Math.cos(cam.yaw),dist,pitch};
+      const aspect=gl.canvas.width/gl.canvas.height;
+      const dist=follow ? cam.dist*.34 : cam.dist*Math.max(1,1.22/aspect);
+      const pitch=follow ? Math.max(.35,cam.pitch-.32) : cam.pitch;
+      // Leave space for the lesson card below the track or to its left.
+      const shift=aspect<1 ? dist*(follow ? .16 : .115)/Math.sin(pitch) : 0;
+      const side=follow && aspect>=1 ? dist*.125 : 0;
+      return {
+        targetX:(follow ? X(car.x) : cam.targetX)+shift*Math.sin(cam.yaw)-side*Math.cos(cam.yaw),
+        targetZ:(follow ? Z(car.z) : cam.targetZ)+shift*Math.cos(cam.yaw)+side*Math.sin(cam.yaw),
+        dist,pitch
+      };
     },
     getActions(lang){
       const pl=lang==='pl';
